@@ -1970,6 +1970,7 @@ function closeAppNotice(primary) {
 
 async function checkAndShowNotice() {
   await window._shareLaunchCheck;
+  await window._jnyBoostScreen;   // 학습 부스트 안내 화면이 떠 있으면 닫힌 뒤에(_boostEntryScreen)
   if (window._shareEntryHold) { // 공유 링크 진입 — 홈 복귀 때 이어서
     _noticesDeferredByShare = true;
     if (_afterNoticesCallback) { _shareStashedAfterNotices = _afterNoticesCallback; _afterNoticesCallback = null; }
@@ -2850,6 +2851,8 @@ async function enterFromTools(view, skipAnim = false, reverse = false) {
 let _backPressTimestamp = 0;
 
 function handleNativeBack() {
+  // 학습 부스트 시작·종료 안내 화면이 떠 있으면 그 화면만 닫는다(journey.js jnyBoostScreenBack)
+  if (typeof jnyBoostScreenBack === 'function' && jnyBoostScreenBack()) return;
   // 노트 스플릿 악보의 가로 스크롤 재생 모드 → 그 모드만 닫는다(iframe이 정리 함수 _hsClose 실행)
   if (document.querySelector('.app-shell.note-hscroll')) {
     try { document.getElementById('notes-split-frame')?.contentWindow?.postMessage({ type: 'note-hscroll-close' }, '*'); } catch (_) {}
@@ -4028,8 +4031,6 @@ function closeModal(id) {
 
 // ─── 설정 페이지 ───────────────────────────────────────────────
 function openSettings() {
-  const t = document.getElementById('setting-push-toggle');
-  if (t) t.checked = localStorage.getItem('push_enabled') !== '0'; // 미설정=ON
   document.getElementById('settings-page-overlay').classList.add('settings-page-overlay--open');
   if (window.lucide) lucide.createIcons();
 }
@@ -4038,29 +4039,78 @@ function closeSettings() {
   document.getElementById('settings-page-overlay').classList.remove('settings-page-overlay--open');
 }
 
-async function onPushToggle(el) {
-  localStorage.setItem('push_enabled', el.checked ? '1' : '0');
-  if (window.__pushApplyEnabled) {
-    const finalOn = await window.__pushApplyEnabled();
-    // 권한 거부 등으로 켜지지 못하면 토글 되돌림
-    if (el.checked && finalOn === false) {
-      el.checked = false;
-      localStorage.setItem('push_enabled', '0');
-      if (typeof showTextToast === 'function') showTextToast('알림 권한이 꺼져 있어요. 기기 설정에서 허용해 주세요.');
-    }
-  }
+// ── 설정 하위 페이지: 푸시알림 ───────────────────────────────────
+// 전체 알림 = 직접 한 선택(shared.js pushChoose). 세부 3개는 전체가 켜져 있을 때만 조작할 수 있다.
+//   전체 끔 → 세부 3개 꺼짐 표시 + 잠김 / 전체 켬 → 세부 3개 모두 켬 / 세부를 모두 끄면 전체도 끔
+const PUSH_CATS = {
+  nudge:    { id: 'push-nudge-toggle',    ls: 'push_nudge_enabled',    col: 'nudge_enabled' },
+  winback:  { id: 'push-winback-toggle',  ls: 'push_winback_enabled',  col: 'winback_enabled' },
+  peakfull: { id: 'push-peakfull-toggle', ls: 'push_peakfull_enabled', col: 'peakfull_enabled' },
+};
+let _pushMainBusy = false;   // 전체 알림 전환 처리 중(권한 창이 떠 있는 동안) — 전부 잠금
+
+function _pushMainOn() { return localStorage.getItem('push_enabled') === '1'; }   // 빈 값 = 아직 판정 전 → 꺼짐 표시
+function _pushAllCatsOff() { return Object.values(PUSH_CATS).every(c => localStorage.getItem(c.ls) === '0'); }
+
+function _setPushRow(input, checked, locked) {
+  if (!input) return;
+  input.checked = checked;
+  input.disabled = locked;
+  input.closest('.settings-page-row').classList.toggle('settings-page-row--locked', locked);
 }
 
-// ── 설정 하위 페이지: 푸시알림(연습 알림/리마인드) ───────────────
+function _renderPushToggles() {
+  if (_pushMainBusy) return;   // 처리 중 화면은 _setPushMain이 정한다
+  const on = _pushMainOn();
+  const main = document.getElementById('setting-push-toggle');
+  if (main) { main.checked = on; main.disabled = false; }
+  Object.values(PUSH_CATS).forEach(c => {
+    _setPushRow(document.getElementById(c.id), on && localStorage.getItem(c.ls) !== '0', !on);   // 미설정=ON
+  });
+}
+
+// 화면을 그리고, 전체가 켜져 있는데 세부가 모두 꺼져 있으면(구버전에서 남은 값) 전체도 끈다
+function _syncPushSettingsPage() {
+  _renderPushToggles();
+  if (!_pushMainBusy && _pushMainOn() && _pushAllCatsOff()) _setPushMain(false, 'all_sub_off');
+}
+
+// 전체 알림 켬/끔. via = 'main'(전체 토글) | 'all_sub_off'(세부를 모두 끔)
+async function _setPushMain(want, via) {
+  if (_pushMainBusy || typeof pushChoose !== 'function') { _renderPushToggles(); return; }
+  _pushMainBusy = true;
+  const main = document.getElementById('setting-push-toggle');
+  const prev = Object.values(PUSH_CATS).map(c => [c.ls, localStorage.getItem(c.ls)]);
+  // 켜면 세부 3개 모두 켬 — 토큰 등록 때 이 값이 서버로 가므로 pushChoose 전에 저장
+  if (want) Object.values(PUSH_CATS).forEach(c => localStorage.setItem(c.ls, '1'));
+  if (main) { main.checked = want; main.disabled = true; }
+  Object.values(PUSH_CATS).forEach(c => _setPushRow(document.getElementById(c.id), want, true));
+  let r;
+  try { r = await pushChoose(want); }
+  catch (_) { r = { on: false, perm: 'error' }; }
+  if (want && r.on) {
+    // 이미 있는 서버 행(같은 계정의 다른 기기 포함)도 3개 모두 켬
+    Object.values(PUSH_CATS).forEach(c => _setPushCategoryPref(c.col, true));
+  } else if (want) {
+    prev.forEach(([k, v]) => { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); });
+  }
+  _pushMainBusy = false;
+  _renderPushToggles();
+  analytics.track('push_toggle', { on: want, result: r.on ? 'on' : 'off', perm: r.perm, via });
+  // 권한 거부 등으로 켜지지 못하면 토글은 꺼진 채로 남는다
+  if (want && !r.on && typeof showTextToast === 'function') showTextToast('알림 권한이 꺼져 있어요. 기기 설정에서 허용해 주세요.');
+}
+
+function onPushToggle(el) {
+  _setPushMain(el.checked, 'main');
+}
+
 function openPushSettingsPage() {
   _playTap();
-  const nudgeT = document.getElementById('push-nudge-toggle');
-  const winT   = document.getElementById('push-winback-toggle');
-  const peakT  = document.getElementById('push-peakfull-toggle');
-  if (nudgeT) nudgeT.checked = localStorage.getItem('push_nudge_enabled')    !== '0'; // 미설정=ON
-  if (winT)   winT.checked   = localStorage.getItem('push_winback_enabled')  !== '0';
-  if (peakT)  peakT.checked  = localStorage.getItem('push_peakfull_enabled') !== '0';
+  _syncPushSettingsPage();
   document.getElementById('push-settings-page-overlay').classList.add('settings-page-overlay--open');
+  // 실행 판정(shared.js)이 아직 끝나지 않았으면 끝난 뒤 다시 그린다
+  if (typeof _pushResolve === 'function') _pushResolve().then(_syncPushSettingsPage);
   if (window.lucide) lucide.createIcons();
 }
 
@@ -4068,11 +4118,22 @@ function closePushSettingsPage() {
   document.getElementById('push-settings-page-overlay').classList.remove('settings-page-overlay--open');
 }
 
+// OS 설정에서 알림을 바꾸고 돌아왔을 때 열려 있는 화면 갱신
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible' || typeof _pushResolve !== 'function') return;
+  const page = document.getElementById('push-settings-page-overlay');
+  if (!page || !page.classList.contains('settings-page-overlay--open')) return;
+  _pushResolve().then(_renderPushToggles);
+  setTimeout(_renderPushToggles, 1500);   // shared.js의 권한 확인 뒤 재판정이 늦게 끝나는 경우
+});
+
 function onPushCategoryToggle(kind, el) {
-  const KEY = { nudge: 'push_nudge_enabled', winback: 'push_winback_enabled', peakfull: 'push_peakfull_enabled' };
-  const COL = { nudge: 'nudge_enabled',       winback: 'winback_enabled',      peakfull: 'peakfull_enabled' };
-  localStorage.setItem(KEY[kind], el.checked ? '1' : '0');
-  _setPushCategoryPref(COL[kind], el.checked);
+  const c = PUSH_CATS[kind];
+  if (!c) return;
+  if (_pushMainBusy || !_pushMainOn()) { _renderPushToggles(); return; }   // 전체가 켜져 있을 때만
+  localStorage.setItem(c.ls, el.checked ? '1' : '0');
+  _setPushCategoryPref(c.col, el.checked);
+  if (_pushAllCatsOff()) _setPushMain(false, 'all_sub_off');
 }
 
 // ── 언어 바텀시트 (목록·결정 로직은 i18n.js) ─────────────────────
@@ -5898,11 +5959,16 @@ document.addEventListener('DOMContentLoaded', async () => {
 //  기기에 고른 여정이 있으면 통과(서버 등급·갈래 병합은 뒤에서 조용히). 없으면 서버 기록을 먼저 확인(재설치·다른 기기) → 그래도 없으면 여정 선택 화면.
 //  여정 선택 화면(journey-intro.html)은 고르고 나면 노드1 설명으로 이어진다. 반환 true = 이동함(호출부는 홈 초기화를 멈춤)
 async function _journeyGate() {
-  if (hasChosenJourney()) { pullJourneyState().catch(() => {}); if (typeof jnySyncProgress === 'function') jnySyncProgress(); if (typeof jnyFetchBoost === 'function') jnyFetchBoost(); return false; }   // 여정 진행도(B2)·7일 부스트(B5)도 뒤에서 맞춤
+  if (hasChosenJourney()) { pullJourneyState().catch(() => {}); if (typeof jnySyncProgress === 'function') jnySyncProgress(); if (typeof jnyFetchBoost === 'function') jnyFetchBoost(); _boostEntryScreen(); return false; }   // 여정 진행도(B2)·7일 부스트(B5)도 뒤에서 맞춤
   try { await pullJourneyState(); } catch (_) {}
-  if (hasChosenJourney()) { if (typeof jnySyncProgress === 'function') jnySyncProgress(); if (typeof jnyFetchBoost === 'function') jnyFetchBoost(); return false; }
+  if (hasChosenJourney()) { if (typeof jnySyncProgress === 'function') jnySyncProgress(); if (typeof jnyFetchBoost === 'function') jnyFetchBoost(); _boostEntryScreen(); return false; }
   location.replace('journey-intro.html');
   return true;
+}
+// 학습 부스트 시작·종료 안내 화면(journey.js jnyBoostEntry, 2026-12-01) — 홈 진입 때 한 번 판단. 공지·출석·튜토리얼 자동 팝업은 이 화면이 끝날 때까지 기다림(checkAndShowNotice)
+function _boostEntryScreen() {
+  if (typeof jnyBoostEntry !== 'function') return;
+  window._jnyBoostScreen = jnyBoostEntry().catch(() => {});
 }
 
 // ═══════════════════════════════════════════════════════════════

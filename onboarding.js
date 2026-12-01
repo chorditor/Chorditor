@@ -216,7 +216,11 @@ function _obGo(fromId) {
 }
 function obNext(fromId) {
   const step = OB_STEP_NAME[fromId];
-  if (fromId === 'ob-step-push') _obLog('onboarding_push_prompt', { action: 'later', os_result: null });
+  if (fromId === 'ob-step-push') {
+    // "나중에" = 직접 끔(앱). 기기 값·서버 기록을 남겨 홈·재설치·새 기기에서도 끔 유지
+    if (typeof pushChoose === 'function') pushChoose(false);
+    _obLog('onboarding_push_prompt', { action: 'later', os_result: null });
+  }
   else if (step === 'purpose' || step === 'weekly_freq' || step === 'source') _obAnswered(step, _obData[step]);
   _obGo(fromId);
 }
@@ -241,9 +245,11 @@ function _obBellPlay() {
   setTimeout(() => { _obBellDue = true; if (_obBell.isLoaded) _obBell.playSegments([0, 55], true); }, 1300);   // 아이콘이 떠오르는 연출(1.25s 지연 + 0.7s)이 시작될 즈음
 }
 
-// 알림 안내 화면: "알림 받기" → OS 권한 요청 후 다음으로
+// 알림 안내 화면: "알림 받기" → OS 권한 요청 후 다음으로. 허용 = 켬, 허용 안 됨 = 끔(출처 os) — shared.js pushChoose
 function obPushAllow() {
-  _requestPushPermission().then(r => _obLog('onboarding_push_prompt', { action: 'allow_tapped', os_result: r }));
+  const done = (typeof pushChoose === 'function') ? pushChoose(true) : Promise.resolve({ perm: 'unavailable' });
+  done.then(r => _obLog('onboarding_push_prompt', { action: 'allow_tapped', os_result: r.perm }))
+      .catch(() => _obLog('onboarding_push_prompt', { action: 'allow_tapped', os_result: 'error' }));
   _obGo('ob-step-push');
 }
 
@@ -305,18 +311,6 @@ async function _saveReConsent() {
   } catch (e) {
     console.error('[Onboarding] 재동의 저장 실패:', e);
   }
-}
-
-// FCM 푸시 권한 요청 + 토큰 등록 (채널 생성은 shared.js initPushNotifications 담당)
-async function _requestPushPermission() {
-  try {
-    const PN = window.Capacitor?.Plugins?.PushNotifications;
-    if (!PN) return 'unavailable';
-    let perm = await PN.checkPermissions();
-    if (perm.receive !== 'granted') perm = await PN.requestPermissions();
-    if (perm.receive === 'granted') await PN.register();
-    return perm.receive;   // granted | denied | prompt …(분석용)
-  } catch (_) { return 'error'; }
 }
 
 // Step 2: 기타 경력 / Step 3: 성별·나이 공통 선택 처리

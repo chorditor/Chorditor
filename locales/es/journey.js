@@ -797,6 +797,18 @@ I18N.add('es', {
       "사용한 피크를 돌려받아요": "para recuperar tus púas",
       "끝까지 완주해야 퀴즈 클리어예요": "Termina hasta el final para superar el quiz",
       "사용한 피크를 돌려받았어요": "Recuperaste tus púas",
+      // ── 학습 부스트 시작·종료 안내 화면(journey.js jnyShowBoostIntro/End, 2026-12-01) ──
+      "1일 동안 학습 부스트!": "¡Impulso de aprendizaje de 1 día!",
+      "7일 동안 학습 부스트!": "¡Impulso de aprendizaje de 7 días!",
+      "막힘없이 원하는 만큼 학습해보세요!": "¡Aprende todo lo que quieras, sin frenos!",
+      "피크 소모 없음": "Sin gastar púas",
+      "단계별 6시간 대기 없음": "Sin esperas de 6 horas entre pasos",
+      "학습 부스트가 끝났어요": "Tu impulso de aprendizaje terminó",
+      "Pro로 부스트 혜택을 계속 누려보세요": "Sigue disfrutando del impulso con Pro",
+      "Pro 알아보기": "Conocer Pro",
+      // ── 여정 완주 화면 "다음 학습" 버튼(journey-lesson.js clearNext, 2026-12-01) ──
+      "다음 퀴즈 풀기": "Hacer el siguiente quiz",
+      "다음 강의 듣기": "Ver la siguiente lección",
       "코드 모양": "Forma de acorde",
       "이 메이저 스케일 블럭은": "Este bloque de escala mayor es",
       "무슨 폼": "qué forma",

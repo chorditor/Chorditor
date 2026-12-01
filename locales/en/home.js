@@ -167,6 +167,7 @@
       '언어': 'Language',
       '앱 리뷰 남기기': 'Rate the app',
       '계정 삭제': 'Delete account',
+      '전체 알림': 'All notifications',
       '연습 알림': 'Practice reminders',
       '리마인드': 'Come-back reminders',
       '피크 충전 알림': 'Picks refilled alerts',

@@ -65,7 +65,7 @@ if (window.Capacitor?.getPlatform?.() === 'ios') {
 // ── 상수 ─────────────────────────────────────────────────────
 const SUPABASE_URL  ='https://jbvkygeksohlysyvaoab.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impidmt5Z2Vrc29obHlzeXZhb2FiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzOTk5NjgsImV4cCI6MjA5MTk3NTk2OH0.6RSgChy0Yq0H2TJpZPSoMKQ2V-OYfR0XzE1aJBBZkXI';
-const APP_VERSION   = '1.5.0';
+const APP_VERSION   = '1.5.1';
 const SUPABASE_STORAGE_KEY = 'sb-jbvkygeksohlysyvaoab-auth-token';
 
 // 이용약관/개인정보처리방침 버전 — 광고식별자 수집 항목 추가(2026-09) 시 1로 올림.
@@ -1660,10 +1660,22 @@ function jnyQuizRefund() {
   try { n = parseInt(localStorage.getItem(JNY_QUIZ_REFUND_KEY), 10); } catch (_) {}
   return n >= 1 && n <= 4 ? n : 4;
 }
-// 서버 응답 처리 — 환급량 저장 + 처음 배정된 순간 experiment_assigned 한 번
+// 서버 응답 처리 — 환급량·부스트 시각 저장 + 처음 배정된 순간 experiment_assigned 한 번
+//  부스트 시각(종료·시작·가입·길이·시계 차)도 여기서 저장 — 홈(jnyFetchBoost)을 거치지 않고 퀴즈 화면에서 먼저 받은 경우에도
+//  퀴즈가 부스트 여부를 알 수 있게(2026-12-01 학습 부스트 무료화). 신규 가입 판단(시작 − 가입 < 24시간)에 가입 시각을 씀(없으면 '0' = 기존 배정 없음)
 function jnyApplyBoostResult(r) {
   if (!r || !r.ok) return;
   if (typeof r.refund === 'number') { try { localStorage.setItem(JNY_QUIZ_REFUND_KEY, String(r.refund)); } catch (_) {} }
+  try {
+    if (r.end) localStorage.setItem(JNY_BOOST_END_LS, String(r.end));
+    if (typeof r.start === 'number') localStorage.setItem(JNY_BOOST_SRV_START_LS, String(r.start));
+    if (typeof r.start === 'number' && r.end) localStorage.setItem('chorditor_boost_days', String(Math.max(1, Math.round((r.end - r.start) / 86400000))));   // 부스트 길이(2×2 실험: 1일·7일)
+    if (typeof r.now === 'number') localStorage.setItem(JNY_SKEW_LS, String(r.now - Date.now()));
+    localStorage.setItem(JNY_BOOST_SIGNUP_LS, String(typeof r.signup_at === 'number' ? r.signup_at : 0));
+    localStorage.setItem(JNY_BOOST_GROUP_LS, r.group || '');   // 2×2 실험 그룹(A~D, 미배정이면 빈 값) — 안내 화면 이벤트에 같이 남김
+    const uid = getStoredAuth().userId;
+    if (uid) localStorage.setItem(JNY_BOOST_UID_LS, uid);       // 위 값들의 주인 계정 — 한 기기에서 계정을 바꾸면 새 응답 전까지 쓰지 않음(jnyBoostMine)
+  } catch (_) {}
   if (r.assigned && r.experiment && typeof analytics !== 'undefined') {
     let cleared = 0;
     try { const st = JSON.parse(localStorage.getItem('jnyStars') || '{}'); cleared = Object.keys(st).filter(k => st[k] >= 3).length; } catch (_) {}
@@ -1682,6 +1694,7 @@ function jnyQuizTrack(name, nodeId, qz, extra) {
   analytics.track(name, Object.assign({
     node_id: nodeId, quiz_k: qz.star, phase: qz.phase, idx: qz.idx, done: qz.done,
     total: qz.qs ? qz.qs.length : null, wrong: qz.wrong ? qz.wrong.length : 0, refund: jnyQuizRefund(),
+    boost: jnyQuizBoost(qz),   // 이 퀴즈가 부스트(무료) 퀴즈인가 — 시작 때 정한 값(2026-12-01). 실험 분석에서 무료·유료 퀴즈를 나눔
     course_kind: new URLSearchParams(location.search).get('course'),
   }, extra || {}));
 }
@@ -1689,6 +1702,69 @@ function jnyQuizTrack(name, nodeId, qz, extra) {
 async function jnyRefreshQuizRefund() {
   if (APP_VERSION.includes('_dev')) return;
   try { jnyApplyBoostResult(await _peakRpc('get_or_start_boost')); } catch (_) {}
+}
+
+// ── 학습 부스트 = 여정 무료(2026-12-01 사용자 지정) ──
+//  부스트(1일·7일) 동안 여정은 Pro와 같은 동작: 퀴즈 피크 소모 없음 · 환급 없음 · 단계별 6시간 대기 없음(journey.js jnyOpenAt). 상자 노드는 그대로 받음.
+//  종료 시각은 서버 값(jnyApplyBoostResult가 저장). dev 빌드(서버 없음)는 이 기기에서 처음 본 시각 + 7일.
+//  홈(journey.js)과 퀴즈 화면(journey-quiz-kit.js·노드 파일)이 같이 쓰므로 여기 둔다.
+const JNY_BOOST_END_LS = 'chorditor_boost_end';           // 서버 종료 시각(ms)
+const JNY_BOOST_SRV_START_LS = 'chorditor_boost_srv_start'; // 서버 시작 시각(ms)
+const JNY_BOOST_SIGNUP_LS = 'chorditor_boost_signup';      // 가입 시각(ms, 실험 배정 기록) — '0' = 알 수 없음/기존 배정 없음
+const JNY_BOOST_DEV_START_LS = 'chorditor_boost_start';    // dev 전용: 기기 기준 시작 시각
+const JNY_SKEW_LS = 'jnyClockSkew';                         // 서버 시각 − 기기 시각(ms) — journey.js JNY_SKEW_KEY와 같은 키
+const JNY_BOOST_UID_LS = 'chorditor_boost_uid';           // 위 값들을 받은 계정 id(1.5.0이 저장한 옛 값엔 없음)
+const JNY_BOOST_GROUP_LS = 'chorditor_boost_group';       // 2×2 실험 그룹(A~D)
+const JNY_BOOST_FREE_SINCE_LS = 'chorditor_boost_free_since';   // 이 기기에서 부스트 무료화 버전(1.5.1~)을 처음 연 시각 — 시작 안내 대상 판정(journey.js jnyBoostIntroDue)
+const JNY_BOOST_DEV_MS = 7 * 24 * 60 * 60 * 1000;
+try { if (!localStorage.getItem(JNY_BOOST_FREE_SINCE_LS)) localStorage.setItem(JNY_BOOST_FREE_SINCE_LS, String(Date.now())); } catch (_) {}   // 모든 페이지가 shared.js를 먼저 불러오므로 첫 실행 때 한 번 찍힘(가입·부스트 시작보다 먼저)
+// 저장된 부스트 값이 지금 로그인한 계정 것인가 — 주인 기록이 없으면(1.5.0이 저장한 옛 값) 그 기기의 계정 것으로 봄, 다른 계정이면 아님
+function jnyBoostMine() {
+  try {
+    const owner = localStorage.getItem(JNY_BOOST_UID_LS);
+    if (!owner) return true;
+    return owner === getStoredAuth().userId;
+  } catch (_) { return false; }
+}
+function jnyBoostEnd() {   // 서버 종료 시각(ms). 모르면(또는 다른 계정 값이면) 0
+  if (!jnyBoostMine()) return 0;
+  try { return parseInt(localStorage.getItem(JNY_BOOST_END_LS) || '0', 10) || 0; } catch (_) { return 0; }
+}
+function jnyBoostKnown() {   // 이 계정에 부스트 기록이 있는가(서버 값을 받았거나 dev)
+  return APP_VERSION.includes('_dev') || jnyBoostEnd() > 0;
+}
+function jnyBoostLeft() {   // 남은 시간(ms). 모르면 0
+  if (APP_VERSION.includes('_dev')) {
+    let start = 0;
+    try { start = parseInt(localStorage.getItem(JNY_BOOST_DEV_START_LS) || '0', 10); } catch (_) {}
+    if (!start) { start = Date.now(); try { localStorage.setItem(JNY_BOOST_DEV_START_LS, String(start)); } catch (_) {} }
+    return start + JNY_BOOST_DEV_MS - Date.now();
+  }
+  const end = jnyBoostEnd();
+  let skew = 0;
+  try { skew = parseInt(localStorage.getItem(JNY_SKEW_LS) || '0', 10) || 0; } catch (_) {}
+  return end ? end - (Date.now() + skew) : 0;
+}
+function jnyBoostOn() { return jnyBoostLeft() > 0; }
+function jnyBoostDays() {   // 1 또는 7
+  let d = 7;
+  try { d = parseInt(localStorage.getItem('chorditor_boost_days') || '7', 10); } catch (_) {}
+  return d === 1 ? 1 : 7;
+}
+// 퀴즈 세션의 부스트 여부 — 퀴즈를 시작하는 순간 정하고, 그 퀴즈가 끝날 때까지(이어 풀기 포함) 바꾸지 않는다.
+//  부스트 중에 시작한 퀴즈는 도중에 만료돼도 끝까지 무료(손실 감수, 사용자 지정 2026-12-01). qz.boost는 이어 풀기 저장 필드(SESS_FIELDS)에 들어감.
+//  qz.boost 미정(undefined)일 때:
+//   · 이미 피크를 낸 문제가 있음(부스트 무료화 전 버전에서 시작한 세션) → false(원래대로 소모·환급)
+//   · 지금 부스트 중 → true로 확정
+//   · 부스트 기록이 있고 끝났음 → false로 확정
+//   · 부스트 기록을 아직 모름(서버 첫 응답 전) → 확정하지 않고 false(응답이 오면 다음 문제부터 판정)
+function jnyQuizBoost(qz) {
+  if (!qz) return false;
+  if (qz.boost === true || qz.boost === false) return qz.boost;
+  if (qz.paid && Object.keys(qz.paid).length) { qz.boost = false; return false; }
+  if (jnyBoostOn()) { qz.boost = true; return true; }
+  if (jnyBoostKnown()) qz.boost = false;
+  return false;
 }
 
 // ── 여정 퀴즈 이어 풀기 저장(2026-11-27 사용자 지정) — 기기(localStorage)에만, 계정마다 따로 ──
@@ -1782,6 +1858,8 @@ function _sharedInitDebugChip() {
     `<button data-action="peak-add" id="ms-dbg-peak-add">피크 +3</button>` +
     `<button data-action="peak-fill">피크 가득 채우기 (${PEAK_CAP})</button>` +
     `<button data-action="quest-toast">퀘스트 알림 미리보기</button>` +
+    `<button data-action="boost-intro">부스트 시작 화면 보기</button>` +
+    `<button data-action="boost-end">부스트 종료 화면 보기</button>` +
     (admin
       ? `<button data-action="reset-mission">↺ 데일리미션 초기화</button>` +
         `<button data-action="reset-promo">↺ 승급 도전 횟수 초기화</button>` +
@@ -1895,6 +1973,13 @@ function _sharedInitDebugChip() {
     if (action === 'quest-toast') { // 디자인 시안 — 서버·카운터와 무관, 누구나 사용 가능
       closePanel();
       showQuestToast({ name: '코드 맞추기', desc: '누적 5회 완료' });
+      return;
+    }
+    if (action === 'boost-intro' || action === 'boost-end') { // 학습 부스트 안내 화면 강제 표시 — 본 기록·조건과 무관(journey.js, 홈·여정 화면에서만)
+      closePanel();
+      const fn = action === 'boost-intro' ? window.jnyShowBoostIntro : window.jnyShowBoostEnd;
+      if (typeof fn !== 'function') { alert('홈 화면에서 눌러 주세요.'); return; }
+      fn({ force: true, trigger: 'debug' });
       return;
     }
     closePanel();
@@ -3090,6 +3175,7 @@ async function signInWithApple() {
 // 남기는 것: 기기 설정(언어·효과음·알림 권한·푸시 토큰 캐시)과 분석용 익명 식별자·실험 배정(계정과 무관한 기기 단위).
 const _DEVICE_KEEP_KEYS = new Set([
   'app_lang', 'sfx_volume', 'push_enabled', '_fcm_token',
+  'push_off_src', 'push_choice_uid', 'push_perm_seen', 'push_pref_v2', 'push_choice_pending',
   'chorditor_anon_id', 'chorditor_session_id', 'chorditor_session_active', 'chorditor_session_appopen', 'chorditor_engaged_ms',
   'np_perf_log', 'chorditor_dbg_chip_pos', 'chorditor_combo_dev_unlock',
 ]);
@@ -6474,65 +6560,282 @@ if (typeof window !== 'undefined') {
   window.renderQuestList              = renderQuestList;
 }
 
-// ── FCM 푸시 토큰 등록 ──────────────────────────────────────
-// 네이티브 앱에서만 동작. FCM 토큰 발급 → public.push_tokens 에 upsert.
-// 비로그인 시엔 저장 보류, 토큰은 localStorage 캐시 후 로그인 시 재시도.
-const FCM_TOKEN_CACHE = '_fcm_token';
+// ── FCM 푸시 수신 동의 + 토큰 등록 ──────────────────────────────
+// 원칙(hub/submissions/2026-12-01_dev-verify_plan_push-consent-fix.md §10):
+//   1. 유저가 직접 한 선택(온보딩 "알림 받기"·"나중에", OS 권한 창, 설정 토글, OS 설정)은 반드시 따르고 유지한다.
+//      직접 한 선택은 서버(push_choice)에도 남겨 재설치·새 기기에서도 그대로 쓴다.
+//   2. 직접 한 선택이 없을 때만 기본값 = 받음(OS 권한이 허용돼야 실제로 받음. 권한은 따로 묻지 않는다).
+//   서버 push_tokens 행은 "기기 값 받음 + OS 권한 허용 + 로그인"일 때만 생기고(push_token_register), 그 밖이면 지운다(push_token_unregister).
+//   OS 권한 요청은 온보딩 "알림 받기"와 설정 토글 ON에서만 한다(pushChoose). 앱 실행 때는 확인만 한다.
+// 기기 값(로그아웃해도 남음 — _DEVICE_KEEP_KEYS):
+//   push_enabled    '1' 받음 / '0' 안 받음 / 없음 = 아직 안 정함
+//   push_off_src    끈 출처 'app'(앱에서 직접 끔 — OS 권한과 무관하게 계속 끔) / 'os'(OS 권한 때문에 꺼짐 — OS에서 다시 켜면 켬)
+//   push_choice_uid 위 값을 정한 계정. 지금 계정과 다르면 "안 정함"으로 보고 서버 기록을 따른다(다른 계정의 선택을 물려받지 않게)
+//   push_perm_seen  이 기기에서 마지막으로 본 OS 권한 상태(OS 설정에서 다시 켰는지 알아보는 데 씀)
+//   push_pref_v2    구버전 값 이관을 마친 표시
+//   push_choice_pending  서버 기록에 실패한 직접 선택(다음 실행에 다시 보냄)
+const FCM_TOKEN_CACHE   = '_fcm_token';
+const PUSH_ON_KEY       = 'push_enabled';
+const PUSH_SRC_KEY      = 'push_off_src';
+const PUSH_UID_KEY      = 'push_choice_uid';
+const PUSH_PERM_KEY     = 'push_perm_seen';
+const PUSH_MIG_KEY      = 'push_pref_v2';
+const PUSH_PENDING_KEY  = 'push_choice_pending';
+const PUSH_SYNC_SS      = '_push_sync';        // 이번 실행에서 서버에 맞춘 상태 'uid|on|token' / 'uid|off|token'
+const PUSH_PERM_LOG_SS  = '_push_perm_logged'; // push_permission_state 이벤트를 이번 실행에서 보냈는지
 
+function _pushLs(k) { try { return localStorage.getItem(k); } catch (_) { return null; } }
+function _pushLsSet(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) {} }
+function _pushSs(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }
+function _pushSsSet(k, v) { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (_) {} }
+function _pushTrack(name, props) { try { if (typeof analytics !== 'undefined' && analytics.track) analytics.track(name, props); } catch (_) {} }
+
+// 서버 함수 호출(최대 8초). 실패하면 throw — 호출부가 "등록하지 않는 쪽"으로 처리한다.
+async function _pushRpc(fn, body, sess) {
+  const s = sess || await _freshSession();
+  if (!s?.access_token) throw new Error('no session');
+  const ctl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+  const timer = ctl ? setTimeout(() => ctl.abort(), 8000) : null;
+  try {
+    const r = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${fn}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type':  'application/json',
+        'apikey':         SUPABASE_ANON,
+        'Authorization': `Bearer ${s.access_token}`,
+      },
+      body: JSON.stringify(body || {}),
+      signal: ctl ? ctl.signal : undefined,
+    });
+    if (!r.ok) throw new Error(fn + ' ' + r.status);
+    const txt = await r.text();
+    return txt ? JSON.parse(txt) : null;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+// OS 알림 권한: 'granted' | 'denied' | 'prompt' | 'prompt-with-rationale' | 'unavailable'(브라우저) | 'error'
+// Android 12 이하는 플러그인이 항상 'granted'를 돌려준다(OS 설정에서 꺼도 감지 못 함 — 그때는 OS가 표시를 막는다).
+async function _pushPerm() {
+  const PN = window.Capacitor?.Plugins?.PushNotifications;
+  if (!PN) return 'unavailable';
+  try { return (await PN.checkPermissions()).receive || 'prompt'; } catch (_) { return 'error'; }
+}
+
+// 이 계정 기준의 기기 값. 아직 안 정했거나 다른 계정이 정한 값이면 null.
+// 주인 계정이 없는 값 = 구버전이 남긴 값 → 지금 계정 것으로 본다(_pushResolveRun이 이관한다).
+function _pushLocal(uid) {
+  const v = _pushLs(PUSH_ON_KEY);
+  if (v !== '1' && v !== '0') return null;
+  const owner = _pushLs(PUSH_UID_KEY);
+  if (owner && owner !== uid) return null;
+  return { on: v === '1', src: _pushLs(PUSH_SRC_KEY) === 'os' ? 'os' : 'app' };
+}
+function _pushSetLocal(on, src, uid) {
+  _pushLsSet(PUSH_ON_KEY, on ? '1' : '0');
+  _pushLsSet(PUSH_SRC_KEY, on ? null : (src === 'os' ? 'os' : 'app'));
+  _pushLsSet(PUSH_UID_KEY, uid || null);
+}
+
+// 직접 한 선택을 서버에 기록. 실패하면 보관했다가 다음 실행에 다시 보낸다.
+async function _pushRecord(sess, uid, state, src) {
+  try {
+    await _pushRpc('push_choice_set', { p_state: state, p_source: src }, sess);
+    const p = _pushLs(PUSH_PENDING_KEY);
+    if (p) { try { if (JSON.parse(p).uid === uid) _pushLsSet(PUSH_PENDING_KEY, null); } catch (_) { _pushLsSet(PUSH_PENDING_KEY, null); } }
+    return true;
+  } catch (_) {
+    if (uid) _pushLsSet(PUSH_PENDING_KEY, JSON.stringify({ uid, state, src }));
+    return false;
+  }
+}
+
+// 토큰 저장 관문 — 서버에 토큰을 올리는 길은 이것 하나다.
+// 'registration' 리스너(설정·온보딩의 등록 요청, Android 자동 토큰 갱신) 전부 여기를 지난다.
+// 조건: 로그인 + 이 계정의 기기 값 '받음' + OS 권한 허용. 하나라도 아니면 캐시만 하고 끝.
 async function _savePushToken(token) {
   if (!token) return;
-  try { localStorage.setItem(FCM_TOKEN_CACHE, token); } catch (_) {}
-
-  const _s = await _freshSession();
-  const accessToken = _s?.access_token || null, userId = _s?.user?.id || null;
-  if (!accessToken || !userId) return; // 로그인 후 재시도
-
+  _pushLsSet(FCM_TOKEN_CACHE, token);
+  const s = await _freshSession();
+  const uid = s?.user?.id || null;
+  if (!s?.access_token || !uid) return; // 로그인 후 _pushResolve가 다시 등록
+  const st = _pushLocal(uid);
+  if (!st || !st.on) return;
+  if (await _pushPerm() !== 'granted') return;
+  const key = uid + '|on|' + token;
+  if (_pushSs(PUSH_SYNC_SS) === key) return; // 이번 실행에서 이미 올림
   const platform = window.Capacitor?.getPlatform?.() || 'web';
   // 앱 언어·기기 시간대 — 서버가 푸시 문구 언어와 발송 시각을 정하는 데 씀 (push_tokens_locale.sql)
   const lang = (typeof getLang === 'function') ? getLang() : 'ko';
   let tz = null;
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (_) {}
   try {
-    // token UNIQUE → on_conflict merge (같은 기기 재등록 시 user/platform 갱신)
-    await fetch(`${SUPABASE_URL}/rest/v1/push_tokens?on_conflict=token`, {
-      method: 'POST',
-      headers: {
-        'Content-Type':  'application/json',
-        'apikey':         SUPABASE_ANON,
-        'Authorization': `Bearer ${accessToken}`,
-        'Prefer':        'resolution=merge-duplicates,return=minimal',
-      },
-      body: JSON.stringify({
-        user_id: userId, token, platform, lang, tz,
-        updated_at: new Date().toISOString(),
-      }),
-    });
-    // 같은 user_id의 구 토큰 삭제 (토큰 갱신 시 중복 방지)
-    await fetch(`${SUPABASE_URL}/rest/v1/push_tokens?user_id=eq.${userId}&token=neq.${encodeURIComponent(token)}`, {
-      method: 'DELETE',
-      headers: {
-        'apikey':         SUPABASE_ANON,
-        'Authorization': `Bearer ${accessToken}`,
-      },
-    });
-  } catch (_) {}
+    await _pushRpc('push_token_register', {
+      p_token: token, p_platform: platform, p_lang: lang, p_tz: tz,
+      p_nudge:    _pushLs('push_nudge_enabled')    !== '0',
+      p_winback:  _pushLs('push_winback_enabled')  !== '0',
+      p_peakfull: _pushLs('push_peakfull_enabled') !== '0',
+    }, s);
+    // 올리는 동안 유저가 끄지 않았는지 다시 확인 — 껐으면 방금 올린 행을 지운다
+    const now = _pushLocal(uid);
+    if (!now || !now.on) { _pushSyncServer(s, 'denied'); return; }
+    _pushSsSet(PUSH_SYNC_SS, key);
+  } catch (_) {} // 실패 → 다음 실행에 다시
+}
+
+// 기기 값과 OS 권한에 맞춰 서버를 맞춘다.
+//   받음 + 허용 → FCM 등록 요청(토큰은 'registration' → _savePushToken)
+//   그 밖     → 서버 행 삭제 + 기기 FCM 토큰 폐기(서버 삭제가 실패해도 이 기기로는 더 이상 도착하지 않게)
+async function _pushSyncServer(sess, perm) {
+  const PN = window.Capacitor?.Plugins?.PushNotifications;
+  const uid = sess?.user?.id || null;
+  if (!uid) return;
+  const st = _pushLocal(uid);
+  const token = _pushLs(FCM_TOKEN_CACHE);
+  if (st && st.on && perm === 'granted') {
+    if (!PN) return;
+    if (token && _pushSs(PUSH_SYNC_SS) === uid + '|on|' + token) return; // 이번 실행에서 이미 등록함
+    try { await PN.register(); } catch (_) {}
+    return;
+  }
+  if (!token) return; // 이 기기는 토큰을 올린 적이 없거나 이미 폐기함
+  const key = uid + '|off|' + token;
+  if (_pushSs(PUSH_SYNC_SS) === key) return;
+  let serverOk = false;
+  try { await _pushRpc('push_token_unregister', { p_token: token }, sess); serverOk = true; } catch (_) {}
+  if (PN) { try { await PN.unregister(); } catch (_) {} }
+  if (serverOk) {
+    _pushLsSet(FCM_TOKEN_CACHE, null); // 다시 켜면 PN.register가 새 토큰을 준다
+    _pushSsSet(PUSH_SYNC_SS, key);
+  } // 서버 삭제 실패 → 토큰을 남겨 두고 다음 실행에 다시 지운다
+}
+
+// 앱 실행(페이지 진입)·앱 복귀 때의 판정 — 직접 한 행동이 아니므로 권한을 요청하지 않는다.
+let _pushResolving = null;
+let _pushBusy = false; // 직접 선택(pushChoose) 처리 중에는 판정하지 않는다
+function _pushResolve() {
+  if (_pushBusy) return Promise.resolve();
+  if (!_pushResolving) _pushResolving = _pushResolveRun().catch(() => {}).finally(() => { _pushResolving = null; });
+  return _pushResolving;
+}
+
+async function _pushResolveRun() {
+  if (!window.Capacitor?.Plugins?.PushNotifications) return; // 브라우저 등 = FCM 없음
+  const s = await _freshSession();
+  const uid = s?.user?.id || null;
+  if (!s?.access_token || !uid) return; // 비로그인 — 로그인 후 다음 페이지 진입 때 판정
+  const perm = await _pushPerm();
+  let prevSeen = _pushLs(PUSH_PERM_KEY);
+
+  if (perm !== 'error' && _pushSs(PUSH_PERM_LOG_SS) !== '1') {
+    _pushSsSet(PUSH_PERM_LOG_SS, '1');
+    _pushTrack('push_permission_state', { state: perm });
+  }
+
+  // 서버 기록에 실패했던 직접 선택 다시 보내기
+  const pend = _pushLs(PUSH_PENDING_KEY);
+  if (pend) { try { const p = JSON.parse(pend); if (p.uid === uid) await _pushRecord(s, uid, p.state, p.src); } catch (_) { _pushLsSet(PUSH_PENDING_KEY, null); } }
+
+  const migPending = _pushLs(PUSH_MIG_KEY) == null;
+  const prevRaw = _pushLs(PUSH_ON_KEY);
+  let migOk = true;
+
+  // 1) 구버전이 남긴 값(주인 계정 없음) → 서버에 직접 선택으로 기록(§10-5 3)
+  //    구버전 '1' = 설정 토글 ON으로만 생김(직접 켬), '0' = 설정 OFF(또는 ON 시도 후 OS 거부 — 구분 불가, 앱 끔으로 취급)
+  if ((prevRaw === '1' || prevRaw === '0') && !_pushLs(PUSH_UID_KEY)) {
+    if (await _pushRecord(s, uid, prevRaw === '1' ? 'on' : 'off', 'app')) {
+      _pushSetLocal(prevRaw === '1', 'app', uid);
+      _pushLsSet(PUSH_PENDING_KEY, null);
+    } else {
+      migOk = false; // 기기 값은 그대로 쓰고(아래), 주인 계정 없이 남겨 다음 실행에 다시 기록
+      _pushLsSet(PUSH_PENDING_KEY, null);
+    }
+  }
+
+  // 2) 이 계정의 기기 값이 없음(재설치·새 기기·다른 계정이 쓰던 기기·구버전에서 한 번도 안 정함) → 서버 기록을 따른다
+  let st = _pushLocal(uid);
+  if (!st) {
+    let rec;
+    try { rec = await _pushRpc('push_choice_get', {}, s); }
+    catch (_) { return; } // 조회 실패 → 이번 실행은 아무것도 등록하지 않고 다음 실행에 다시
+    if (rec && (rec.state === 'on' || rec.state === 'off')) {
+      _pushSetLocal(rec.state === 'on', rec.source, uid);
+    } else if (perm === 'denied') {
+      _pushSetLocal(false, 'os', uid);   // OS 권한 거부 = 직접 거부
+      await _pushRecord(s, uid, 'off', 'os');
+    } else {
+      _pushSetLocal(true, null, uid);    // 직접 한 선택 없음 → 기본 받음(기록하지 않음)
+    }
+    prevSeen = perm; // 서버 기록을 막 가져온 기기 — 지금 권한을 "바뀐 것"으로 보지 않는다
+    st = _pushLocal(uid);
+  }
+
+  // 3) OS에서 바꾼 것 감지(§10-4)
+  if (st.on && perm === 'denied') {
+    _pushSetLocal(false, 'os', uid);     // OS 설정에서 끔
+    await _pushRecord(s, uid, 'off', 'os');
+  } else if (!st.on && st.src === 'os' && perm === 'granted' && prevSeen && prevSeen !== 'granted') {
+    _pushSetLocal(true, null, uid);      // OS 때문에 꺼졌는데 OS 설정에서 다시 켬
+    await _pushRecord(s, uid, 'on', 'os');
+  }
+  if (perm !== 'error' && perm !== 'unavailable') _pushLsSet(PUSH_PERM_KEY, perm);
+
+  if (migPending && migOk) {
+    const now = _pushLocal(uid);
+    _pushTrack('push_pref_migrated', { prev: prevRaw || '', result: now && now.on ? 'on' : 'off', os: perm });
+    _pushLsSet(PUSH_MIG_KEY, '1');
+  }
+
+  // 4) 서버 맞추기
+  await _pushSyncServer(s, perm);
+}
+
+// 유저가 직접 고른 알림 선택 — 온보딩 "알림 받기"(true)·"나중에"(false), 설정 토글 ON(true)·OFF(false).
+// on=true면 OS 권한을 요청하고, 허용되지 않으면 끔(출처 os)으로 둔다. { on: 최종 켬 여부, perm: OS 권한 결과 } 반환.
+async function pushChoose(on) {
+  _pushBusy = true;
+  try {
+    if (_pushResolving) await _pushResolving;
+    const PN = window.Capacitor?.Plugins?.PushNotifications;
+    let perm = 'unavailable';
+    let finalOn = !!on, src = 'app';
+    if (on && PN) {
+      try {
+        perm = (await PN.checkPermissions()).receive;
+        if (perm !== 'granted') perm = (await PN.requestPermissions()).receive;
+      } catch (_) { perm = 'error'; }
+      if (perm !== 'granted') { finalOn = false; src = 'os'; }
+    } else if (PN) {
+      perm = await _pushPerm();
+    }
+    const s = await _freshSession();
+    const uid = s?.user?.id || null;
+    _pushSetLocal(finalOn, src, uid);
+    if (perm !== 'error' && perm !== 'unavailable') _pushLsSet(PUSH_PERM_KEY, perm);
+    if (uid && s?.access_token) {
+      await _pushRecord(s, uid, finalOn ? 'on' : 'off', src);
+      await _pushSyncServer(s, perm);
+    }
+    return { on: finalOn, perm };
+  } finally {
+    _pushBusy = false;
+  }
 }
 
 // 로그아웃 시 이 기기의 푸시 토큰을 계정에서 떼어 낸다 — 안 하면 로그아웃한 기기로 이전 계정 푸시가 계속 간다.
-// 기기 토큰 캐시(_fcm_token)는 남기므로 다음 로그인 때 initPushNotifications가 새 계정으로 다시 등록한다. 실패해도 로그아웃은 진행(최대 3초).
+// 기기 토큰 캐시(_fcm_token)는 남기므로 다음 로그인 때 _pushResolve가 새 계정 기준으로 다시 판정한다. 실패해도 로그아웃은 진행(최대 3초).
 async function _deletePushTokenRow() {
   try {
-    const token = localStorage.getItem(FCM_TOKEN_CACHE);
+    const token = _pushLs(FCM_TOKEN_CACHE);
     if (!token) return;
     const s = await _freshSession();
-    if (!s) return;
+    if (!s?.access_token) return;
     await Promise.race([
-      fetch(`${SUPABASE_URL}/rest/v1/push_tokens?token=eq.${encodeURIComponent(token)}&user_id=eq.${s.user.id}`, {
-        method: 'DELETE',
-        headers: { 'apikey': SUPABASE_ANON, 'Authorization': `Bearer ${s.access_token}` },
-      }),
+      _pushRpc('push_token_unregister', { p_token: token }, s).catch(() => {}),
       new Promise(r => setTimeout(r, 3000)),
     ]);
+    _pushSsSet(PUSH_SYNC_SS, null);
   } catch (_) {}
 }
 
@@ -6559,28 +6862,6 @@ async function _setPushCategoryPref(col, val) {
         'Prefer':        'return=minimal',
       },
       body: JSON.stringify({ [col]: val }),
-    });
-  } catch (_) {}
-}
-
-// 알림 OFF 시 이 기기 토큰 삭제 → 서버 디스패치 대상에서 제외.
-async function _deletePushToken() {
-  let accessToken = null, userId = null;
-  try {
-    const stored = localStorage.getItem(SUPABASE_STORAGE_KEY);
-    if (stored) {
-      const p = JSON.parse(stored);
-      accessToken = p?.access_token ?? null;
-      userId      = p?.user?.id     ?? null;
-    }
-  } catch (_) {}
-  let token = null;
-  try { token = localStorage.getItem(FCM_TOKEN_CACHE); } catch (_) {}
-  if (!accessToken || !userId || !token) return;
-  try {
-    await fetch(`${SUPABASE_URL}/rest/v1/push_tokens?user_id=eq.${userId}&token=eq.${encodeURIComponent(token)}`, {
-      method: 'DELETE',
-      headers: { 'apikey': SUPABASE_ANON, 'Authorization': `Bearer ${accessToken}` },
     });
   } catch (_) {}
 }
@@ -6713,12 +6994,7 @@ function initPushNotifications() {
     });
   } catch (_) {}
 
-  // 이미 캐시된 토큰 있으면(이전 실행) 로그인 상태에서 저장 재시도
-  try {
-    const cached = localStorage.getItem(FCM_TOKEN_CACHE);
-    if (cached) _savePushToken(cached);
-  } catch (_) {}
-
+  // 토큰 도착(등록 요청·Android 자동 토큰 갱신) → 저장 관문(_savePushToken)이 조건을 확인한 뒤에만 서버에 올린다
   PN.addListener('registration', (t) => { _savePushToken(t && t.value); });
   PN.addListener('registrationError', () => {});
 
@@ -6780,31 +7056,17 @@ function initPushNotifications() {
     }
   });
 
-  // 마이크 권한을 "알림 바로 다음"에 띄우려면 이 비동기 흐름이 끝나는 시점을 알아야 한다
-  return (async () => {
-    try {
-      if (localStorage.getItem('push_enabled') === '0') return; // 알림 OFF → 등록 안 함
-      let perm = await PN.checkPermissions();
-      if (perm.receive !== 'granted') perm = await PN.requestPermissions();
-      if (perm.receive !== 'granted') return;
-      await PN.register(); // 성공 시 'registration' 리스너로 토큰 도착
-    } catch (_) {}
-  })();
-}
-
-// 설정 알림 토글: ON=권한확인+FCM 등록 / OFF=토큰 삭제. 최종 ON/OFF 반환.
-async function __pushApplyEnabled() {
-  const PN = window.Capacitor?.Plugins?.PushNotifications;
-  const wantOn = localStorage.getItem('push_enabled') !== '0';
-  if (!PN) return wantOn; // 브라우저 등 = FCM 없음, 상태만 유지
-  if (!wantOn) { await _deletePushToken(); return false; }
-  try {
-    let perm = await PN.checkPermissions();
-    if (perm.receive !== 'granted') perm = await PN.requestPermissions();
-    if (perm.receive !== 'granted') { localStorage.setItem('push_enabled', '0'); return false; }
-    await PN.register(); // 'registration' → _savePushToken upsert
-    return true;
-  } catch (_) { localStorage.setItem('push_enabled', '0'); return false; }
+  // 앱 실행 판정(권한 요청 없음). 온보딩 페이지에서는 하지 않는다 — 신규 가입자는 알림 안내 화면의 답(pushChoose)이 정한다
+  // (Android 12 이하는 권한이 처음부터 허용이라, 여기서 판정하면 알림 화면에 답하기 전에 토큰이 올라간다)
+  if (_currentPageName() === 'onboarding.html') return Promise.resolve();
+  // 앱 복귀: OS 설정에서 알림을 끄거나 켜고 돌아왔을 수 있다 — 권한 상태가 바뀌었을 때만 다시 판정
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    _pushPerm().then((p) => {
+      if (p !== 'error' && p !== 'unavailable' && p !== _pushLs(PUSH_PERM_KEY)) _pushResolve();
+    });
+  });
+  return _pushResolve();
 }
 
 // 마이크는 튜너 페이지에서만 연다(그 외 페이지는 일절 접근 금지 — Android가 getUserMedia
@@ -6850,7 +7112,7 @@ async function _syncAppVersionToDB() {
 if (typeof window !== 'undefined') {
   window.initPushNotifications = initPushNotifications;
   window._savePushToken = _savePushToken;
-  window.__pushApplyEnabled = __pushApplyEnabled;
+  window.pushChoose = pushChoose;
   document.addEventListener('DOMContentLoaded', () => {
     initPushNotifications();
     checkForceUpdate();

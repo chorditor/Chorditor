@@ -760,6 +760,60 @@
     if (shell) shell.classList.add('project-exit');
     setTimeout(function () { location.href = 'home.html'; }, 260);
   }
+  // ── 완주 화면 "다음 학습" 버튼(2026-12-01 사용자 지정) — 지도로 돌아가지 않고 바로 다음 내용으로 이어 가게 ──
+  //  여정 순서: 강의 → 퀴즈 1 → 퀴즈 2 → 퀴즈 3 → 다음 노드 강의(상자 노드는 지도에서 받으므로 건너뜀)
+  //  · 퀴즈 1·2 완주 → "다음 퀴즈 풀기"(같은 노드 다음 퀴즈 — 퀴즈 노드엔 대기가 없어 항상)
+  //  · 퀴즈 3 완주 → "다음 강의 듣기"(다음 노드 강의 → 끝나면 원래대로 퀴즈 1). Pro·부스트 중일 때만 — 그 외엔 6시간 대기로 잠겨 [돌아가기]만
+  //  · 코스 마지막 노드 → [돌아가기]만
+  //  · 다음이 퀴즈인데 보이는 피크 0(Pro·부스트 아님) → 버튼은 두고, 누르면 피크 부족 모달(완주 화면에 머묾)
+  //  노드 파일·공용 퀴즈 코드의 showClear가 완주 장면을 띄우기 직전에 clearNext(별)을 부름 — 버튼 표시를 정한 뒤 등장 순서(seqPlay)에 들어가게
+  function nextStep(star) {
+    const q = new URLSearchParams(location.search);
+    const course = q.get('course'), day = parseInt(q.get('day'), 10);
+    const files = JL_NODE_FILES[course] || {};
+    if (!day || !files[day]) return null;
+    if (star >= 1 && star < 3) return { type: 'quiz', course: course, day: day, url: 'journey-lesson.html?course=' + course + '&day=' + day + '&quiz=1&star=' + (star + 1) };
+    if (!files[day + 1]) return null;
+    const pro = typeof getPlan === 'function' && getPlan() === 'pro';
+    const boost = typeof jnyBoostOn === 'function' && jnyBoostOn();
+    if (!pro && !boost) return null;
+    return { type: 'lecture', course: course, day: day, url: 'journey-lesson.html?course=' + course + '&day=' + (day + 1) };
+  }
+  function clearNext(star) {
+    const nextBtn = $('combo-v2-clear-next'), homeBtn = $('combo-v2-clear-btn');
+    const nx = nextStep(star);
+    const props = function (action) {
+      return { action: action, next_type: nx ? nx.type : null, course_kind: new URLSearchParams(location.search).get('course'),
+        day: parseInt(new URLSearchParams(location.search).get('day'), 10) || null, quiz_k: star,
+        boost: typeof jnyBoostOn === 'function' ? jnyBoostOn() : null };
+    };
+    if (homeBtn) homeBtn.onclick = function () {
+      if (typeof _playConfirmSfx === 'function') _playConfirmSfx();
+      if (typeof analytics !== 'undefined') analytics.track('journey_quiz_clear_action', props('home'));
+      goHome();
+    };
+    if (!nextBtn) return;
+    nextBtn.hidden = !nx;
+    if (!nx) { nextBtn.onclick = null; return; }
+    nextBtn.textContent = nx.type === 'quiz' ? '다음 퀴즈 풀기' : '다음 강의 듣기';
+    nextBtn.onclick = function () {
+      const pro = typeof getPlan === 'function' && getPlan() === 'pro';
+      const boost = typeof jnyBoostOn === 'function' && jnyBoostOn();
+      if (nx.type === 'quiz' && !pro && !boost && typeof _peakState !== 'undefined' && _peakState.loaded) {
+        const visible = (_peakState.balance || 0) + (typeof _peakRefundPending === 'function' ? _peakRefundPending() : 0);
+        if (visible < 1) {   // 다음 퀴즈 첫 문제를 낼 피크가 없음 — 넘어가지 않고 부족 안내(퀴즈 안과 같은 앱 공용 완충 모달)
+          if (typeof analytics !== 'undefined') analytics.track('journey_quiz_clear_action', props('next_short'));
+          if (typeof openPeakBuffer === 'function') openPeakBuffer('journey');
+          return;
+        }
+      }
+      if (typeof _playConfirmSfx === 'function') _playConfirmSfx();
+      if (typeof analytics !== 'undefined') analytics.track('journey_quiz_clear_action', props('next'));
+      const shell = document.querySelector('.app-shell');
+      if (shell) shell.classList.add('project-exit');
+      setTimeout(function () { location.href = nx.url; }, 260);
+    };
+  }
   // 마지막 단계의 "완료"(노드가 정한 이름 — 예: '퀴즈 시작!') — 강의를 닫고, 노드에 퀴즈(def.quiz)가 있으면 강의 본문이 내려간 뒤 퀴즈를 시작, 없으면 홈으로
   function finish() {
     const def = LECTURES[L.ch];
@@ -934,6 +988,7 @@
     },
     register: register,
     goHome: goHome,
+    clearNext: clearNext,   // 완주 화면 "다음 학습" 버튼 준비(showClear가 장면을 띄우기 직전에 부름)
     setQuizBack: function (fn) { quizBack = fn || null; },
     $: $, em: em, an: an, wait: wait, later: later, anim: anim, fx: fx, swap: swap, spin: spin, chainSteps: chainSteps,
     strum: strum, note: note, piano: piano, audioT0: audioT0,

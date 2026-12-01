@@ -167,6 +167,7 @@
       '언어': 'Idioma',
       '앱 리뷰 남기기': 'Calificar la app',
       '계정 삭제': 'Eliminar cuenta',
+      '전체 알림': 'Todas las notificaciones',
       '연습 알림': 'Recordatorios de práctica',
       '리마인드': 'Recordatorios para volver',
       '피크 충전 알림': 'Aviso de púas llenas',

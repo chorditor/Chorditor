@@ -124,7 +124,7 @@
   const QZ_REFUND_EVERY = 5;      // 정답 이만큼마다
   function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 4; }   // 정답 5개마다 돌려주는 수 — 기본 4(사용자 지정 2026-11-12), 2×2 실험 그룹이면 +4/+3(shared.js jnyQuizRefund, 2026-11-27)
   const STARS_KEY = 'jnyStars';
-  const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'at'];
+  const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'at', 'boost'];   // boost = 이 퀴즈를 부스트 중에 시작했는지(끝까지 유지)
   const DEFAULT_TITLE = '알맞은 답을 고르세요';
   let D = null, qz = null, submitFn = null, bound = false;
 
@@ -155,7 +155,7 @@
     } catch (e) { return null; }
   }
   function sessClear() { jnyQuizSessRemove(D.nodeId); }
-  function isPro() { return typeof getPlan === 'function' && getPlan() === 'pro'; }
+  function isPro() { return (typeof getPlan === 'function' && getPlan() === 'pro') || (typeof jnyQuizBoost === 'function' && jnyQuizBoost(qz)); }   // Pro 또는 부스트 중에 시작한 퀴즈 — 피크 소모·환급 없음(shared.js jnyQuizBoost, 2026-12-01)
   function netCost() { return Math.max(0, qz.qs.length - qzRefundAmount() * Math.floor(qz.qs.length / QZ_REFUND_EVERY)); }   // 퀴즈 1회 순소모 = 5문제당 (5 − 환급량) — +4면 1, +3이면 2
 
   // 소리 하드컷 — 문제 전환·보기 선택·오답풀이 진입·완주·이탈(CLAUDE.md 0-7)
@@ -407,6 +407,7 @@
     $('combo-v2-clear-level').textContent = D.clearName + ' · 퀴즈 ' + qz.star;
     $('combo-v2-clear-refund').hidden = isPro() || !qz.refunded;
     $('combo-v2-clear-praise').textContent = qz.wrong.length ? '틀린 문제도 끝까지 풀어냈어요. 정말 잘했어요!' : '한 문제도 안 틀렸어요. 완벽해요!';
+    if (window.JourneyLesson.clearNext) window.JourneyLesson.clearNext(qz.star);   // 완주 화면 [다음 퀴즈 풀기]/[다음 강의 듣기] 표시·문구(journey-lesson.js) — 등장 순서에 들어가도록 장면을 띄우기 전에
     const scene = overlayShow('combo-v2-clear');
     if (typeof _playSfx === 'function') _playSfx('reward.mp3');
     seqPlay(scene, 0, null);

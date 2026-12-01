@@ -3205,6 +3205,9 @@ canvas {
 }
 .settings-switch input:checked + .settings-switch-track { background: var(--blue); }
 .settings-switch input:checked + .settings-switch-track::after { transform: translateX(18px); }
+.settings-switch input:disabled + .settings-switch-track { opacity: 0.4; cursor: default; }
+.settings-page-row--locked .settings-page-row-label { color: var(--text-muted); }
+.settings-page-row--locked .settings-switch { cursor: default; }
 
 /* ── 설정 페이지(전체화면) ─────────────────────────────────── */
 .settings-page-overlay {
@@ -23695,6 +23698,15 @@ body.embed.list-collapsed .project-title-bar { padding-left: 38px; }   /* 버튼
 @media (prefers-reduced-motion: reduce) {
   .journey-node--box.journey-node--ready .journey-box-img, .journey-box-spark, .journey-box-spark::before, .journey-box-spark::after { animation: none; }
 }
+/* 지도로 돌아왔을 때 그동안 클리어한 노드를 차례로 채우는 연출(journey.js jnyShowNews, 2026-12-01) — 채우기 전엔 아직 안 한 노드처럼 회색 디스크(--prefill),
+   차례가 오면 파랗게 채워지며 통 튐 + 파란 빛(--filling, 새 노드 열림 --opening과 같은 곡선·빛). 옆면 색(--jd-side)은 채움 시작 때 바로 바뀜 */
+.journey-node--clear.journey-node--prefill { --jd-side: #d3d0ca; background: #f5f5f5; color: #86827c; }
+.journey-node--filling { animation: jnyNodeFill .65s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@keyframes jnyNodeFill {
+  0% { background: #f5f5f5; color: #86827c; transform: scale(1); filter: drop-shadow(0 0 0 rgba(106, 151, 255, 0)); }
+  55% { transform: scale(1.14); filter: drop-shadow(0 0 12px rgba(106, 151, 255, 0.85)); }
+  100% { transform: scale(1); filter: drop-shadow(0 0 0 rgba(106, 151, 255, 0)); }
+}
 .journey-node::before { content: ''; position: absolute; inset: -8px -6px -14px; border-radius: 50%; }
 .journey-node:active {
   transform: translateY(6px);
@@ -24846,6 +24858,17 @@ html[lang="en"] .combo-v2-sort-sub { display: none; }
   cursor: pointer;
 }
 .combo-v2-clear-btn:active { opacity: 0.6; }
+/* 여정 완주 화면 "다음 학습" 버튼(journey-lesson.js clearNext, 2026-12-01) — 하단 [돌아가기] 바로 위, 건너뛰기 테스트 안내 페이지의 시작 버튼(.combo-v2-skip-start)과 같은 꽉 찬 브랜드 버튼(최대 480px). 간격 8px = 그 버튼 묶음과 같음 */
+.combo-v2-clear-next {
+  position: absolute;
+  left: var(--cd-inset);
+  right: var(--cd-inset);
+  bottom: calc(var(--grid-margin) + env(safe-area-inset-bottom) + var(--cd-icon-btn-size) + var(--space-2));
+  width: auto;
+  max-width: 480px;
+  margin-inline: auto;
+}
+.combo-v2-clear-next[hidden] { display: none; }
 #combo-v2-clear-refund { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }   /* 피크 아이콘 + 문구 */
 #combo-v2-clear-refund[hidden] { display: none; }   /* id 규칙이 hidden(Pro)을 이기지 않게 */
 .combo-v2-clear-refund-icon { height: 20px; width: auto; }
@@ -25761,6 +25784,31 @@ html[lang="en"] .combo-v2-sort-sub { display: none; }
 .hs-boost { height: auto; flex-direction: column; gap: var(--space-1); }
 .hs-boost[hidden] { display: none; }
 .hs-boost-time { font: var(--type-caption); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: var(--tracking-tight); color: var(--text-secondary); white-space: nowrap; }
+/* 학습 부스트 시작·종료 안내 화면(journey.js jnyShowBoostIntro / jnyShowBoostEnd, 2026-12-01)
+   골격·글자·버튼은 리하모니 건너뛰기 테스트 안내 페이지·첫 접속 시작 페이지를 그대로 씀(.combo-v2-skip-page · -skip-main · -skip-text · -welcome-body/-list/-lead/-sub · -skip-actions/-start/-cancel, style-guide §22).
+   여기엔 차이만: 홈 위 모든 것(탑바·독바·모달)보다 위 / 맨 위 불꽃(시작 = 팝, 종료 = 팝 뒤 꺼짐) / 혜택 줄 앞 아이콘 / 문구 등장(밑에서 올라옴, 첫 접속 페이지와 같은 1.2초 간격 — 불꽃 0.2s → 타이틀 0.9s → 리드 1.9s → 혜택 3.1·4.3s, journey.js JNY_BOOST_SEQ_MS) */
+.boost-screen { z-index: 10030; }
+.boost-screen--intro { animation: none; }   /* 시작 안내는 첫 접속 페이지처럼 뒤(홈)가 비치지 않게 바로 덮음. 종료 안내는 건너뛰기 테스트 안내처럼 서서히(공용 comboOverlayIn) */
+.boost-screen .combo-v2-skip-text { line-height: var(--leading-tight); opacity: 0; animation: comboSeqIn 1s cubic-bezier(0.33, 1, 0.68, 1) 0.9s forwards; }
+.boost-screen .combo-v2-welcome-lead, .boost-screen .combo-v2-welcome-sub { animation-name: comboSeqIn; }   /* 문구는 밑에서 올라오며 나타남(사용자 지정 2026-12-01) — 공용 comboSeqIn(12px 위로 + 투명도). 길이·곡선·지연은 첫 접속 페이지 값 그대로 */
+.boost-screen-fire { height: 96px; width: auto; margin-bottom: var(--space-6); opacity: 0; animation: comboSeqPop 0.7s cubic-bezier(0.34, 1.5, 0.64, 1) 0.2s forwards; }   /* 퀴즈 완주 트로피와 같은 팝 */
+/* 종료 안내의 꺼지는 불꽃 — 같은 이미지: 팝(0.2~0.9s) → 꺼지기 직전 흔들림(0.9~1.3s) → 아래쪽 기준으로 작아지며 회색·옅게(1.3~2.1s) 멈춤.
+   크기는 transform으로만 줄여 자리(96px)는 그대로 — 아래 문구가 움직이지 않음. 문구는 불꽃이 꺼진 뒤부터(아래 지연값 +1.2s) */
+.boost-screen-fire--out {
+  transform-origin: 50% 100%;
+  animation: comboSeqPop 0.7s cubic-bezier(0.34, 1.5, 0.64, 1) 0.2s forwards,
+             boostFireFlicker 0.4s ease-in-out 0.9s,
+             boostFireOut 0.8s cubic-bezier(0.4, 0, 0.2, 1) 1.3s forwards;
+}
+@keyframes boostFireFlicker { 0%, 100% { transform: none; } 25% { transform: rotate(-4deg) scale(0.97); } 50% { transform: rotate(3deg) scale(1.02); } 75% { transform: rotate(-2deg) scale(0.96); } }
+@keyframes boostFireOut { from { transform: none; filter: none; opacity: 1; } to { transform: scale(0.58); filter: grayscale(1); opacity: 0.6; } }
+.boost-screen--end .combo-v2-skip-text { animation-delay: 2.1s; }
+.boost-screen--end .combo-v2-welcome-lead { animation-delay: 3.1s; }
+.boost-screen--end .combo-v2-welcome-sub { animation-delay: 4.3s; }
+.boost-screen--end .combo-v2-welcome-sub + .combo-v2-welcome-sub { animation-delay: 5.5s; }
+.boost-screen-perk { display: flex; align-items: center; justify-content: center; gap: var(--space-1); }
+.boost-screen-perk-icon { flex-shrink: 0; height: var(--cd-peak-img-tall); width: auto; color: var(--text-primary); }   /* 피크 아이콘 키라인(§7)과 같은 16px */
+svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }
 .journey-switch-btn img {
   display: block;
   width: 44px;

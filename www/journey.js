@@ -444,43 +444,30 @@ function jnyWatchAnims(nodesEl) {
 // ── 7일 부스트(홈 우상단 퀘스트 아래, 백엔드 계획서 B5 — supabase/journey_boost.sql) ──
 //  계정당 한 번: 이번 버전을 처음 연 순간(홈 진입 때 get_or_start_boost) 서버 시각으로 7일 시작. 요금제와 무관하게 시계는 흐른다
 //  (Pro 중에 7일이 지나면 나중에 Free가 돼도 부스트 없음 — 사용자 지정 2026-11-26).
-//  효과: 앞 묶음 완료 시각 < 종료 시각이면 다음 설명 노드의 6시간 타이머 없음(jnyOpenAt). 피크 소모는 그대로. 끝나도 그때 열린 노드는 계속 열림.
+//  효과: 앞 묶음 완료 시각 < 종료 시각이면 다음 설명 노드의 6시간 타이머 없음(jnyOpenAt). 끝나도 그때 열린 노드는 계속 열림.
+//  2026-12-01: 부스트 동안 여정 퀴즈 피크 소모·환급도 없음(Pro와 같은 동작 — shared.js jnyQuizBoost). 시작 안내·종료 안내 화면은 아래 jnyBoostEntry.
 //  표시: 불꽃 아래 남은 '일:시:분'. Pro(원래 타이머 없음)·종료 뒤·서버 값을 아직 모를 때는 숨김.
-//  dev 빌드(로그인 우회)는 서버를 부르지 않고 이 기기에서 처음 본 시각 + 7일로 표시만(효과 없음)
-const JNY_BOOST_KEY = 'chorditor_boost_start';     // dev 표시용(기기 기준 시작 시각)
-const JNY_BOOST_END_KEY = 'chorditor_boost_end';   // 서버 종료 시각(ms)
-const JNY_BOOST_DAYS_KEY = 'chorditor_boost_days';   // 서버 부스트 길이(일) — 2×2 실험 그룹마다 1일 또는 7일(2026-11-27)
-const JNY_BOOST_MS = 7 * 24 * 60 * 60 * 1000;
+//  남은 시간·종료 시각·길이는 shared.js(jnyBoostLeft·jnyBoostEnd·jnyBoostDays — 퀴즈 화면과 같이 씀). 서버 값 저장은 shared.js jnyApplyBoostResult.
+//  dev 빌드(로그인 우회)는 서버를 부르지 않고 이 기기에서 처음 본 시각 + 7일(타이머 면제는 서버 종료 시각만 봄)
 let _jnyBoostTick = null;
-function jnyBoostEnd() {   // 서버 종료 시각(ms). 모르면 0
-  return parseInt(localStorage.getItem(JNY_BOOST_END_KEY) || '0', 10) || 0;
-}
-function jnyBoostLeft() {   // 남은 시간(ms). 모르면 0(숨김)
-  if (jnyDev()) {
-    let start = parseInt(localStorage.getItem(JNY_BOOST_KEY) || '0', 10);
-    if (!start) { start = Date.now(); try { localStorage.setItem(JNY_BOOST_KEY, String(start)); } catch (e) {} }
-    return start + JNY_BOOST_MS - Date.now();
-  }
-  const end = jnyBoostEnd();
-  return end ? end - jnyNow() : 0;
-}
 // 서버에서 시작(처음이면)·조회 — 홈 진입 때 한 번(home.js _journeyGate). 비로그인·dev는 건너뜀
-let _jnyBoostFetching = false;
-async function jnyFetchBoost() {
-  if (_jnyBoostFetching || jnyDev() || typeof _peakRpc !== 'function') return;
-  _jnyBoostFetching = true;
-  try {
-    const r = await _peakRpc('get_or_start_boost');
-    if (typeof jnyApplyBoostResult === 'function') jnyApplyBoostResult(r);   // 퀴즈 환급량 저장·실험 배정 이벤트(shared.js)
-    if (!r || !r.ok || !r.end) return;
-    if (r.started) jnyTrack('journey_boost_started', { boost_end: new Date(r.end).toISOString(), plan: typeof getPlan === 'function' ? getPlan() : null });
-    const prev = jnyBoostEnd();
-    try { localStorage.setItem(JNY_BOOST_END_KEY, String(r.end)); } catch (e) {}
-    if (typeof r.start === 'number') { try { localStorage.setItem(JNY_BOOST_DAYS_KEY, String(Math.max(1, Math.round((r.end - r.start) / 86400000)))); } catch (e) {} }   // 부스트 길이(2×2 실험: 1일·7일) — 버튼 이름표용
-    if (typeof r.now === 'number') { try { localStorage.setItem(JNY_SKEW_KEY, String(r.now - Date.now())); } catch (e) {} }
-    if (document.getElementById('journey-nodes')) { if (prev !== r.end) renderJourney(); else jnyRenderBoost(); }   // 종료 시각을 처음 알게 되면 타이머 면제가 바뀌니 지도도 다시
-  } catch (e) {
-  } finally { _jnyBoostFetching = false; }
+//  진행 중인 요청이 있으면 그 약속을 그대로 돌려줌(시작 안내가 응답을 기다릴 수 있게)
+let _jnyBoostFetch = null;
+function jnyFetchBoost() {
+  if (_jnyBoostFetch) return _jnyBoostFetch;
+  if (jnyDev() || typeof _peakRpc !== 'function') return Promise.resolve();
+  _jnyBoostFetch = (async function () {
+    try {
+      const prev = jnyBoostEnd();
+      const r = await _peakRpc('get_or_start_boost');
+      if (typeof jnyApplyBoostResult === 'function') jnyApplyBoostResult(r);   // 환급량·부스트 시각 저장, 실험 배정 이벤트(shared.js)
+      if (!r || !r.ok || !r.end) return;
+      if (r.started) jnyTrack('journey_boost_started', { boost_end: new Date(r.end).toISOString(), plan: typeof getPlan === 'function' ? getPlan() : null });
+      if (document.getElementById('journey-nodes')) { if (prev !== r.end) renderJourney(); else jnyRenderBoost(); }   // 종료 시각을 처음 알게 되면 타이머 면제가 바뀌니 지도도 다시
+    } catch (e) {
+    } finally { _jnyBoostFetch = null; }
+  })();
+  return _jnyBoostFetch;
 }
 function jnyFmtBoost(ms) {   // 일:시:분 — 예) 6:23:59
   const m = Math.max(0, Math.floor(ms / 60000));
@@ -495,11 +482,216 @@ function jnyRenderBoost() {
   const isPro = typeof getPlan === 'function' && getPlan() === 'pro';
   btn.hidden = left <= 0 || isPro;   // Pro는 원래 타이머가 없어 부스트를 보여 주지 않음(시계는 계속 흐름)
   el.textContent = jnyFmtBoost(left);
-  const days = parseInt(localStorage.getItem(JNY_BOOST_DAYS_KEY) || '7', 10) === 1 ? 1 : 7;
-  const label = days + '일 부스트';   // 접근성 이름(화면엔 남은 시간만 보임) — i18n이 속성 변화를 보고 번역
+  const label = jnyBoostDays() + '일 부스트';   // 접근성 이름(화면엔 남은 시간만 보임) — i18n이 속성 변화를 보고 번역
   if (btn.getAttribute('aria-label') !== label && !(window.I18N && I18N.t && btn.getAttribute('aria-label') === I18N.t(label))) btn.setAttribute('aria-label', label);
   if (left > 0 && !_jnyBoostTick) _jnyBoostTick = setInterval(jnyRenderBoost, 30 * 1000);   // 분 단위 표시라 30초마다 다시 셈
   if (left <= 0 && _jnyBoostTick) { clearInterval(_jnyBoostTick); _jnyBoostTick = null; }
+}
+
+// ── 학습 부스트 시작·종료 안내 화면(2026-12-01 사용자 지정) ──
+//  흰 전체 화면(탑바·독바 없음), 요소가 차례로 등장(퀴즈 오버레이와 같은 .combo-v2-seq 연출).
+//  시작 안내: 신규 유저(부스트 시작 − 가입 < 24시간)만, 생애 첫 홈 진입 때 한 번. 기존 유저는 실험 조건이라 띄우지 않음. 자동 재생 뒤 홈으로 부드럽게 사라짐.
+//  종료 안내: 부스트가 끝난 모든 유저에게 한 번. 트리거 = 홈 진입(앱을 다시 열거나 다른 화면에서 홈으로 올 때) + 지도 노드 터치(홈에 머무는 동안 끝난 경우).
+//   다른 화면에서 쓰던 중에는 띄우지 않음(퀴즈 도중 만료는 그 퀴즈를 끝까지 무료로 두고, 홈에 돌아올 때 안내).
+//  Pro는 둘 다 띄우지 않음. 본 기록은 계정별(이 기기). dev 빌드는 디버그 칩으로 강제 표시(force — 본 기록 안 남김).
+//  홈의 공지·출석·튜토리얼 자동 팝업은 이 화면이 끝날 때까지 기다림(home.js checkAndShowNotice가 window._jnyBoostScreen을 기다림).
+// 홈 진입 판단(jnyBoostEntry)이 끝났다는 신호 — 지도 연출(jnyShowNews)이 기다림. 홈이 아닌 화면(journey.html)은 바로,
+//  홈인데 판단이 시작되지 않으면(초기화가 늦거나 중간에 멈춤) 8초 뒤 그냥 진행
+let _jnyEntryResolve = null, _jnyEntrySafety = null;
+const _jnyEntryReady = new Promise(function (r) { _jnyEntryResolve = r; });
+document.addEventListener('DOMContentLoaded', function () {
+  if (typeof _journeyGate !== 'function') { _jnyEntryResolve(); return; }
+  _jnyEntrySafety = setTimeout(_jnyEntryResolve, 8000);
+});
+const JNY_BOOST_INTRO_SEEN = 'chorditor_boost_intro_seen:';   // + 계정 id
+const JNY_BOOST_END_SEEN = 'chorditor_boost_end_seen:';
+const JNY_NEW_USER_MS = 24 * 60 * 60 * 1000;   // 가입 뒤 이 안에 부스트가 시작됐으면 신규 유저
+const JNY_BOOST_INTRO_HOLD_MS = 1500;          // 마지막 혜택 줄이 다 뜬 뒤 머무는 시간 — 그다음 홈으로
+let _jnyBoostScreen = null;   // 떠 있는 화면 { el, close }
+function _jnyBoostAcct() { return (typeof getStoredAuth === 'function' && getStoredAuth().userId) || 'guest'; }
+function _jnyBoostSeen(prefix) { try { return !!localStorage.getItem(prefix + _jnyBoostAcct()); } catch (e) { return false; } }
+function _jnyBoostMarkSeen(prefix) { try { localStorage.setItem(prefix + _jnyBoostAcct(), String(Date.now())); } catch (e) {} }
+function _jnyIsPro() { return typeof getPlan === 'function' && getPlan() === 'pro'; }
+function _jnyBoostGroup() { try { return localStorage.getItem(JNY_BOOST_GROUP_LS) || null; } catch (e) { return null; } }   // 2×2 실험 그룹(shared.js가 저장)
+// 시작 안내 대상 = 이번 버전(부스트 무료화, 1.5.1~)에서 부스트를 처음 받은 신규 가입자. 두 조건 모두:
+//  ① 부스트 시작 시각 ≥ 이 기기에서 1.5.1을 처음 연 시각(서버 시각으로 환산, 여유 10분) — 1.5.0 때 이미 부스트를 받은 유저 제외
+//  ② 부스트 시작 − 가입 < 24시간 — 1.5.0을 건너뛰고 1.5.1에서 처음 부스트를 받는 기존 가입자 제외
+//  가입 시각은 실험 배정 기록에서 오므로 배정이 없으면(실험이 꺼져 있을 때 시작) 대상 아님
+const JNY_BOOST_FREE_SINCE_SLACK_MS = 10 * 60 * 1000;
+function jnyBoostIntroDue() {
+  if (jnyDev() || _jnyIsPro() || _jnyBoostSeen(JNY_BOOST_INTRO_SEEN) || !jnyBoostMine() || !jnyBoostOn()) return false;
+  let start = 0, signup = 0, since = 0, skew = 0;
+  try {
+    start = parseInt(localStorage.getItem(JNY_BOOST_SRV_START_LS) || '0', 10) || 0;
+    signup = parseInt(localStorage.getItem(JNY_BOOST_SIGNUP_LS) || '0', 10) || 0;
+    since = parseInt(localStorage.getItem(JNY_BOOST_FREE_SINCE_LS) || '0', 10) || 0;
+    skew = parseInt(localStorage.getItem(JNY_SKEW_LS) || '0', 10) || 0;
+  } catch (e) {}
+  if (!start || !signup || !since) return false;
+  return start >= since + skew - JNY_BOOST_FREE_SINCE_SLACK_MS && start - signup < JNY_NEW_USER_MS;
+}
+function jnyBoostIntroUndecided() {   // 이 계정의 서버 응답을 아직 못 받아 신규 여부를 모름(가입 시각 저장 전이거나 다른 계정 값)
+  if (jnyDev() || _jnyIsPro() || _jnyBoostSeen(JNY_BOOST_INTRO_SEEN)) return false;
+  try { return localStorage.getItem(JNY_BOOST_SIGNUP_LS) === null || localStorage.getItem(JNY_BOOST_UID_LS) !== getStoredAuth().userId; } catch (e) { return false; }
+}
+function jnyBoostEndDue() {
+  return !_jnyIsPro() && jnyBoostKnown() && !jnyBoostOn() && !_jnyBoostSeen(JNY_BOOST_END_SEEN);
+}
+
+// 홈 진입 — 띄울 화면이 있으면 띄우고, 닫힐 때 끝나는 약속을 돌려줌(home.js _journeyGate). 끝나면(화면이 닫히거나 띄울 게 없으면) 지도 연출 시작 신호
+async function jnyBoostEntry() {
+  clearTimeout(_jnyEntrySafety);
+  try { return await _jnyBoostEntryDecide(); } finally { _jnyEntryResolve(); }
+}
+async function _jnyBoostEntryDecide() {
+  if (jnyBoostEndDue()) return jnyShowBoostEnd({ trigger: 'home' });
+  if (jnyBoostIntroDue()) return jnyShowBoostIntro();
+  if (!jnyBoostIntroUndecided()) return;
+  // 처음 받는 서버 응답을 잠깐(최대 2.5초) 기다려 신규 여부를 판단 — 그 사이 홈은 그대로 보이고, 늦으면 건너뜀(다음 홈 진입 때 다시)
+  await Promise.race([jnyFetchBoost(), new Promise(function (res) { setTimeout(res, 2500); })]);
+  if (_jnyBoostScreen) return;
+  if (jnyBoostEndDue()) return jnyShowBoostEnd({ trigger: 'home' });
+  if (jnyBoostIntroDue()) return jnyShowBoostIntro();
+}
+// 지도 노드를 눌렀을 때(홈에 머무는 동안 끝난 경우) — 종료 안내를 띄웠으면 true(노드 동작은 멈춤)
+function jnyBoostEndGate() {
+  if (_jnyBoostScreen) return true;
+  if (!jnyBoostEndDue()) return false;
+  jnyCloseBubble();
+  jnyShowBoostEnd({ trigger: 'node' });
+  return true;
+}
+// 안드로이드 뒤로가기 — 시작 안내는 건너뛰기, 종료 안내는 [괜찮아요]와 같음. 화면이 있었으면 true(home.js handleNativeBack)
+function jnyBoostScreenBack() {
+  if (!_jnyBoostScreen) return false;
+  _jnyBoostScreen.close('back');
+  return true;
+}
+
+// 혜택 두 줄 — 리하모니 첫 접속 페이지의 혜택 줄(.combo-v2-welcome-sub)과 같은 모양, 앞에 작은 아이콘
+const JNY_BOOST_PERKS_HTML =
+  '<div class="combo-v2-welcome-sub boost-screen-perk"><img src="image/peak.svg" alt="" class="boost-screen-perk-icon"><span>피크 소모 없음</span></div>'
+  + '<div class="combo-v2-welcome-sub boost-screen-perk"><svg class="boost-screen-perk-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg><span>단계별 6시간 대기 없음</span></div>';
+const JNY_BOOST_SEQ_MS = 5300;       // 시작 안내: 마지막 혜택 줄까지 다 뜨는 시각(style.css .boost-screen 지연값: 불꽃 0.2 → 타이틀 0.9 → 리드 1.9 → 혜택 3.1·4.3, 각 1초)
+const JNY_BOOST_END_SEQ_MS = 6500;   // 종료 안내: 불꽃이 꺼지는 연출(0.2~2.1s) 뒤로 문구가 1.2초씩 밀림(타이틀 2.1 → 리드 3.1 → 혜택 4.3·5.5)
+
+// 화면 공통 — 골격은 리하모니 건너뛰기 테스트 안내·첫 접속 시작 페이지(.combo-v2-skip-page / #combo-v2-welcome)와 같음.
+//  요소 등장은 CSS 지연 애니메이션(첫 접속 페이지와 같은 투명도 등장, 1.2초 간격). 터치하면 남은 등장을 바로 끝냄.
+//  눌린 손가락이 이 화면 위에서 시작된 경우만 터치로 봄 — 화면을 띄운 터치(디버그 버튼 pointerup 뒤의 click 등)가 이어서 건너뛰기로 처리되지 않게
+function _jnyBoostScreenOpen(html, opts) {
+  _jnyBoostScreenKill();
+  const el = document.createElement('section');
+  el.className = 'combo-v2-skip-page boost-screen ' + opts.cls;
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.innerHTML = html;
+  document.body.appendChild(el);
+  let resolve;
+  const st = { el: el, closed: false, allIn: false, timer: null, done: new Promise(function (r) { resolve = r; }) };
+  const reveal = function () {   // 등장이 다 끝난 상태
+    if (st.allIn || st.closed) return;
+    st.allIn = true;
+    clearTimeout(st.timer);
+    if (opts.onAllIn) opts.onAllIn();
+  };
+  st.timer = setTimeout(reveal, opts.seqMs || JNY_BOOST_SEQ_MS);
+  st.skip = function () {   // 남은 등장을 바로 끝냄. 이미 다 떴으면 false
+    if (st.closed || st.allIn) return false;
+    if (typeof el.getAnimations === 'function') el.getAnimations({ subtree: true }).forEach(function (an) { try { an.finish(); } catch (_) {} });
+    reveal();
+    return true;
+  };
+  st.close = function (how) {   // 사라지는 연출 뒤 제거(멱등) — 첫 접속 페이지 닫기와 같은 .is-out
+    if (st.closed) return;
+    st.closed = true;
+    clearTimeout(st.timer);
+    if (opts.onClose) opts.onClose(how);
+    el.classList.add('is-out');
+    let gone = false;
+    const remove = function () { if (gone) return; gone = true; el.remove(); if (_jnyBoostScreen === st) _jnyBoostScreen = null; resolve(how); };
+    el.addEventListener('animationend', function h(ev) { if (ev.target !== el) return; el.removeEventListener('animationend', h); remove(); });
+    setTimeout(remove, 600);   // animationend가 안 오는 환경 대비
+  };
+  let armed = false;
+  el.addEventListener('pointerdown', function () { armed = true; });
+  el.addEventListener('click', function (e) {
+    if (!armed || st.closed) return;
+    armed = false;
+    if (opts.onTap) opts.onTap(e);
+  });
+  _jnyBoostScreen = st;
+  return st;
+}
+function _jnyBoostScreenKill() {   // 이전 화면이 남아 있으면 연출 없이 바로 제거
+  const s = _jnyBoostScreen;
+  if (!s) return;
+  s.closed = true;
+  clearTimeout(s.timer);
+  s.el.remove();
+  _jnyBoostScreen = null;
+}
+
+// 시작 안내 — 불꽃 팝 → "N일 동안 학습 부스트!" → "막힘없이…" → 혜택 두 줄 → 잠시 머문 뒤 홈으로(첫 접속 페이지처럼 처음부터 바로 덮음).
+//  터치: 등장 중이면 바로 다 띄우고, 다 뜬 뒤엔 홈으로
+function jnyShowBoostIntro(o) {
+  const force = !!(o && o.force);
+  const days = jnyBoostDays();
+  if (!force) _jnyBoostMarkSeen(JNY_BOOST_INTRO_SEEN);   // 띄우는 순간 기록(중간에 앱이 꺼져도 다시 뜨지 않게)
+  jnyTrack('journey_boost_intro_viewed', { boost_days: days, group: _jnyBoostGroup(), forced: force });
+  const html =
+    '<div class="combo-v2-skip-main"><div class="combo-v2-welcome-body">'
+    + '<img src="image/boost_fire.png" alt="" class="boost-screen-fire">'
+    + '<div class="combo-v2-skip-text">' + days + '일 동안 학습 부스트!</div>'
+    + '<div class="combo-v2-welcome-list">'
+    + '<div class="combo-v2-welcome-lead">막힘없이 원하는 만큼 학습해보세요!</div>'
+    + JNY_BOOST_PERKS_HTML
+    + '</div></div></div>';
+  let holdTimer = null;
+  const st = _jnyBoostScreenOpen(html, {
+    cls: 'boost-screen--intro',
+    onAllIn: function () { holdTimer = setTimeout(function () { st.close('auto'); }, JNY_BOOST_INTRO_HOLD_MS); },
+    onClose: function () { clearTimeout(holdTimer); },
+    onTap: function () { if (!st.skip()) st.close('tap'); },
+  });
+  return st.done;
+}
+
+// 종료 안내 — 꺼진 불꽃(로티 자리, 지금은 회색 영역) → "학습 부스트가 끝났어요" → Pro 소개(혜택 두 줄). 하단 [Pro 알아보기] / [괜찮아요] — 건너뛰기 테스트 안내 페이지와 같은 버튼 묶음
+function jnyShowBoostEnd(o) {
+  const force = !!(o && o.force);
+  const trigger = (o && o.trigger) || 'home';
+  const days = jnyBoostDays();
+  if (!force) _jnyBoostMarkSeen(JNY_BOOST_END_SEEN);
+  jnyTrack('journey_boost_end_viewed', { boost_days: days, group: _jnyBoostGroup(), trigger: trigger, forced: force });
+  const html =
+    '<div class="combo-v2-skip-main"><div class="combo-v2-welcome-body">'
+    + '<img src="image/boost_fire.png" alt="" class="boost-screen-fire boost-screen-fire--out">'   // 꺼지는 불꽃 — 같은 불꽃 이미지가 팝 → 흔들림 → 작아지며 회색(CSS, 2026-12-01). 로티를 받으면 이 자리만 교체
+    + '<div class="combo-v2-skip-text">학습 부스트가 끝났어요</div>'
+    + '<div class="combo-v2-welcome-list">'
+    + '<div class="combo-v2-welcome-lead">Pro로 부스트 혜택을 계속 누려보세요</div>'
+    + JNY_BOOST_PERKS_HTML
+    + '</div></div></div>'
+    + '<div class="combo-v2-skip-actions">'
+    + '<button type="button" class="cd-btn cd-btn--brand combo-v2-skip-start" data-act="pro">Pro 알아보기</button>'
+    + '<button type="button" class="combo-v2-skip-cancel" data-act="dismiss">괜찮아요</button>'
+    + '</div>';
+  const st = _jnyBoostScreenOpen(html, {
+    cls: 'boost-screen--end', seqMs: JNY_BOOST_END_SEQ_MS,
+    onClose: function (how) { jnyTrack('journey_boost_end_action', { boost_days: days, group: _jnyBoostGroup(), action: how, forced: force }); },
+    onTap: function (e) {
+      const b = e.target.closest('[data-act]');
+      if (!b) { st.skip(); return; }
+      if (b.dataset.act === 'pro') {
+        if (typeof _playConfirmSfx === 'function') _playConfirmSfx();
+        st.close('pro');
+        st.done.then(function () { if (typeof openPlanSheet === 'function') openPlanSheet('boost_end', { boost_days: days, group: _jnyBoostGroup() }); });
+      } else {
+        if (typeof _playSfx === 'function') _playSfx('cancel.mp3');   // 건너뛰기 테스트 [취소]와 같은 소리
+        st.close('dismiss');
+      }
+    },
+  });
+  return st.done;
 }
 
 // ── 승급시험 버튼(홈 책 버튼 아래) ──
@@ -687,6 +879,7 @@ function jnyOpenBubble(i) {
 // 시작하기 — 노드 강의 페이지(journey-lesson.html)로. 코스는 지금 코드반주만 있음.
 // i = 묶음 순번(JNY_COURSE). mode: 없음 = 처음(강의 → 퀴즈 1) / 'quiz' = 퀴즈 노드 k(star=k — 그 단계 퀴즈만, journey-lesson.js quizStar) / 'replay' = 설명만 다시
 function jnyStartNode(i, mode, k) {
+  if (jnyBoostEndGate()) return;   // 말풍선을 연 뒤 부스트가 끝난 경우에도 종료 안내 먼저
   jnyCloseBubble();
   jnyTrack('journey_node_started', { node_id: JNY_COURSE[i] ? JNY_COURSE[i].id : null, day: i + 1, mode: mode || 'first', quiz_k: k || null });
   const url = 'journey-lesson.html?course=' + JNY_COURSE_KIND + '&day=' + (i + 1) + (mode ? '&' + mode + '=1' : '') + (k ? '&star=' + k : '');
@@ -699,38 +892,86 @@ function jnyStartNode(i, mode, k) {
 //  지도에서 마지막으로 본 진행(완료한 노드 수 / 잠금이 풀린 노드 수 — 둘 다 앞에서부터 차례로 차는 값)을 코스별로 기억해 두고, 다시 그릴 때 늘었으면 한 번 보여 줌.
 //  강의·퀴즈 어느 쪽에서 끝났든(퀴즈 1·2·3, 퀴즈 없는 노드의 설명) 같은 경로. 처음 보는 지도(기록 없음)는 지금 위치만 기록. 폭이 0(숨은 홈 탭)이면 건너뜀(보일 때 home.js가 다시 그림)
 const JNY_SEEN_KEY = 'jnySeen:' + JNY_COURSE_KIND;
+// 2026-12-01 사용자 지정: 홈을 거치지 않고(완주 화면 [다음 학습]) 노드를 여러 개 이어서 깬 뒤 돌아오면, 그동안 클리어한 노드를 '클리어한 순서대로' 하나씩
+//  그 노드로 스크롤 → 파랗게 채워지는 연출(--filling) → 다음 노드 … 마지막에 새로 열린(아직 안 한) 노드가 열리는 연출(--opening).
+//  연출 전에는 채울 노드를 옅은 회색(--prefill), 열릴 노드를 옅게(--pre) 둔다. 노드 하나면 스크롤 한 번 + 채움 + 열림(예전 연출에 채움만 더함).
+//  지도를 터치하면 남은 연출을 한 번에 끝냄(노드가 많아도 기다리지 않게). 학습 부스트 안내 화면이 떠 있으면 닫힌 뒤에 시작(안 보이는 동안 지나가지 않게).
+//  다시 그려지면(renderJourney) 진행 중인 연출은 토큰으로 무시.
+const JNY_FILL_STEP_MS = 700;   // 노드 하나 = 스크롤(약 0.45초) + 채움 시작 뒤 다음으로 넘어가기까지
+let _jnyNewsTok = 0;
 function jnyShowNews() {
   const nodesEl = document.getElementById('journey-nodes');
   if (!nodesEl || !nodesEl.parentElement.clientWidth) return false;
-  let done = 0, unl = 0, lastDone = -1;
+  const tok = ++_jnyNewsTok;
+  const donePos = [];
   const opened = [];
   JNY_FLAT.forEach(function (it, p) {
     if (it.type === 'box') return;
-    if (jnyItemDone(it)) { done++; lastDone = p; }
+    if (jnyItemDone(it)) donePos.push(p);
     if (jnyItemState(it, p) !== 'locked') opened.push(p);
   });
-  unl = opened.length;
+  const done = donePos.length, unl = opened.length;
   let seen = null;
   try { seen = JSON.parse(localStorage.getItem(JNY_SEEN_KEY) || 'null'); } catch (e) {}
-  try { localStorage.setItem(JNY_SEEN_KEY, JSON.stringify({ done: done, unl: unl })); } catch (e) {}
-  if (!seen || done <= seen.done || lastDone < 0) return false;
-  const target = nodesEl.querySelector('.journey-node[data-idx="' + lastDone + '"]');
-  const fresh = opened.slice(seen.unl || 0);   // 이번에 잠금이 풀린 노드(타이머 상태로 열린 설명 노드 포함)
-  fresh.forEach(function (p) { nodesEl.querySelector('.journey-node[data-idx="' + p + '"]')?.classList.add('journey-node--pre'); });   // 연출 전에는 잠긴 모습처럼 숨겨 둠
-  requestAnimationFrame(function () {
-    if (target) jnyScrollToNode(target);
-    setTimeout(function () {   // 스크롤이 거의 끝난 뒤 — 방금 클리어한 노드 다음의 새 노드가 '열리는' 연출
-      fresh.forEach(function (p, n) {
-        const el = nodesEl.querySelector('.journey-node[data-idx="' + p + '"]');
-        if (!el) return;
-        setTimeout(function () {
-          el.classList.remove('journey-node--pre');
-          el.classList.add('journey-node--opening');
-          el.addEventListener('animationend', function h(e) { if (e.target !== el) return; el.removeEventListener('animationend', h); el.classList.remove('journey-node--opening'); });
-        }, n * 160);
-      });
-    }, 520);
-  });
+  const saveSeen = function () { try { localStorage.setItem(JNY_SEEN_KEY, JSON.stringify({ done: done, unl: unl })); } catch (e) {} };
+  if (!seen || done <= seen.done || !done) { saveSeen(); return false; }
+  const nodeAt = function (p) { return nodesEl.querySelector('.journey-node[data-idx="' + p + '"]'); };
+  const fills = donePos.slice(seen.done || 0);   // 지난번 지도를 본 뒤 클리어한 노드(진행은 앞에서부터 차례로 차므로 앞의 seen.done개는 이미 본 것)
+  const opens = opened.slice(seen.unl || 0).filter(function (p) { return fills.indexOf(p) < 0; });   // 이번에 열렸고 아직 안 한 노드(지금 할 노드 — 타이머 상태로 열린 설명 노드 포함)
+  fills.forEach(function (p) { nodeAt(p)?.classList.add('journey-node--prefill'); });
+  opens.forEach(function (p) { nodeAt(p)?.classList.add('journey-node--pre'); });
+  let finished = false;
+  const fillOne = function (p) {
+    const el = nodeAt(p);
+    if (!el || !el.classList.contains('journey-node--prefill')) return;
+    el.classList.remove('journey-node--prefill');
+    el.classList.add('journey-node--filling');
+    el.addEventListener('animationend', function h(e) { if (e.target !== el) return; el.removeEventListener('animationend', h); el.classList.remove('journey-node--filling'); });
+  };
+  const openOne = function (p) {
+    const el = nodeAt(p);
+    if (!el || !el.classList.contains('journey-node--pre')) return;
+    el.classList.remove('journey-node--pre');
+    el.classList.add('journey-node--opening');
+    el.addEventListener('animationend', function h(e) { if (e.target !== el) return; el.removeEventListener('animationend', h); el.classList.remove('journey-node--opening'); });
+  };
+  const finishAll = function () {   // 터치 스킵 — 남은 채움·열림을 한 번에(연출 없이 최종 모습으로)
+    if (finished || tok !== _jnyNewsTok) return;
+    finished = true;
+    fills.forEach(function (p) { nodeAt(p)?.classList.remove('journey-node--prefill'); });
+    opens.forEach(function (p) { nodeAt(p)?.classList.remove('journey-node--pre'); });
+    const last = nodeAt(opens.length ? opens[opens.length - 1] : fills[fills.length - 1]);
+    if (last) jnyScrollToNode(last);
+  };
+  const body = nodesEl.closest('.journey-body, .journey-page .cd-body');
+  const onTouch = function () { finishAll(); };
+  const run = function () {
+    if (tok !== _jnyNewsTok) return;   // 기다리는 사이 다시 그려짐 — 새로 그린 쪽이 다시 연출(본 기록을 아직 안 남겨서 같은 노드로)
+    saveSeen();   // 연출을 실제로 시작할 때 기록(기다리는 사이 다시 그려지거나 떠나도 다음에 다시 보여 줌)
+    if (body) body.addEventListener('pointerdown', onTouch, { once: true, capture: true });
+    let i = 0;
+    const step = function () {
+      if (finished || tok !== _jnyNewsTok) return;
+      if (i < fills.length) {
+        const p = fills[i++];
+        const el = nodeAt(p);
+        if (el) jnyScrollToNode(el);
+        setTimeout(function () { if (!finished && tok === _jnyNewsTok) fillOne(p); }, 450);   // 스크롤이 거의 끝난 뒤 채움
+        setTimeout(step, JNY_FILL_STEP_MS);
+        return;
+      }
+      // 마지막 — 새로 열린 노드(지금 할 노드)가 열림. 마지막 채운 노드와 멀면 그쪽으로 스크롤
+      if (opens.length) {
+        const first = nodeAt(opens[0]);
+        if (first) jnyScrollToNode(first);
+        opens.forEach(function (p, n) { setTimeout(function () { if (!finished && tok === _jnyNewsTok) openOne(p); }, 350 + n * 160); });
+      }
+      setTimeout(function () { finished = true; if (body) body.removeEventListener('pointerdown', onTouch, { capture: true }); }, 350 + opens.length * 160 + 700);
+    };
+    requestAnimationFrame(step);
+  };
+  // 학습 부스트 시작·종료 안내 판단·화면이 끝난 뒤에 시작(홈은 지도를 그 판단보다 먼저 그림 — 흰 화면 뒤에서 연출이 지나가지 않게)
+  _jnyEntryReady.then(run);
   jnyHomeTouch();   // 연출로 보여 준 것도 홈 세션 시작
   return true;
 }
@@ -806,6 +1047,7 @@ function jnyScrollToNode(node, instant) {   // instant: 애니메이션 없이 �
 document.addEventListener('click', e => {
   const node = e.target.closest?.('.journey-node');
   if (node && node.closest('#journey-nodes')) {
+    if (jnyBoostEndGate()) return;   // 홈에 머무는 동안 부스트가 끝났으면 노드보다 종료 안내 먼저(바뀐 동작 — 피크·대기 — 을 알리기 전에 실행하지 않음)
     const i = Number(node.dataset.idx);   // 지도 노드 순번(JNY_FLAT)
     const it = JNY_FLAT[i];
     if (!it) return;
