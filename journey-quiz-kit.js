@@ -122,7 +122,7 @@
 
   // ═══════════════════════════ 퀴즈 엔진 ═══════════════════════════
   const QZ_REFUND_EVERY = 5;      // 정답 이만큼마다
-  function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 4; }   // 정답 5개마다 돌려주는 수 — 기본 4(사용자 지정 2026-11-12), 2×2 실험 그룹이면 +4/+3(shared.js jnyQuizRefund, 2026-11-27)
+  function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 3; }   // 정답 5개마다 돌려주는 수 — 기본 3(2026-12-02, 이전 4), 서버 배정 +3 75% / +4 25%(shared.js jnyQuizRefund)
   const STARS_KEY = 'jnyStars';
   const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'at', 'boost'];   // boost = 이 퀴즈를 부스트 중에 시작했는지(끝까지 유지)
   const DEFAULT_TITLE = '알맞은 답을 고르세요';

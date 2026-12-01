@@ -1653,12 +1653,13 @@ async function consumePeakInQuiz(cost, source) {
 
 // ── 2×2 관찰 실험(2026-11-27, supabase/experiment_refund_boost.sql) — 퀴즈 환급(+4/+3) × 부스트(7일/1일) ──
 // 서버 get_or_start_boost가 부스트를 처음 시작할 때 그룹을 배정하고 refund를 돌려줌 → 이 기기에 저장해 퀴즈가 읽음.
-// 홈(journey.js jnyFetchBoost)과 퀴즈 화면(journey-lesson.js)에서 부름. 값이 없으면(비로그인·첫 응답 전) 지금과 같은 4
+// 홈(journey.js jnyFetchBoost)과 퀴즈 화면(journey-lesson.js)에서 부름. 값이 없으면(비로그인·첫 응답 전) 3
+// 2026-12-02: 환급은 별도 실험 refund_2026_12로 다시 배정 — +3 75% / +4 25%(supabase/experiment_refund_75_25_20261202.sql). 부스트 길이는 2×2 배정 그대로
 const JNY_QUIZ_REFUND_KEY = 'chorditor_quiz_refund';
 function jnyQuizRefund() {
-  let n = 4;
+  let n = 3;
   try { n = parseInt(localStorage.getItem(JNY_QUIZ_REFUND_KEY), 10); } catch (_) {}
-  return n >= 1 && n <= 4 ? n : 4;
+  return n >= 1 && n <= 4 ? n : 3;
 }
 // 서버 응답 처리 — 환급량·부스트 시각 저장 + 처음 배정된 순간 experiment_assigned 한 번
 //  부스트 시각(종료·시작·가입·길이·시계 차)도 여기서 저장 — 홈(jnyFetchBoost)을 거치지 않고 퀴즈 화면에서 먼저 받은 경우에도
@@ -1676,6 +1677,15 @@ function jnyApplyBoostResult(r) {
     const uid = getStoredAuth().userId;
     if (uid) localStorage.setItem(JNY_BOOST_UID_LS, uid);       // 위 값들의 주인 계정 — 한 기기에서 계정을 바꾸면 새 응답 전까지 쓰지 않음(jnyBoostMine)
   } catch (_) {}
+  // 환급 실험(refund_2026_12)에 처음 배정된 순간 한 번
+  if (r.refund_assigned && r.refund_experiment && typeof analytics !== 'undefined') {
+    analytics.track('refund_assigned', {
+      experiment: r.refund_experiment, group: r.refund_group, refund: r.refund,
+      boost_group: r.group || null, boost_days: r.boost_days || null,
+      peak_visible: (_peakState.balance || 0) + _peakRefundPending(),
+      plan: getPlan(),
+    });
+  }
   if (r.assigned && r.experiment && typeof analytics !== 'undefined') {
     let cleared = 0;
     try { const st = JSON.parse(localStorage.getItem('jnyStars') || '{}'); cleared = Object.keys(st).filter(k => st[k] >= 3).length; } catch (_) {}

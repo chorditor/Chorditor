@@ -434,7 +434,7 @@
     3: { frets: 15, n: 15 },
   };
   const QZ_REFUND_EVERY = 5;      // 정답 이만큼마다
-  function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 4; }   // 정답 5개마다 돌려주는 수 — 기본 4(사용자 지정 2026-11-12), 2×2 실험 그룹이면 +4/+3(shared.js jnyQuizRefund, 2026-11-27)
+  function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 3; }   // 정답 5개마다 돌려주는 수 — 기본 3(2026-12-02, 이전 4), 서버 배정 +3 75% / +4 25%(shared.js jnyQuizRefund)
   function netCost() { return Math.max(0, qz.qs.length - qzRefundAmount() * Math.floor(qz.qs.length / QZ_REFUND_EVERY)); }   // 퀴즈 1회 최종 순소모 = 5문제당 (5 − 환급량) — +4면 1, +3이면 2
   const QZ_FINGERS = [['검지', '1'], ['중지', '2'], ['약지', '3'], ['소지', '4'], ['엄지', 'T']];
   const STARS_KEY = 'jnyStars';

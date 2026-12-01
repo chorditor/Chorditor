@@ -395,7 +395,7 @@
   const QZ_STAR_CFG = { 1: { n: 15, pick: 8, fill: 7, b7: 0, dia: 0 }, 2: { n: 20, pick: 10, fill: 10, b7: 0, dia: 0 }, 3: { n: 20, pick: 9, fill: 11, b7: 0, dia: 0 } };   // 사용자 지정 2026-11-24: 3음은 다음 노드(D19 트라이어드)에서 → ③ 3음 찾기 뺌, ① 맞추기·점 찍기 둘로 나눔
   const QZ_D_RATE = { 1: 0, 2: 0.1, 3: 0.25 };   // 별 → ③ 중 D key 비율(D13과 같음)
   const QZ_REFUND_EVERY = 5;      // 정답 이만큼마다
-  function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 4; }   // 정답 5개마다 돌려주는 수 — 기본 4(사용자 지정 2026-11-12), 2×2 실험 그룹이면 +4/+3(shared.js jnyQuizRefund, 2026-11-27)
+  function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 3; }   // 정답 5개마다 돌려주는 수 — 기본 3(2026-12-02, 이전 4), 서버 배정 +3 75% / +4 25%(shared.js jnyQuizRefund)
   function netCost() { return Math.max(0, qz.qs.length - qzRefundAmount() * Math.floor(qz.qs.length / QZ_REFUND_EVERY)); }   // 퀴즈 1회 최종 순소모 = 5문제당 (5 − 환급량) — +4면 1, +3이면 2
   const STARS_KEY = 'jnyStars';
   const NODE_ID = 'solo-chords';
