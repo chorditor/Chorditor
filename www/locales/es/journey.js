@@ -936,6 +936,9 @@ I18N.add('es', {
       "마우스는 <span>Shift를 누른 채 첫 음을 클릭하면 그 음을 짚고 있어요": "Con mouse, mantén <1>Shift</1> y haz clic en la primera nota para dejarla presionada",
     },
     patterns: [
+      // 잠긴 설명 노드 말풍선의 해금 조건(journey.js jnyLockCond, 2026-12-02)
+      [/^(\d+-3) 퀴즈 클리어 시 열려요$/, 'Se abre al superar el quiz {1}'],
+      [/^(\d+)번 설명을 들으면 열려요$/, 'Se abre al terminar la lección {1}'],
     [/^(먼저, |다음은 |마지막으로 )?<span class="lec-em">(검지|중지|약지|소지)<\/span>\((\d)번\)로 (\d)번줄 (\d+)프렛을 (눌러요!?|눌러보세요!)$/, m => {
       const pre = { '먼저, ': 'Primero, ', '다음은 ': 'Ahora, ', '마지막으로 ': 'Por último, ' }[m[1] || ''] || '';
       const fin = { 검지: 'índice', 중지: 'dedo medio', 약지: 'anular', 소지: 'meñique' }[m[2]];

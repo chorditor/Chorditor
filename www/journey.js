@@ -340,7 +340,7 @@ function renderJourney() {
     } else {
       // 설명 노드: 잠금 = 자물쇠 / 타이머 = 남은 시간(노드 위 오버레이, 노드 밖으로 넘쳐도 됨) / 그 외 = 설명 노드 순번(퀴즈 노드는 번호를 세지 않음)
       // 퀴즈 노드: '1-1'처럼 설명 노드 순번-퀴즈 단계, 숫자보다 살짝 작게. 잠금이면 설명 노드와 같은 자물쇠(사용자 지정 2026-11-25)
-      inner = st === 'locked' ? JNY_LOCK_SVG
+      inner = st === 'locked' && it.type !== 'lec' ? JNY_LOCK_SVG   // 잠긴 설명 노드는 번호를 그대로 보임(회색 = 기본 노드 색) — 어떤 커리큘럼이 있는지 미리 보게. 퀴즈 노드는 자물쇠 그대로
         : it.type === 'quiz' ? jnyNumSvg((it.d + 1) + '-' + it.k, JNY_QUIZ_NUM_PX)
         : st === 'timer' ? '<span class="journey-timer" data-open-at="' + jnyOpenAt(it.d) + '">' + jnyFmtLeft(jnyOpenAt(it.d) - jnyNow()) + '</span>'
         : jnyNumSvg(it.d + 1);
@@ -863,6 +863,12 @@ function jnyFitBubble() {
   stage.style.height = Math.max(base, need) + 'px';
 }
 
+// 잠긴 설명 노드(묶음 d)의 해금 조건 문구 — 직전 묶음(d−1, 화면 번호 d)의 완료. 퀴즈 있는 묶음 = 마지막 퀴즈(d-3) 클리어, 퀴즈 없는 묶음 = 설명 끝까지 듣기(jnyUnitDone과 같은 기준)
+function jnyLockCond(d) {
+  const prev = JNY_COURSE[d - 1];
+  if (!prev) return '';
+  return prev.noQuiz ? d + '번 설명을 들으면 열려요' : d + '-3 퀴즈 클리어 시 열려요';
+}
 function jnyOpenBubble(i) {
   const nodesEl = document.getElementById('journey-nodes');
   const node = nodesEl?.querySelector('.journey-node[data-idx="' + i + '"]');
@@ -884,9 +890,12 @@ function jnyOpenBubble(i) {
   // 말풍선(노드 늘리기 2026-11-24): 설명 노드 = 처음 [시작하기](설명 → 퀴즈 1), 들은 뒤 [설명 다시듣기] 하나 / 퀴즈 노드 = 제목 아래 '퀴즈 k' + [퀴즈 풀기], 클리어 뒤 [다시 풀기](그 노드 난이도 그대로)
   //  '퀴즈'는 따로 span(번역 사전이 숫자 없는 낱말로 찾게)
   const btn = function (label, args) { return '<button type="button" class="cd-btn cd-btn--blue journey-bubble-btn" onclick="jnyStartNode(' + args + ')">' + label + '</button>'; };
+  const lockedLec = fi.type === 'lec' && jnyItemState(fi, i) === 'locked';   // 잠긴 설명 노드 — 제목은 보여 주고(어떤 내용인지 미리 파악) 버튼은 비활성 + 해금 조건
   el.innerHTML = '<div class="journey-bubble-head"><div class="journey-bubble-title">' + item.title + '</div>'
     + (fi.type === 'quiz' ? '<div class="journey-bubble-prog"><span>퀴즈</span> ' + fi.k + '</div>' : '') + '</div>'
-    + (fi.type === 'quiz'
+    + (lockedLec
+      ? '<button type="button" class="cd-btn cd-btn--gray journey-bubble-btn journey-bubble-btn--lock" disabled>' + jnyLockCond(fi.d) + '</button>'
+      : fi.type === 'quiz'
       ? btn(jnyItemDone(fi) ? '다시 풀기' : '퀴즈 풀기', fi.d + ', &quot;quiz&quot;, ' + fi.k)
       : jnyLecDone(fi.d) ? btn('설명 다시듣기', fi.d + ', &quot;replay&quot;') : btn('시작하기', fi.d));
   nodesEl.appendChild(el);
@@ -898,6 +907,7 @@ function jnyOpenBubble(i) {
 // i = 묶음 순번(JNY_COURSE). mode: 없음 = 처음(강의 → 퀴즈 1) / 'quiz' = 퀴즈 노드 k(star=k — 그 단계 퀴즈만, journey-lesson.js quizStar) / 'replay' = 설명만 다시
 function jnyStartNode(i, mode, k) {
   if (jnyBoostEndGate()) return;   // 말풍선을 연 뒤 부스트가 끝난 경우에도 종료 안내 먼저
+  if (!mode && jnyNodeState(i) === 'locked') return;   // 잠긴 설명 노드는 시작하지 않음(말풍선 버튼은 비활성이지만 어떤 경로로도 막음)
   jnyCloseBubble();
   jnyTrack('journey_node_started', { node_id: JNY_COURSE[i] ? JNY_COURSE[i].id : null, day: i + 1, mode: mode || 'first', quiz_k: k || null });
   const url = 'journey-lesson.html?course=' + JNY_COURSE_KIND + '&day=' + (i + 1) + (mode ? '&' + mode + '=1' : '') + (k ? '&star=' + k : '');
@@ -1103,7 +1113,7 @@ document.addEventListener('click', e => {
     const st = jnyItemState(it, i);
     jnyTrack('journey_node_tapped', Object.assign(jnyItemProps(it), { state: st }));
     if (it.type === 'box') { jnyCloseBubble(); jnyScrollToNode(node); if (st === 'ready') jnyClaimBox(it.b); return; }   // 상자 노드는 말풍선 없음 — 받을 수 있으면 바로 받기, 아니면 스크롤만
-    if (st === 'locked') { jnyCloseBubble(); jnyScrollToNode(node); return; }   // 잠긴 노드는 아무것도 열지 않음(스크롤만)
+    if (st === 'locked' && it.type !== 'lec') { jnyCloseBubble(); jnyScrollToNode(node); return; }   // 잠긴 퀴즈 노드는 아무것도 열지 않음(스크롤만). 잠긴 설명 노드는 아래에서 비활성 말풍선(제목 + 해금 조건)
     if (st === 'timer') { jnyCloseBubble(); jnyScrollToNode(node); jnyAskUnlock(it.d); return; }   // 타이머는 설명 노드에만(묶음 순번으로 해제)
     if (i === _jnyBubbleIdx) jnyCloseBubble(); else { jnyOpenBubble(i); jnyScrollToNode(node); }   // 말풍선을 닫는 탭은 스크롤 안 함
     return;
