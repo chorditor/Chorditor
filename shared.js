@@ -1870,6 +1870,7 @@ function _sharedInitDebugChip() {
     `<button data-action="quest-toast">퀘스트 알림 미리보기</button>` +
     `<button data-action="boost-intro">부스트 시작 화면 보기</button>` +
     `<button data-action="boost-end">부스트 종료 화면 보기</button>` +
+    `<button data-action="journey-reset">여정 노드 초기화 (dev)</button>` +
     (admin
       ? `<button data-action="reset-mission">↺ 데일리미션 초기화</button>` +
         `<button data-action="reset-promo">↺ 승급 도전 횟수 초기화</button>` +
@@ -1990,6 +1991,13 @@ function _sharedInitDebugChip() {
       const fn = action === 'boost-intro' ? window.jnyShowBoostIntro : window.jnyShowBoostEnd;
       if (typeof fn !== 'function') { alert('홈 화면에서 눌러 주세요.'); return; }
       fn({ force: true, trigger: 'debug' });
+      return;
+    }
+    if (action === 'journey-reset') { // 여정 노드 진행 0으로(dev 빌드 전용, journey.js jnyDevResetNodes) — 지도 연출 확인용
+      closePanel();
+      if (typeof jnyDevResetNodes !== 'function') { alert('홈 화면에서 눌러 주세요.'); return; }
+      if (!confirm('이 기기의 여정 노드 진행을 모두 초기화할까요? (두 코스 모두)')) return;
+      alert(jnyDevResetNodes() ? '초기화했어요. 노드를 하나씩 깨며 확인하세요.' : 'dev 빌드에서만 동작해요.');
       return;
     }
     closePanel();

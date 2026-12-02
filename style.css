@@ -23656,7 +23656,8 @@ body.embed.list-collapsed .project-title-bar { padding-left: 38px; }   /* 버튼
 .journey-node--quiz { width: 58px; height: 44px; margin: -22px 0 0 -29px; }   /* 퀴즈 노드 디스크 — 설명 노드(68×52)보다 약간 작게(사용자 지정 2026-11-25, 약 85%). 옆면 두께·중심 위치는 그대로 */
 /* 잠긴 퀴즈 노드 = 설명 노드와 같은 자물쇠(사용자 지정 2026-11-25 — 예전 옅은 '1-1'). '1-1' 크기는 journey.js JNY_QUIZ_NUM_PX, 색은 설명 노드와 같음 */
 .journey-node--box { --jd-side: transparent; background: transparent; box-shadow: none; }   /* 상자 노드는 디스크 없이 상자 그림만 */
-.journey-node--box:active { transform: translateY(2px); box-shadow: none; }
+.journey-node.journey-node--box:active { transform: none; box-shadow: none; }   /* 노드(바닥 그림자 포함)는 그대로 — 공용 노드 눌림(.journey-node:active, 파일 뒤쪽)이 이기지 않게 클래스 둘. 눌림은 상자 그림만(아래) */
+.journey-node--box:active .journey-box-img { scale: 0.86; translate: 0 3px; }   /* 개별 변환 속성 — 받을 수 있는 상자의 흔들림(animation의 transform)과 겹쳐도 같이 적용됨 */
 /* 활성 노드(열렸고 아직 안 한 노드 = 지금 할 노드) 둥둥 뜨기(사용자 지정 2026-11-25 — 파동 대신). 설명·퀴즈 노드 공통
    위아래로 6px 천천히 오르내림. 새로 열리는 연출(--opening) 중에는 그 연출이 먼저, 누르는 동안엔 멈추고 원래 눌림(:active 아래로 6px) 그대로 */
 .journey-node--unlocked:not(.journey-node--opening):not(.journey-node--pre) { animation: jnyNodeFloat 2.4s ease-in-out infinite; }
@@ -23665,7 +23666,7 @@ body.embed.list-collapsed .project-title-bar { padding-left: 38px; }   /* 버튼
 @media (prefers-reduced-motion: reduce) { .journey-node--unlocked:not(.journey-node--opening):not(.journey-node--pre) { animation: none; } }
 /* 상자 바닥 그림자(사용자 지정 2026-11-25) — 상자 아래 납작한 타원이 바닥에 깔려 입체감. 상자(z 1) 뒤, 줄 위. 흔들릴 때도 그림자는 제자리 */
 .journey-node--box::after { content: ''; position: absolute; z-index: 0; left: 50%; top: calc(50% + 17px); width: 40px; height: 10px; margin-left: -20px; border-radius: 50%; background: rgba(0, 0, 0, 0.22); filter: blur(2px); pointer-events: none; }
-.journey-box-img { position: relative; z-index: 1; width: 48px; height: 48px; object-fit: contain; display: block; pointer-events: none; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.16)); transition: filter .4s, opacity .4s; }
+.journey-box-img { position: relative; z-index: 1; width: 48px; height: 48px; object-fit: contain; display: block; pointer-events: none; filter: drop-shadow(0 4px 4px rgba(0, 0, 0, 0.16)); transition: filter .4s, opacity .4s, scale .1s, translate .1s; }
 .journey-node--box { z-index: 1; }   /* 상자는 경로 줄(오선) 위에 겹쳐 그림 — 반투명 없이 불투명(사용자 지정 2026-11-25) */
 .journey-node--box.journey-node--locked .journey-box-img { filter: grayscale(1) drop-shadow(0 4px 4px rgba(0, 0, 0, 0.12)); }   /* 7개 전 = 흑백(불투명) */
 /* 받은 뒤 = 컬러 그대로, 흔들림·빛·반짝임 없음(반투명 안 씀) */
@@ -25780,7 +25781,7 @@ html[lang="en"] .combo-v2-sort-sub { display: none; }
 /* 2줄: 타이틀(굵게) / 훈련 세부내용. 해금 전엔 카드 전체를 옅게 */
 .jtb-title { font: var(--type-label-lg); font-weight: 700; letter-spacing: var(--tracking-tight); color: var(--text-primary); }
 .jtb-detail { font: var(--type-label-sm); letter-spacing: var(--tracking-tight); color: var(--text-secondary); word-break: keep-all; }
-/* 7일 부스트 — 불꽃(32px, 옆 아이콘과 같은 크기·그림자) 아래 남은 시간 '일:시:분'. 숫자 폭이 바뀌어도 흔들리지 않게 고정폭 숫자 */
+/* 7일 부스트 — 불꽃(32px, 옆 아이콘과 같은 크기·그림자) 아래 남은 시간 'D:HH:MM:SS'(버튼 폭 44px보다 넓어 좌우로 조금 넘침 — 가운데 정렬 그대로, 오른쪽은 화면 여백 16px 안). 숫자 폭이 바뀌어도 흔들리지 않게 고정폭 숫자 */
 .hs-boost { height: auto; flex-direction: column; gap: var(--space-1); }
 .hs-boost[hidden] { display: none; }
 .hs-boost-time { font: var(--type-caption); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: var(--tracking-tight); color: var(--text-secondary); white-space: nowrap; }

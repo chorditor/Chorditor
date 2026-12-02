@@ -90,6 +90,18 @@ function jnyDev() { return typeof APP_VERSION !== 'undefined' && APP_VERSION.inc
     localStorage.setItem('jnyDevSeed', JNY_DEV_SEED);
   } catch (e) {}
 })();
+// ⚠ DEV ONLY — 디버그 패널 '여정 노드 초기화'(shared.js). 이 기기의 여정 진행을 0으로(두 코스 모두): 별·설명 들음·완료 시각·피크 해제·상자 수령·강의 위치·이어 풀기·처음 본 연출 기록을 지움.
+//  지도 연출(채움·열림) 확인용 — 지운 뒤 노드를 하나씩 깨며 확인. 고른 여정은 그대로. 위 dev 시드는 다시 돌지 않게 현재 값으로 표시해 둠
+function jnyDevResetNodes() {
+  if (!jnyDev()) return false;
+  try {
+    ['jnyStars', 'jnyLecDone', 'jnyDoneAt', 'jnyStar1At', 'jnyUnlockAt', 'jnyUnlockAtId', 'jnyBoxClaimed', 'jnyLessonHeard'].forEach(function (k) { localStorage.removeItem(k); });
+    Object.keys(localStorage).forEach(function (k) { if (k.indexOf('jnyQuizSess') === 0 || k.indexOf('jnySeen:') === 0) localStorage.removeItem(k); });
+    localStorage.setItem('jnyDevSeed', JNY_DEV_SEED);
+  } catch (e) { return false; }
+  if (document.getElementById('journey-nodes')) renderJourney();
+  return true;
+}
 function jnyStars(i) {
   const item = JNY_COURSE[i];
   if (!item) return 0;
@@ -273,6 +285,7 @@ function jnyStarsHtml(x, y, n) {
 }
 
 function renderJourney() {
+  if (_jnyNewsPlaying) { _jnyRenderPending = true; return; }   // 채움·열림 연출 중 — 끝난 뒤 한 번(jnyShowNews)
   const stage = document.getElementById('journey-stage');
   const svg = document.getElementById('journey-svg');
   const nodesEl = document.getElementById('journey-nodes');
@@ -450,6 +463,7 @@ function jnyWatchAnims(nodesEl) {
 //  남은 시간·종료 시각·길이는 shared.js(jnyBoostLeft·jnyBoostEnd·jnyBoostDays — 퀴즈 화면과 같이 씀). 서버 값 저장은 shared.js jnyApplyBoostResult.
 //  dev 빌드(로그인 우회)는 서버를 부르지 않고 이 기기에서 처음 본 시각 + 7일(타이머 면제는 서버 종료 시각만 봄)
 let _jnyBoostTick = null;
+let _jnyBoostLive = false;   // 이 화면에서 부스트 남은 시간이 보인 적이 있음 — 보이다가 끝난 경우만 0:00:00:00으로 남기려고(jnyRenderBoost)
 // 서버에서 시작(처음이면)·조회 — 홈 진입 때 한 번(home.js _journeyGate). 비로그인·dev는 건너뜀
 //  진행 중인 요청이 있으면 그 약속을 그대로 돌려줌(시작 안내가 응답을 기다릴 수 있게)
 let _jnyBoostFetch = null;
@@ -469,10 +483,10 @@ function jnyFetchBoost() {
   })();
   return _jnyBoostFetch;
 }
-function jnyFmtBoost(ms) {   // 일:시:분 — 예) 6:23:59
-  const m = Math.max(0, Math.floor(ms / 60000));
-  const d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mm = m % 60;
-  return d + ':' + String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+function jnyFmtBoost(ms) {   // 일:시:분:초 — D:HH:MM:SS(일은 한 자리, 부스트는 최대 7일), 예) 6:23:59:07
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const p = function (n) { return String(n).padStart(2, '0'); };
+  return Math.floor(s / 86400) + ':' + p(Math.floor(s % 86400 / 3600)) + ':' + p(Math.floor(s % 3600 / 60)) + ':' + p(s % 60);
 }
 function jnyRenderBoost() {
   const btn = document.getElementById('hs-boost');
@@ -480,11 +494,14 @@ function jnyRenderBoost() {
   if (!btn || !el) return;
   const left = jnyBoostLeft();
   const isPro = typeof getPlan === 'function' && getPlan() === 'pro';
-  btn.hidden = left <= 0 || isPro;   // Pro는 원래 타이머가 없어 부스트를 보여 주지 않음(시계는 계속 흐름)
+  if (left > 0) _jnyBoostLive = true;
+  // 끝난 뒤에는 보이지 않음 — 예외: 이 화면에서 부스트가 켜진 채 보이다가 끝난 경우엔 종료 안내가 뜰 때까지 0:00:00:00으로 남김(말없이 사라지지 않게). 안내가 뜨는 즉시 사라짐(부스트는 일회성)
+  const hold = left <= 0 && _jnyBoostLive && !_jnyBoostScreen && jnyBoostEndDue();
+  btn.hidden = isPro || !(left > 0 || hold);   // Pro는 원래 타이머가 없어 부스트를 보여 주지 않음(시계는 계속 흐름)
   el.textContent = jnyFmtBoost(left);
   const label = jnyBoostDays() + '일 부스트';   // 접근성 이름(화면엔 남은 시간만 보임) — i18n이 속성 변화를 보고 번역
   if (btn.getAttribute('aria-label') !== label && !(window.I18N && I18N.t && btn.getAttribute('aria-label') === I18N.t(label))) btn.setAttribute('aria-label', label);
-  if (left > 0 && !_jnyBoostTick) _jnyBoostTick = setInterval(jnyRenderBoost, 30 * 1000);   // 분 단위 표시라 30초마다 다시 셈
+  if (left > 0 && !_jnyBoostTick) _jnyBoostTick = setInterval(function () { if (!document.hidden) jnyRenderBoost(); }, 1000);   // 초 단위 표시라 1초마다(화면이 가려진 동안은 건너뜀 — 돌아오면 다음 틱에 맞춰짐)
   if (left <= 0 && _jnyBoostTick) { clearInterval(_jnyBoostTick); _jnyBoostTick = null; }
 }
 
@@ -662,6 +679,7 @@ function jnyShowBoostEnd(o) {
   const trigger = (o && o.trigger) || 'home';
   const days = jnyBoostDays();
   if (!force) _jnyBoostMarkSeen(JNY_BOOST_END_SEEN);
+  jnyRenderBoost();   // 종료 안내가 뜨는 즉시 홈의 0:00:00:00 불꽃을 지움
   jnyTrack('journey_boost_end_viewed', { boost_days: days, group: _jnyBoostGroup(), trigger: trigger, forced: force });
   const html =
     '<div class="combo-v2-skip-main"><div class="combo-v2-welcome-body">'
@@ -897,8 +915,10 @@ const JNY_SEEN_KEY = 'jnySeen:' + JNY_COURSE_KIND;
 //  연출 전에는 채울 노드를 옅은 회색(--prefill), 열릴 노드를 옅게(--pre) 둔다. 노드 하나면 스크롤 한 번 + 채움 + 열림(예전 연출에 채움만 더함).
 //  지도를 터치하면 남은 연출을 한 번에 끝냄(노드가 많아도 기다리지 않게). 학습 부스트 안내 화면이 떠 있으면 닫힌 뒤에 시작(안 보이는 동안 지나가지 않게).
 //  다시 그려지면(renderJourney) 진행 중인 연출은 토큰으로 무시.
-const JNY_FILL_STEP_MS = 700;   // 노드 하나 = 스크롤(약 0.45초) + 채움 시작 뒤 다음으로 넘어가기까지
+const JNY_FILL_OVERLAP_MS = 80;   // 한 노드가 차오르기 시작한 뒤 다음 노드로 스크롤을 시작하기까지 — 노드당 간격 = 스크롤 + 이 값 + 안정 대기(약 0.4~0.5초)로 채움(0.65초)이 끝나기 전에 다음 노드가 이어 차오름(맞물림)
 let _jnyNewsTok = 0;
+let _jnyNewsPlaying = false;   // 채움·열림 연출이 도는 동안 — 이때 지도를 다시 그리면 진행 중인 연출이 끊기고 남은 노드가 한꺼번에 채워져 보이므로 renderJourney가 미뤘다가 끝난 뒤 한 번 그림
+let _jnyRenderPending = false;
 function jnyShowNews() {
   const nodesEl = document.getElementById('journey-nodes');
   if (!nodesEl || !nodesEl.parentElement.clientWidth) return false;
@@ -920,6 +940,10 @@ function jnyShowNews() {
   const opens = opened.slice(seen.unl || 0).filter(function (p) { return fills.indexOf(p) < 0; });   // 이번에 열렸고 아직 안 한 노드(지금 할 노드 — 타이머 상태로 열린 설명 노드 포함)
   fills.forEach(function (p) { nodeAt(p)?.classList.add('journey-node--prefill'); });
   opens.forEach(function (p) { nodeAt(p)?.classList.add('journey-node--pre'); });
+  // 시작 위치 = 이미 클리어했던 마지막 노드(없으면 처음 채울 노드). 페이지를 새로 불러오면 지도는 맨 위(노드 1)에서 시작하므로, 연출이 거기서부터 미끄러져 내려오지 않게 바로 옮겨 둔다
+  //  (부스트 안내 판단을 기다리는 동안에도 이 위치에 있음)
+  const anchor = nodeAt(seen.done > 0 ? donePos[seen.done - 1] : fills[0]);
+  if (anchor) jnyScrollToNode(anchor, true);
   let finished = false;
   const fillOne = function (p) {
     const el = nodeAt(p);
@@ -945,30 +969,40 @@ function jnyShowNews() {
   };
   const body = nodesEl.closest('.journey-body, .journey-page .cd-body');
   const onTouch = function () { finishAll(); };
-  const run = function () {
+  const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  const alive = function () { return !finished && tok === _jnyNewsTok; };
+  const run = async function () {
     if (tok !== _jnyNewsTok) return;   // 기다리는 사이 다시 그려짐 — 새로 그린 쪽이 다시 연출(본 기록을 아직 안 남겨서 같은 노드로)
     saveSeen();   // 연출을 실제로 시작할 때 기록(기다리는 사이 다시 그려지거나 떠나도 다음에 다시 보여 줌)
+    _jnyNewsPlaying = true;
     if (body) body.addEventListener('pointerdown', onTouch, { once: true, capture: true });
-    let i = 0;
-    const step = function () {
-      if (finished || tok !== _jnyNewsTok) return;
-      if (i < fills.length) {
-        const p = fills[i++];
-        const el = nodeAt(p);
-        if (el) jnyScrollToNode(el);
-        setTimeout(function () { if (!finished && tok === _jnyNewsTok) fillOne(p); }, 450);   // 스크롤이 거의 끝난 뒤 채움
-        setTimeout(step, JNY_FILL_STEP_MS);
-        return;
+    try {
+      // 클리어한 순서대로 한 노드씩: 그 노드로 스크롤(도착을 기다림) → 채움 시작 → 채움이 끝나기 전에 다음 노드로 이어감
+      for (let i = 0; i < fills.length; i++) {
+        if (!alive()) return;
+        const el = nodeAt(fills[i]);
+        if (el) { jnyScrollToNode(el); await jnyScrollSettled(body, 1200); }
+        if (!alive()) return;
+        fillOne(fills[i]);
+        await sleep(JNY_FILL_OVERLAP_MS);
       }
-      // 마지막 — 새로 열린 노드(지금 할 노드)가 열림. 마지막 채운 노드와 멀면 그쪽으로 스크롤
+      if (!alive()) return;
+      // 마지막 — 새로 열린 노드(지금 할 노드)가 열리고 거기서 멈춤
       if (opens.length) {
         const first = nodeAt(opens[0]);
-        if (first) jnyScrollToNode(first);
-        opens.forEach(function (p, n) { setTimeout(function () { if (!finished && tok === _jnyNewsTok) openOne(p); }, 350 + n * 160); });
+        if (first) { jnyScrollToNode(first); await jnyScrollSettled(body, 1200); }
+        if (!alive()) return;
+        opens.forEach(function (p, n) { setTimeout(function () { if (alive()) openOne(p); }, n * 160); });
+        await sleep((opens.length - 1) * 160 + 700);
+      } else {
+        await sleep(700);   // 마지막 채움이 끝날 때까지
       }
-      setTimeout(function () { finished = true; if (body) body.removeEventListener('pointerdown', onTouch, { capture: true }); }, 350 + opens.length * 160 + 700);
-    };
-    requestAnimationFrame(step);
+    } finally {
+      finished = true;
+      if (body) body.removeEventListener('pointerdown', onTouch, { capture: true });
+      _jnyNewsPlaying = false;
+      if (_jnyRenderPending) { _jnyRenderPending = false; renderJourney(); }   // 연출 중에 미뤄 둔 다시 그리기
+    }
   };
   // 학습 부스트 시작·종료 안내 판단·화면이 끝난 뒤에 시작(홈은 지도를 그 판단보다 먼저 그림 — 흰 화면 뒤에서 연출이 지나가지 않게)
   _jnyEntryReady.then(run);
@@ -1042,6 +1076,21 @@ function jnyScrollToNode(node, instant) {   // instant: 애니메이션 없이 �
   const bottom = bubble ? bubble.getBoundingClientRect().top + bubble.offsetHeight : nR.bottom + 20;   // 말풍선이 없으면 노드 아래 별 호까지(노드 아래 약 20px). 말풍선은 위쪽 기준으로 커지며 나타나 등장 중 높이가 작게 재지므로 실제 높이(offsetHeight)로
   const target = sc.scrollTop + (top + bottom) / 2 - (scR.top + scR.height / 2);
   sc.scrollTo({ top: Math.max(0, target), behavior: instant ? 'auto' : 'smooth' });
+}
+
+// 부드러운 스크롤이 멈출 때까지 기다림(sc = 스크롤 영역). 움직임이 시작됐다면 60ms 동안 안 변할 때, 아예 안 움직이면 180ms 뒤에, 어떤 경우든 maxMs 안에 끝남 — 연출이 고정 시계가 아니라 실제 스크롤 도착에 맞춰 진행
+function jnyScrollSettled(sc, maxMs) {
+  return new Promise(function (res) {
+    if (!sc) { res(); return; }
+    const t0 = performance.now();
+    let last = sc.scrollTop, since = t0, moved = false;
+    (function tick() {
+      const now = performance.now(), cur = sc.scrollTop;
+      if (cur !== last) { last = cur; since = now; moved = true; }
+      if ((moved && now - since >= 60) || (!moved && now - t0 >= 180) || now - t0 >= maxMs) { res(); return; }
+      requestAnimationFrame(tick);
+    })();
+  });
 }
 
 document.addEventListener('click', e => {
