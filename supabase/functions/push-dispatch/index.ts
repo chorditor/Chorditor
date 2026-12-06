@@ -1,5 +1,5 @@
 // ───────────────────────────────────────────────────────────
-// push-dispatch : 중단인지형 + 성적형/연동형 + 넛지 자동 발송 디스패처 (cron 호출)
+// push-dispatch : 스케일 중단인지형 + 스케일 성적형/연동형 + 넛지 자동 발송 디스패처 (cron 호출)
 //   윈백은 push-winback 함수로 분리됨(2026-07-31) — 윈백은 하루 1회.
 //   이 함수는 유저별 접속 시간대 패턴(16시조/2045조)으로 개인화되어 하루 1인 1건만 발송됨.
 //   발송 시각은 유저 기기의 현지 시각 기준(push_tokens.tz, 없으면 Asia/Seoul):
@@ -9,12 +9,13 @@
 //   바뀌면 자동으로 갱신됨(별도 캐시/저장 없음).
 //   ?time_slot= 파라미터는 더 이상 쓰지 않음(옛 cron 이 붙여 보내도 무시).
 //
-//   1순위) get_quiz_abandoned_targets() + get_scale_abandoned_targets()
-//          — 중단인지형, 퀴즈·스케일 동등 경쟁(2026-07-31 스케일 추가) 유저당 랜덤 1개
-//   2순위) get_quiz_pattern_targets() + get_quiz_link_targets()
-//          + get_scale_pattern_targets() + get_scale_link_targets()
-//          — 성적형(누적평균 기준 레벨업/챌린지·재정비)과 연동형(마지막 세션 기준 →
-//            나머지 훈련 랜덤 추천)을 퀴즈·스케일 4개 소스 동등 경쟁, 유저당 랜덤 1개
+//   (2026-12-06 퀴즈 중단·성적·연동 푸시 폐기 — get_quiz_abandoned/pattern/link_targets 호출 제거.
+//    DB 함수·문구는 남겨 둠. 스케일·일반 넛지는 그대로.)
+//   1순위) get_scale_abandoned_targets()
+//          — 스케일 중단인지형, 유저당 랜덤 1개
+//   2순위) get_scale_pattern_targets() + get_scale_link_targets()
+//          — 스케일 성적형(누적평균 기준 레벨업·재정비)과 연동형(마지막 세션 기준 →
+//            나머지 훈련 랜덤 추천), 유저당 랜덤 1개
 //   3순위) get_nudge_targets()          — 위 조건에 아무것도 해당 안 되는 유저 캐치올.
 //          유휴 0~2일(3일↑은 push-winback 담당). 마지막 훈련 재유도(repeat) /
 //          페르소나별 추천(persona, push_nudge_persona 테이블) 50:50.
@@ -120,30 +121,6 @@ interface NudgeTarget {
   least_area?: string | null;      // 선호 패턴을 뺀 반주·솔로·화성 중 가장 덜 한 영역
 }
 
-interface QuizPatternTarget {
-  user_id: string;
-  token: string;
-  platform: string | null;
-  category: 'quiz_level_up' | 'quiz_challenge' | 'quiz_reinforce';
-  level_id: string;
-  next_level_id: string | null;
-  challenge_id: string | null;
-}
-
-interface QuizAbandonedTarget {
-  user_id: string;
-  token: string;
-  platform: string | null;
-  level_id: string;
-}
-
-interface QuizLinkTarget {
-  user_id: string;
-  token: string;
-  platform: string | null;
-  level_id: string;
-}
-
 interface ScaleAbandonedTarget {
   user_id: string;
   token: string;
@@ -196,48 +173,6 @@ async function fetchNudgeTargets(): Promise<NudgeTarget[]> {
     if (attempt < 3) await new Promise(r => setTimeout(r, 1500));
   }
   throw new Error(`nudge targets error ${lastErr}`);
-}
-
-async function fetchQuizPatternTargets(): Promise<QuizPatternTarget[]> {
-  const resp = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_quiz_pattern_targets`, {
-    method: 'POST',
-    headers: {
-      'apikey': SERVICE_ROLE,
-      'Authorization': `Bearer ${SERVICE_ROLE}`,
-      'Content-Type': 'application/json',
-    },
-    body: '{}',
-  });
-  if (!resp.ok) throw new Error(`quiz pattern targets error ${resp.status}: ${await resp.text()}`);
-  return await resp.json();
-}
-
-async function fetchQuizAbandonedTargets(): Promise<QuizAbandonedTarget[]> {
-  const resp = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_quiz_abandoned_targets`, {
-    method: 'POST',
-    headers: {
-      'apikey': SERVICE_ROLE,
-      'Authorization': `Bearer ${SERVICE_ROLE}`,
-      'Content-Type': 'application/json',
-    },
-    body: '{}',
-  });
-  if (!resp.ok) throw new Error(`quiz abandoned targets error ${resp.status}: ${await resp.text()}`);
-  return await resp.json();
-}
-
-async function fetchQuizLinkTargets(): Promise<QuizLinkTarget[]> {
-  const resp = await fetch(`${SUPABASE_URL}/rest/v1/rpc/get_quiz_link_targets`, {
-    method: 'POST',
-    headers: {
-      'apikey': SERVICE_ROLE,
-      'Authorization': `Bearer ${SERVICE_ROLE}`,
-      'Content-Type': 'application/json',
-    },
-    body: '{}',
-  });
-  if (!resp.ok) throw new Error(`quiz link targets error ${resp.status}: ${await resp.text()}`);
-  return await resp.json();
 }
 
 async function fetchScaleAbandonedTargets(): Promise<ScaleAbandonedTarget[]> {
@@ -319,66 +254,7 @@ async function fetchScaleLevelNames(): Promise<{ names: Record<string, string>; 
   };
 }
 
-// ── 연동형(3번) 레벨 → 추천 콘텐츠 딥링크 매핑 ──────────────────
-const SCALE_KEY_BY_LEVEL: Record<number, string> = {
-  1: 'major', 2: 'pentatonic', 3: 'blues', 4: 'natural-minor', 5: 'harmonic-minor',
-  6: 'secondary-iv', 7: 'secondary-v', 8: 'secondary-ii', 9: 'secondary-vi', 10: 'secondary-iii',
-};
 function pickRandom<T>(arr: T[]): T { return arr[Math.floor(Math.random() * arr.length)]; }
-
-// ⚠️ 불변식: 푸시 목적지는 오직 title 에서만 파생된다.
-//   push_message_templates.title = 그 문구가 유도하는 훈련 = 딥링크 대상.
-//   목적지를 title 이외의 값(카테고리·랜덤 등)으로 정하면 타이틀과 실제 이동 화면이
-//   어긋나므로, 딥링크 생성은 반드시 이 함수 한 곳만 거칠 것.
-//   quizLevel = 코드맞추기 레벨(콘텐츠 난이도 매핑 기준), quizTarget = '코드 맞추기'일 때 이동할 레벨.
-//   보낼 수 없는 조합은 null 반환.
-function deeplinkByTitle(
-  title: string,
-  quizLevel: number,
-  quizTarget: string | null,
-): { data: Record<string, string>; deeplink: string } | null {
-  if (title === '코드 맞추기') {
-    const lv = quizTarget ?? String(quizLevel);
-    return { data: { quizLevel: lv }, deeplink: `quiz:${lv}` };
-  }
-  if (title === '스케일 훈련') {
-    const scaleKey = resolveScaleKey(quizLevel);
-    return { data: { scaleKey }, deeplink: `scale:${scaleKey}` };
-  }
-  if (title === '코드반주 훈련') {
-    const progNo = resolveProgressionNo(quizLevel);
-    return { data: { progNo }, deeplink: `progression:${progNo}` };
-  }
-  if (title === '리하모니 화성학') {
-    const comboChapter = resolveComboChapter(quizLevel);
-    return { data: { comboChapter, comboDifficulty: 'low' }, deeplink: `combo:${comboChapter}` };
-  }
-  return null;
-}
-
-// title 별 후보 category (연동형). '코드 맞추기'는 유저 자격에 따라 동적으로 결정됨.
-const LINK_TITLE_CATEGORY: Record<string, string> = {
-  '스케일 훈련':      'quiz_link_scale',
-  '코드반주 훈련':    'quiz_link_progression',
-  '리하모니 화성학':   'quiz_link_combo',
-};
-
-function resolveScaleKey(quizLevel: number): string {
-  const lv =
-    quizLevel <= 2 ? 1 :
-    quizLevel <= 5 ? pickRandom([1, 2, 3, 4]) :
-    quizLevel <= 8 ? pickRandom([1, 2, 3, 4, 5]) :
-    pickRandom([5, 6, 7, 8, 9, 10]);
-  return SCALE_KEY_BY_LEVEL[lv];
-}
-function resolveProgressionNo(quizLevel: number): string {
-  return quizLevel <= 4 ? '1' : quizLevel <= 8 ? '2' : '2,4';
-}
-function resolveComboChapter(quizLevel: number): string {
-  return quizLevel <= 5 ? pickRandom(['1', '2'])
-    : quizLevel <= 8 ? pickRandom(['1', '2', '3', '4'])
-    : pickRandom(['3', '4', '5', '6', '7', '8']);
-}
 
 // ── 스케일 연동형(3번) 레벨(1~25) → 추천 콘텐츠 딥링크 매핑 ──────
 //   코드반주(진행)는 문구에 레벨 언급이 없어 전체 범위로 고정(합의사항, 2026-07-31).
@@ -528,20 +404,6 @@ async function fetchRandomMessage(category: string): Promise<{ id: number; title
   } catch (_) {
     return null;
   }
-}
-
-// 볼드 미지원(플레인 알림 텍스트) 대신 '레벨N - 이름' 작은따옴표 강조 형식
-function levelLabel(levelId: string, names: Record<string, string>): string {
-  const name = names[levelId] ?? levelId;
-  return `'레벨${levelId} - ${name}'`;
-}
-
-function fillQuizPlaceholders(text: string, t: QuizPatternTarget, names: Record<string, string>): string {
-  let out = text;
-  out = out.replaceAll('{레벨명}', levelLabel(t.level_id, names));
-  if (t.next_level_id) out = out.replaceAll('{다음레벨명}', levelLabel(t.next_level_id, names));
-  if (t.challenge_id)  out = out.replaceAll('{챌린지명}', names[t.challenge_id] ?? '챌린지');
-  return out;
 }
 
 // ── 발송 스위치(push_switch) · FCM 실패 판정 — 6개 발송 함수 공통 (2026-12-06 0단계) ──
@@ -868,169 +730,101 @@ Deno.serve(async (_req) => {
     const guard = newFcmGuard();
 
     // 레벨 표시이름(성적형·중단인지형 공용) + 플레이 가능 레벨(일반넛지 딥링크용) — 한 번만 조회
-    const { names: levelNames, namesBy: levelNamesBy, playable: playableQuiz } = await fetchLevelNames();
+    const { namesBy: levelNamesBy, playable: playableQuiz } = await fetchLevelNames();
     const { names: scaleNames, namesBy: scaleNamesBy } = await fetchScaleLevelNames();
     const tokenLangs = await fetchTokenLangs();
 
-    // ── 1순위: 중단인지형 — 퀴즈·스케일 동등 경쟁, 유저당 랜덤 1개 ──
-    type AbandonedCandidate =
-      | { source: 'quiz';  t: QuizAbandonedTarget }
-      | { source: 'scale'; t: ScaleAbandonedTarget };
+    // ── 1순위: 스케일 중단인지형 — 유저당 1개 ──
+    const scaleAbandonedRaw = await fetchScaleAbandonedTargets();
 
-    const [quizAbandonedRaw, scaleAbandonedRaw] = await Promise.all([
-      fetchQuizAbandonedTargets(), fetchScaleAbandonedTargets(),
-    ]);
-
-    const byUser1 = new Map<string, AbandonedCandidate[]>();
-    let quizAbandonedCount = 0, scaleAbandonedCount = 0;
-    const push1 = (userId: string, c: AbandonedCandidate) => {
+    const byUser1 = new Map<string, ScaleAbandonedTarget[]>();
+    let scaleAbandonedCount = 0;
+    const push1 = (userId: string, t: ScaleAbandonedTarget) => {
       if (sentUsers.has(userId) || (testUserId && userId !== testUserId) || !matchesTimeSlot(userId)) return;
-      if (c.source === 'quiz') quizAbandonedCount++; else scaleAbandonedCount++;
+      scaleAbandonedCount++;
       const arr = byUser1.get(userId) ?? [];
-      arr.push(c);
+      arr.push(t);
       byUser1.set(userId, arr);
     };
-    for (const t of quizAbandonedRaw)  push1(t.user_id, { source: 'quiz',  t });
-    for (const t of scaleAbandonedRaw) push1(t.user_id, { source: 'scale', t });
+    for (const t of scaleAbandonedRaw) push1(t.user_id, t);
 
     let aSent = 0, aFailed = 0, aSkipped = 0;
     for (const [userId, candidates] of byUser1) {
       if (guard.aborted) break;
-      const pick = candidates[Math.floor(Math.random() * candidates.length)];
-      const token = pick.t.token;
+      const t = candidates[Math.floor(Math.random() * candidates.length)];
+      const token = t.token;
       const lang: PushLang = tokenLangs.get(token) ?? 'en';
 
-      if (pick.source === 'quiz') {
-        const t = pick.t;
-        const msg = await fetchRandomMessage('quiz_abandoned');
-        if (!msg) { aSkipped++; continue; }
-        let title = msg.title;
-        let body = msg.body.replaceAll('{레벨명}', levelLabel(t.level_id, levelNames));
-        let templateId: number | null = msg.id;
-        // 중단인지형은 "풀던 레벨로 돌아가기"라 title 은 항상 '코드 맞추기' 고정.
-        // 목적지는 다른 경로와 동일하게 title 에서 파생시켜 불일치 가능성을 없앰.
-        const dest = deeplinkByTitle(msg.title, parseInt(t.level_id, 10), t.level_id);
-        if (!dest) { aSkipped++; continue; }
-        const logId = crypto.randomUUID();
-        if (tokenLangs.has(token)) {
-          const en = await localize(lang, 'quiz_abandoned', { level: levelLabelI18n(lang, t.level_id, levelNamesBy[lang]) });
-          if (en) { title = en.title; body = en.body; templateId = null; }
-        }
-        const data = { ...dest.data, entry: 'quiz_abandoned', logId };
-        const r = await fcmSend(sa, accessToken, token, title, body, data);
-        if (r.ok) {
-          guard.badPayloadStreak = 0;
-          await logPush({
-            id: logId, user_id: userId, push_type: 'quiz_abandoned',
-            category: 'quiz_abandoned', template_id: templateId,
-            title, body, deeplink: dest.deeplink,
-          });
-          sentUsers.add(userId); aSent++;
-        } else {
-          aFailed++;
-          if (await handleFcmFailure(guard, r, token)) pruned++;
-        }
+      const msg = await fetchRandomMessage('scale_abandoned');
+      if (!msg) { aSkipped++; continue; }
+      let title = msg.title;
+      let body = fillScalePlaceholders(msg.body, t.scale_key, null, t.nickname, scaleNames);
+      let templateId: number | null = msg.id;
+      const dest = scaleOwnDest(t.scale_key);
+      const logId = crypto.randomUUID();
+      if (tokenLangs.has(token)) {
+        const en = await localize(lang, 'scale_abandoned', {
+          name: t.nickname, scale: scaleNamesBy[lang][t.scale_key] ?? t.scale_key,
+        });
+        if (en) { title = en.title; body = en.body; templateId = null; }
+      }
+      const data = { ...dest.data, entry: 'scale_abandoned', logId };
+      const r = await fcmSend(sa, accessToken, token, title, body, data);
+      if (r.ok) {
+        guard.badPayloadStreak = 0;
+        await logPush({
+          id: logId, user_id: userId, push_type: 'scale_abandoned',
+          category: 'scale_abandoned', template_id: templateId,
+          title, body, deeplink: dest.deeplink,
+        });
+        sentUsers.add(userId); aSent++;
       } else {
-        const t = pick.t;
-        const msg = await fetchRandomMessage('scale_abandoned');
-        if (!msg) { aSkipped++; continue; }
-        let title = msg.title;
-        let body = fillScalePlaceholders(msg.body, t.scale_key, null, t.nickname, scaleNames);
-        let templateId: number | null = msg.id;
-        const dest = scaleOwnDest(t.scale_key);
-        const logId = crypto.randomUUID();
-        if (tokenLangs.has(token)) {
-          const en = await localize(lang, 'scale_abandoned', {
-            name: t.nickname, scale: scaleNamesBy[lang][t.scale_key] ?? t.scale_key,
-          });
-          if (en) { title = en.title; body = en.body; templateId = null; }
-        }
-        const data = { ...dest.data, entry: 'scale_abandoned', logId };
-        const r = await fcmSend(sa, accessToken, token, title, body, data);
-        if (r.ok) {
-          guard.badPayloadStreak = 0;
-          await logPush({
-            id: logId, user_id: userId, push_type: 'scale_abandoned',
-            category: 'scale_abandoned', template_id: templateId,
-            title, body, deeplink: dest.deeplink,
-          });
-          sentUsers.add(userId); aSent++;
-        } else {
-          aFailed++;
-          if (await handleFcmFailure(guard, r, token)) pruned++;
-        }
+        aFailed++;
+        if (await handleFcmFailure(guard, r, token)) pruned++;
       }
     }
 
-    // ── 2순위: 성적형·연동형 — 퀴즈·스케일 4가지 소스 동등 경쟁, 유저당 랜덤 1개 ──
-    //   (중단인지형 받은 유저 제외). 소스: quizStat/quizLink/scaleStat/scaleLink.
+    // ── 2순위: 스케일 성적형·연동형 — 2가지 소스 동등 경쟁, 유저당 랜덤 1개 ──
+    //   (중단인지형 받은 유저 제외). 소스: scaleStat/scaleLink.
     type Pattern2Candidate =
-      | { source: 'quizStat';  t: QuizPatternTarget }
-      | { source: 'quizLink';  t: QuizLinkTarget }
       | { source: 'scaleStat'; t: ScalePatternTarget }
       | { source: 'scaleLink'; t: ScaleLinkTarget };
 
-    const [quizStatRaw, quizLinkRaw, scaleStatRaw, scaleLinkRaw] = await Promise.all([
-      fetchQuizPatternTargets(), fetchQuizLinkTargets(),
+    const [scaleStatRaw, scaleLinkRaw] = await Promise.all([
       fetchScalePatternTargets(), fetchScaleLinkTargets(),
     ]);
 
     const byUser2 = new Map<string, Pattern2Candidate[]>();
-    let quizStatCount = 0, quizLinkCount = 0, scaleStatCount = 0, scaleLinkCount = 0;
+    let scaleStatCount = 0, scaleLinkCount = 0;
     const push2 = (userId: string, c: Pattern2Candidate) => {
       if (sentUsers.has(userId) || (testUserId && userId !== testUserId) || !matchesTimeSlot(userId)) return;
-      if (c.source === 'quizStat') quizStatCount++;
-      else if (c.source === 'quizLink') quizLinkCount++;
-      else if (c.source === 'scaleStat') scaleStatCount++;
+      if (c.source === 'scaleStat') scaleStatCount++;
       else scaleLinkCount++;
       const arr = byUser2.get(userId) ?? [];
       arr.push(c);
       byUser2.set(userId, arr);
     };
-    for (const t of quizStatRaw)  push2(t.user_id, { source: 'quizStat',  t });
-    for (const t of quizLinkRaw)  push2(t.user_id, { source: 'quizLink',  t });
     for (const t of scaleStatRaw) push2(t.user_id, { source: 'scaleStat', t });
     for (const t of scaleLinkRaw) push2(t.user_id, { source: 'scaleLink', t });
 
-    let qSent = 0, qFailed = 0, qSkipped = 0;       // quiz_pattern
-    let lSent = 0, lFailed = 0, lSkipped = 0;       // quiz_link
     let sqSent = 0, sqFailed = 0, sqSkipped = 0;    // scale_pattern
     let slSent = 0, slFailed = 0, slSkipped = 0;    // scale_link
 
     for (const [userId, candidates] of byUser2) {
       if (guard.aborted) break;
-      const quizStat  = candidates.find(c => c.source === 'quizStat')?.t  as QuizPatternTarget  | undefined;
-      const quizLink  = candidates.find(c => c.source === 'quizLink')?.t  as QuizLinkTarget     | undefined;
       const scaleStat = candidates.find(c => c.source === 'scaleStat')?.t as ScalePatternTarget | undefined;
       const scaleLink = candidates.find(c => c.source === 'scaleLink')?.t as ScaleLinkTarget    | undefined;
-      const token = (quizStat ?? quizLink ?? scaleStat ?? scaleLink)!.token;
+      const token = (scaleStat ?? scaleLink)!.token;
       const lang: PushLang = tokenLangs.get(token) ?? 'en';
 
-      // 콘텐츠 난이도 매핑 기준: 퀴즈 쪽(연동형 우선, 없으면 성적형 레벨) / 스케일 쪽(scale_key→레벨숫자)
-      const quizLevel = quizLink ? parseInt(quizLink.level_id, 10)
-        : quizStat ? parseInt(quizStat.level_id, 10) : null;
+      // 콘텐츠 난이도 매핑 기준: scale_key→레벨숫자
       const scaleLevel = scaleLink ? SCALE_LEVEL_BY_KEY[scaleLink.scale_key]
         : scaleStat ? SCALE_LEVEL_BY_KEY[scaleStat.scale_key] : null;
-
-      // '코드 맞추기'로 뽑혔을 때 이동할 레벨: level_up→다음레벨 / challenge→챌린지 / reinforce→현재
-      const quizTarget = quizStat
-        ? (quizStat.category === 'quiz_level_up'   ? quizStat.next_level_id :
-           quizStat.category === 'quiz_challenge'  ? quizStat.challenge_id  :
-           quizStat.level_id)
-        : null;
 
       // 이 유저가 받을 자격이 있는 title/category 만 후보로 — 그 안에서 title 균등 랜덤
       const titles: string[] = [];
       const categories: string[] = [];
-      if (quizStat)  { titles.push('코드 맞추기'); categories.push(quizStat.category); }
       if (scaleStat) { titles.push('스케일 훈련'); categories.push(scaleStat.category); }
-      if (quizLink) {
-        for (const [title, category] of Object.entries(LINK_TITLE_CATEGORY)) {
-          if (deeplinkByTitle(title, quizLevel!, null) === null) continue; // 보낼 수 없는 조합 제외
-          titles.push(title);
-          categories.push(category);
-        }
-      }
       if (scaleLink) {
         for (const [title, category] of Object.entries(SCALE_LINK_TITLE_CATEGORY)) {
           titles.push(title);
@@ -1040,23 +834,14 @@ Deno.serve(async (_req) => {
       if (!titles.length) continue;
 
       const msg = await fetchBalancedMessage(titles, categories);
-      if (!msg) { qSkipped++; continue; }
+      if (!msg) { sqSkipped++; continue; }
 
       let dest: { data: Record<string, string>; deeplink: string } | null = null;
       let body = '';
       let pushType = '';
       let enCtx: TplCtx = {};
 
-      if (msg.category === 'quiz_level_up' || msg.category === 'quiz_challenge' || msg.category === 'quiz_reinforce') {
-        pushType = 'quiz_pattern';
-        dest = deeplinkByTitle(msg.title, quizLevel!, quizTarget);
-        body = fillQuizPlaceholders(msg.body, quizStat!, levelNames);
-        enCtx = {
-          level: levelLabelI18n(lang, quizStat!.level_id, levelNamesBy[lang]),
-          next_level: quizStat!.next_level_id ? levelLabelI18n(lang, quizStat!.next_level_id, levelNamesBy[lang]) : undefined,
-          challenge: quizStat!.challenge_id ? (levelNamesBy[lang][quizStat!.challenge_id] ?? L10N[lang].challenge) : undefined,
-        };
-      } else if (msg.category === 'scale_level_up' || msg.category === 'scale_reinforce') {
+      if (msg.category === 'scale_level_up' || msg.category === 'scale_reinforce') {
         pushType = 'scale_pattern';
         const destKey = msg.category === 'scale_level_up'
           ? (scaleStat!.next_scale_key ?? scaleStat!.scale_key)
@@ -1080,18 +865,11 @@ Deno.serve(async (_req) => {
             level_short: levelShortI18n(lang, linkDest.levelType, linkDest.levelValue, levelNamesBy[lang]),
           };
         }
-      } else { // quiz_link_*
-        pushType = 'quiz_link';
-        dest = deeplinkByTitle(msg.title, quizLevel!, null);
-        body = msg.body.replaceAll('{레벨명}', levelLabel(quizLink!.level_id, levelNames));
-        enCtx = { level: levelLabelI18n(lang, quizLink!.level_id, levelNamesBy[lang]) };
       }
 
       if (!dest) {
-        if (pushType === 'quiz_pattern') qSkipped++;
-        else if (pushType === 'scale_pattern') sqSkipped++;
-        else if (pushType === 'scale_link') slSkipped++;
-        else lSkipped++;
+        if (pushType === 'scale_pattern') sqSkipped++;
+        else slSkipped++;
         continue;
       }
 
@@ -1112,15 +890,11 @@ Deno.serve(async (_req) => {
           title, body, deeplink: dest.deeplink,
         });
         sentUsers.add(userId);
-        if (pushType === 'quiz_pattern') qSent++;
-        else if (pushType === 'scale_pattern') sqSent++;
-        else if (pushType === 'scale_link') slSent++;
-        else lSent++;
+        if (pushType === 'scale_pattern') sqSent++;
+        else slSent++;
       } else {
-        if (pushType === 'quiz_pattern') qFailed++;
-        else if (pushType === 'scale_pattern') sqFailed++;
-        else if (pushType === 'scale_link') slFailed++;
-        else lFailed++;
+        if (pushType === 'scale_pattern') sqFailed++;
+        else slFailed++;
         if (await handleFcmFailure(guard, r, token)) pruned++;
       }
     }
@@ -1206,9 +980,7 @@ Deno.serve(async (_req) => {
 
     return new Response(JSON.stringify({
       due_users: dueUsers ? dueUsers.size : 'all',
-      abandoned: { quiz: quizAbandonedCount, scale: scaleAbandonedCount, sent: aSent, failed: aFailed, skipped: aSkipped },
-      quiz_pattern: { targets: quizStatCount, sent: qSent, failed: qFailed, skipped: qSkipped },
-      quiz_link: { targets: quizLinkCount, sent: lSent, failed: lFailed, skipped: lSkipped },
+      abandoned: { scale: scaleAbandonedCount, sent: aSent, failed: aFailed, skipped: aSkipped },
       scale_pattern: { targets: scaleStatCount, sent: sqSent, failed: sqFailed, skipped: sqSkipped },
       scale_link: { targets: scaleLinkCount, sent: slSent, failed: slFailed, skipped: slSkipped },
       nudge:   { targets: nudgeTargets.length,   sent: nSent, failed: nFailed, skipped: nSkipped, segment: segCount },

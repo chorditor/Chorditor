@@ -1,15 +1,12 @@
 -- ───────────────────────────────────────────────────────────
--- push_cron_quiz_dispatch.sql : pg_cron 으로 push-dispatch(코드맞추기 넛지) 호출.
---   윈백은 push-winback으로 분리됨(push_cron_winback.sql) — 이 파일은 그 나머지
---   (중단인지형/성적형/연동형/일반넛지)만 담당하는 push-dispatch 전용.
---
---   연령대 분리(teen/adult) 대신 유저 개인별 접속 시간대 패턴(16시조/2045조,
---   get_user_time_slot())으로 개인화 — 하루 1인 1건만 발송됨(2026-07-31 변경).
---   16:00 KST 호출은 ?time_slot=1600 유저만, 20:45 KST 호출은 ?time_slot=2045 유저만 대상 →
---   겹치지 않으므로 유저당 하루 최대 1건.
+-- push_cron_quiz_dispatch.sql : pg_cron 으로 push-dispatch(스케일 중단인지·성적·연동 + 일반 넛지) 호출.
+--   [2026-12-06] 라이브 cron 은 push-dispatch-15min('*/15 * * * *') 하나.
+--   15분마다 호출하면 함수가 get_push_due_users() 로 "지금 기기 현지 시각이 16:00 또는 20:45 이고
+--   그게 자기 조인 유저"만 골라 보낸다(하루 1인 1건). 옛 push-quiz-1600 / push-quiz-2045 는 폐기.
+--   퀴즈 중단·성적·연동 푸시는 2026-12-06 폐기(함수 코드에서 제거, DB 함수·문구는 보존).
 -- ───────────────────────────────────────────────────────────
 
--- 기존 job 있으면 정리(재실행 안전) — 연령대 기반 4개 job 전부 폐기
+-- 기존 job 있으면 정리(재실행 안전) — 옛 이름 전부 폐기
 select cron.unschedule(jobname)
 from cron.job
 where jobname in (
@@ -18,32 +15,17 @@ where jobname in (
   'push-quiz-shared-2045',
   'push-quiz-adult-experiment-1000',
   'push-quiz-1600',
-  'push-quiz-2045'
-);
-
--- 16시조 16:00 KST = 07:00 UTC
-select cron.schedule(
-  'push-quiz-1600',
-  '0 7 * * *',
-  $$
-  select net.http_post(
-    url     := 'https://jbvkygeksohlysyvaoab.supabase.co/functions/v1/push-dispatch?time_slot=1600',
-    headers := jsonb_build_object(
-      'Content-Type', 'application/json',
-      'Authorization', 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impidmt5Z2Vrc29obHlzeXZhb2FiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzOTk5NjgsImV4cCI6MjA5MTk3NTk2OH0.6RSgChy0Yq0H2TJpZPSoMKQ2V-OYfR0XzE1aJBBZkXI'
-    ),
-    body    := '{}'::jsonb
-  );
-  $$
-);
-
--- 2045조 20:45 KST = 11:45 UTC
-select cron.schedule(
   'push-quiz-2045',
-  '45 11 * * *',
+  'push-dispatch-15min'
+);
+
+-- 15분마다 호출 (시각 선별은 함수가 함)
+select cron.schedule(
+  'push-dispatch-15min',
+  '*/15 * * * *',
   $$
   select net.http_post(
-    url     := 'https://jbvkygeksohlysyvaoab.supabase.co/functions/v1/push-dispatch?time_slot=2045',
+    url     := 'https://jbvkygeksohlysyvaoab.supabase.co/functions/v1/push-dispatch',
     headers := jsonb_build_object(
       'Content-Type', 'application/json',
       'Authorization', 'Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impidmt5Z2Vrc29obHlzeXZhb2FiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzOTk5NjgsImV4cCI6MjA5MTk3NTk2OH0.6RSgChy0Yq0H2TJpZPSoMKQ2V-OYfR0XzE1aJBBZkXI'
@@ -53,4 +35,4 @@ select cron.schedule(
   $$
 );
 
--- 확인: select jobid, jobname, schedule, active from cron.job where jobname like 'push-quiz-%';
+-- 확인: select jobid, jobname, schedule, active from cron.job where jobname = 'push-dispatch-15min';
