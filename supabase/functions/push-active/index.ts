@@ -166,11 +166,62 @@ async function logPush(row: {
   } catch (_) { /* 로깅 실패가 발송을 막으면 안 됨 */ }
 }
 
-async function deleteToken(token: string): Promise<void> {
-  await fetch(`${SUPABASE_URL}/rest/v1/push_tokens?token=eq.${encodeURIComponent(token)}`, {
-    method: 'DELETE',
-    headers: { 'apikey': SERVICE_ROLE, 'Authorization': `Bearer ${SERVICE_ROLE}` },
-  });
+// ── 발송 스위치(push_switch) · FCM 실패 판정 — 6개 발송 함수 공통 (2026-12-06 0단계) ──
+// 스위치: 자기 type 의 enabled 가 true 일 때만 발송. 표를 못 읽으면(오류·행 없음) 보내지 않는다.
+async function isPushSwitchOn(type: string): Promise<boolean> {
+  try {
+    const resp = await fetch(
+      `${SUPABASE_URL}/rest/v1/push_switch?type=eq.${encodeURIComponent(type)}&select=enabled`,
+      { headers: { 'apikey': SERVICE_ROLE, 'Authorization': `Bearer ${SERVICE_ROLE}` } },
+    );
+    if (!resp.ok) return false;
+    const rows = await resp.json();
+    return rows?.[0]?.enabled === true;
+  } catch (_) {
+    return false;
+  }
+}
+
+// 토큰 무효 표시(행은 지우지 않음). 이미 표시된 토큰은 처음 시각을 유지(사고 시각 기준 복구용).
+async function markTokenInvalid(token: string): Promise<void> {
+  try {
+    await fetch(
+      `${SUPABASE_URL}/rest/v1/push_tokens?token=eq.${encodeURIComponent(token)}&invalid_at=is.null`,
+      {
+        method: 'PATCH',
+        headers: {
+          'apikey': SERVICE_ROLE,
+          'Authorization': `Bearer ${SERVICE_ROLE}`,
+          'Content-Type': 'application/json',
+          'Prefer': 'return=minimal',
+        },
+        body: JSON.stringify({ invalid_at: new Date().toISOString() }),
+      },
+    );
+  } catch (_) { /* 표시 실패 = 다음 실행에 다시 실패·재표시, 발송은 계속 */ }
+}
+
+// 실행 1회의 판정 상태. 성공 1건이면 badPayloadStreak 를 0으로(발송 성공 분기에서 초기화).
+interface FcmGuard { badPayloadStreak: number; aborted: string | null }
+function newFcmGuard(): FcmGuard { return { badPayloadStreak: 0, aborted: null }; }
+
+// 실패 응답 판정. 토큰 무효 표시를 했으면 true.
+//   404 / UNREGISTERED / INVALID_ARGUMENT + fieldViolations.field = 'message.token' → 토큰 무효 표시
+//   그 밖의 INVALID_ARGUMENT(우리 메시지 형식 오류) → 토큰 유지, 연속 5건이면 guard.aborted = 'payload_error'
+async function handleFcmFailure(
+  g: FcmGuard, r: { status: number; text: string }, token: string,
+): Promise<boolean> {
+  const err = (() => { try { return JSON.parse(r.text)?.error; } catch { return null; } })();
+  const details: any[] = Array.isArray(err?.details) ? err.details : [];
+  const code = details.find((d: any) => d?.errorCode)?.errorCode ?? err?.status;
+  const tokenField = details.some((d: any) =>
+    Array.isArray(d?.fieldViolations) && d.fieldViolations.some((v: any) => v?.field === 'message.token'));
+  if (r.status === 404 || code === 'UNREGISTERED' || (code === 'INVALID_ARGUMENT' && tokenField)) {
+    await markTokenInvalid(token);
+    return true;
+  }
+  if (code === 'INVALID_ARGUMENT' && ++g.badPayloadStreak >= 5) g.aborted = 'payload_error';
+  return false;
 }
 
 function fillPlaceholders(text: string, t: ActiveTarget, tone: 'continue' | 'recommend'): string {
@@ -305,6 +356,13 @@ function levelShortI18n(lang: PushLang, type: string, value: string, names: Reco
 
 Deno.serve(async (_req) => {
   try {
+    // 발송 스위치(push_switch.weekly)가 꺼졌거나 못 읽으면 아무것도 보내지 않음
+    if (!(await isPushSwitchOn('weekly'))) {
+      return new Response(JSON.stringify({ skipped: 'switch_off' }), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
     const testUserId = new URL(_req.url).searchParams.get('user_id');
 
     // 현지 월요일 12:00 인 유저만 대상(cron 15분 간격). 없으면 바로 종료. ?user_id= 테스트는 시각 무관.
@@ -324,8 +382,10 @@ Deno.serve(async (_req) => {
 
     let sent = 0, failed = 0, skipped = 0, pruned = 0;
     const tokenLangs = await fetchTokenLangs();
+    const guard = newFcmGuard();
 
     for (const t of targets) {
+      if (guard.aborted) break;
       const tone: 'continue' | 'recommend' = Math.random() < 0.5 ? 'continue' : 'recommend';
       // 5배 이상은 놀라움+칭찬 톤(high) 티어로 분리
       const tier = t.ratio >= 5 ? 'high_' : '';
@@ -353,6 +413,7 @@ Deno.serve(async (_req) => {
 
       const r = await fcmSend(sa, accessToken, t.token, title, body, data);
       if (r.ok) {
+        guard.badPayloadStreak = 0;
         await logPush({
           id: logId, user_id: t.user_id, push_type: 'quiz_active',
           category, template_id: templateId, title, body, deeplink: dest.deeplink,
@@ -360,14 +421,11 @@ Deno.serve(async (_req) => {
         sent++;
       } else {
         failed++;
-        if (r.status === 404 || /UNREGISTERED|INVALID_ARGUMENT/.test(r.text)) {
-          await deleteToken(t.token);
-          pruned++;
-        }
+        if (await handleFcmFailure(guard, r, t.token)) pruned++;
       }
     }
 
-    return new Response(JSON.stringify({ targets: targets.length, sent, failed, skipped, pruned }), {
+    return new Response(JSON.stringify({ targets: targets.length, sent, failed, skipped, pruned, aborted: guard.aborted }), {
       headers: { 'Content-Type': 'application/json' },
     });
   } catch (e) {
