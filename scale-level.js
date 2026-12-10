@@ -2027,6 +2027,9 @@ function renderFullNeck(ids = {}) {
   const nutEl = document.createElement('div');
   nutEl.className = 'fb-nut-line';
   nutEl.style.left = `${1 / TOTAL_FRETS * 100}%`;
+  // 위아래 끝 = 1번줄 윗선 ~ 6번줄 아랫선 (이 지판은 줄 두께가 배율을 따라감)
+  nutEl.style.top    = `calc(100% / 12 - ${STRING_THICKNESS[0] * FB_REF_FBU / 2}px * var(--fbs, 1))`;
+  nutEl.style.bottom = `calc(100% / 12 - ${STRING_THICKNESS[STRINGS - 1] * FB_REF_FBU / 2}px * var(--fbs, 1))`;
   neckEl.appendChild(nutEl);
 
   // ── 프렛 선 (fret 2~20 절반 위치) ──
