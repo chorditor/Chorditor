@@ -95,6 +95,10 @@
       '결제가 완료됐어요. 상자가 들어오면 바로 알려드릴게요': 'Pago completado. Te avisaremos en cuanto lleguen tus cajitas',
       '결제 중 문제가 생겼어요. 다시 시도해 주세요': 'Hubo un problema con el pago. Inténtalo de nuevo',
       '상자를 눌러 여세요': 'Toca la cajita para abrirla',
+      "1.5.2 버그픽스 보상": "Recompensa por la corrección 1.5.2",
+      "여정 진행 중 모든 정답을 맞춘 상태에서 다른 부분을 추가로 잘못 클릭했을 때, 오답처리 후 더 이상 진행할 수 없던 문제를 수정하였습니다.":
+        "Corregimos un error en Mi Camino con la Guitarra: si tocabas otro punto de más después de acertar todas las respuestas, se marcaba como incorrecto y no podías continuar.",
+      "보상받기": "Recibir recompensa",
       '1.3.0 업데이트 감사 이벤트': 'Evento de agradecimiento 1.3.0',
       '기존 유저 분들에 대한 감사의 마음으로': 'Para agradecer a quienes ya nos acompañaban,',
       '피크상자 보상을 드립니다!': '¡aquí van unas Cajitas de Púas!',
