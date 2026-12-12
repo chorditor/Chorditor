@@ -1977,6 +1977,7 @@ async function checkAndShowNotice() {
     return;
   }
   if (maybeShowAppNotice()) return; // 신규 기능 안내가 DB 공지보다 우선
+  if (typeof checkBugfix152 === 'function' && await checkBugfix152()) return;   // 1.5.2 버그픽스 보상(홈 진입 때만 — 여정 관문을 지나 실제 홈에서)
   if (!_authReady) { _consumeAfterNotices(); return; }
   const stored = localStorage.getItem(SUPABASE_STORAGE_KEY);
   if (!stored) { _consumeAfterNotices(); return; }
@@ -2057,12 +2058,17 @@ async function closeNoticeModal() {
 
 // ── 이벤트 보상 모달 (버전 감사 이벤트 등 1회성 지급) ──
 // 지급/플래그 서버 로직 미결 — 현재는 UI만. 자동 트리거 조건 확정되면 연결.
-function openEventModal(title, message, rewardCount) {
+// onClaim·btnText 생략 = 1.3.0 감사 이벤트(기존 동작). 1.5.2 버그픽스 보상은 자기 수령 함수·'보상받기'를 넘김
+let _eventModalClaim = null;
+function openEventModal(title, message, rewardCount, onClaim, btnText) {
   document.getElementById('event-modal-title').textContent = title;
   document.getElementById('event-modal-message').textContent = message;
   document.getElementById('event-modal-reward-count').textContent = '+' + rewardCount;
+  document.getElementById('event-modal-btn').textContent = btnText || '받기';
+  _eventModalClaim = onClaim || claimEventThanks130;
   document.getElementById('event-modal-overlay').classList.remove('hidden');
 }
+function eventModalClaim() { if (typeof _eventModalClaim === 'function') _eventModalClaim(); }
 
 function closeEventModal() {
   document.getElementById('event-modal-overlay').classList.add('hidden');

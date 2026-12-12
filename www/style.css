@@ -10539,6 +10539,19 @@ body.onboarding-page .plan-sheet-inner { gap: 16px; }
   letter-spacing: 0.02em;
   transition: opacity .15s;
 }
+/* 이벤트 보상 팝업(#event-modal-overlay — 1.5.2 버그픽스 보상·1.3.0 감사 이벤트 공용)
+   아이콘 없이 제목만, 본문은 모서리 0의 밝은 회색 카드에 좌측 정렬, 보상은 피크상자 + 우하단 노란 숫자 */
+#event-modal-overlay .event-modal-message {
+  align-self: stretch;
+  background: #f5f5f5;
+  border-radius: 0;
+  padding: var(--space-4);
+  text-align: left;
+  letter-spacing: -0.02em;
+  margin: var(--space-2) 0 var(--space-6);
+}
+#event-modal-overlay .event-modal-gift { margin-bottom: var(--space-8); }   /* 숫자가 아이콘 아래로 8px 튀어나와서 버튼과 간격 확보 */
+
 .event-modal-btn:hover { opacity: 0.85; }
 .event-modal-btn:active { transform: scale(0.98); }
 
@@ -15362,7 +15375,7 @@ html[lang="ko"] .training-card-name--one br { display: none; }
   right: 0;
   transform: translateY(-50%);
   background: #1a1a1a;
-  border-radius: calc(1px * var(--fbs, 1));
+  border-radius: 0 calc(1px * var(--fbs, 1)) calc(1px * var(--fbs, 1)) 0;   /* 너트 쪽(왼쪽)은 직각 — 맞물리는 모서리에 홈이 안 생기게 */
   pointer-events: none;
   z-index: 2;
 }
@@ -15665,11 +15678,13 @@ html[lang="ko"] .training-card-name--one br { display: none; }
 /* ?�?� ?????�?� */
 .fb-nut-line {
   position: absolute;
-  top: calc(100% / 12);
-  bottom: calc(100% / 12);
+  /* 너트 = 1번줄 윗선(굵기 1 ÷ 2)부터 6번줄 아랫선(3.5 ÷ 2)까지, 위아래 직각 — 줄과 한 직사각형처럼 맞물림.
+     줄 굵기(STRING_THICKNESS)를 바꾸면 같이 바꿀 것. 줄이 배율(--fbs)로 커지는 지판은 scale-level.js renderFullNeck이 덮어씀 */
+  top: calc(100% / 12 - 0.5px);
+  bottom: calc(100% / 12 - 1.75px);
   width: calc(4 * var(--fbu, var(--cs, 1px)));
   background: #1a1a1a;
-  border-radius: calc(2px * var(--fbs, 1));
+  border-radius: 0;
   transform: translateX(-50%);
   pointer-events: none;
   z-index: 2;
@@ -23885,7 +23900,6 @@ body.embed.list-collapsed .project-title-bar { padding-left: 38px; }   /* 버튼
 .n2-sfb--draw .fb-string { transform: translateY(-50%) scaleX(0); transform-origin: 0 50%; transition: transform 0.5s cubic-bezier(0.33, 1, 0.68, 1), background-color var(--lec-fade); }
 .n2-sfb--draw .fb-string.is-in { transform: translateY(-50%) scaleX(1); }
 .n2-sfb .fb-string.is-focus { background: var(--blue); }
-.n2-sfb .fb-nut-line { top: calc(100% / 12 - 0.5px); bottom: calc(100% / 12 - 1.75px); border-radius: 0; }   /* 너트 = 1번줄 윗선(굵기 1 ÷ 2)부터 6번줄 아랫선(3.5 ÷ 2)까지, 위아래 직각 — 줄 끝이 너트 밖으로 삐져나오지 않게(노드1 .jl-fb-nut과 같은 방식). STRING_THICKNESS를 바꾸면 같이 바꿀 것 */
 .n2-sfb .fb-open-hint { display: flex; align-items: center; justify-content: center; }   /* 크기·테두리는 스케일 훈련 그대로(22px) — 안의 음이름(강의 힌트)만 가운데 */
 .n2-open { font-size: calc(11 * var(--fbu)); font-weight: 700; color: var(--text-secondary); opacity: 0; transition: opacity var(--lec-fade), color var(--lec-fade); }
 .n2-open.is-in { opacity: 1; }

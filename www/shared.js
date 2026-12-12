@@ -65,7 +65,7 @@ if (window.Capacitor?.getPlatform?.() === 'ios') {
 // ── 상수 ─────────────────────────────────────────────────────
 const SUPABASE_URL  ='https://jbvkygeksohlysyvaoab.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impidmt5Z2Vrc29obHlzeXZhb2FiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzOTk5NjgsImV4cCI6MjA5MTk3NTk2OH0.6RSgChy0Yq0H2TJpZPSoMKQ2V-OYfR0XzE1aJBBZkXI';
-const APP_VERSION   = '1.5.1';
+const APP_VERSION   = '1.5.2';
 const SUPABASE_STORAGE_KEY = 'sb-jbvkygeksohlysyvaoab-auth-token';
 
 // 이용약관/개인정보처리방침 버전 — 광고식별자 수집 항목 추가(2026-09) 시 1로 올림.
@@ -6482,6 +6482,62 @@ async function claimEventThanks130() {
   renderPeakboxBadge();
   showPeakboxRewardModal(r.reward, undefined, { source: 'event_130' });
   if (typeof analytics !== 'undefined') analytics.track('event_130_claimed', { reward: r.reward });
+}
+
+// ── 1.5.2 버그픽스 보상 (2026-12-12 사용자 지정) — 1.5.2 앱을 연 모든 유저(신규 포함)에게 피크상자 3개, 계정당 1회 ──
+//  원인 버그: 여정 점 찍기에서 정답을 전부 찍고 엉뚱한 점을 더 찍으면 오답풀이에서 찍을 자리가 없어 진행 불가(journey-lessons fillKept)
+//  트리거: 홈의 공지 체인(home.js checkAndShowNotice) — 여정 선택 관문·부스트 안내를 지난 실제 홈 진입 때만. X 버튼 없음, '보상받기'만
+//  서버: get_bugfix_152_status / claim_bugfix_152(계정당 1회). DEV 빌드·비로그인은 기기 저장으로만(모달 확인용)
+const BUGFIX_152_TITLE   = '1.5.2 버그픽스 보상';
+const BUGFIX_152_MESSAGE = '여정 진행 중 모든 정답을 맞춘 상태에서 다른 부분을 추가로 잘못 클릭했을 때, 오답처리 후 더 이상 진행할 수 없던 문제를 수정하였습니다.';
+const BUGFIX_152_REWARD  = 3;
+const BUGFIX_152_KEY     = 'chorditor_bugfix_152_claimed';
+
+function _bugfix152Local() { return APP_VERSION.includes('_dev'); }
+let _bugfix152Skip = false;   // 이번 페이지에서 수령 실패 — 같은 화면에서 다시 띄우지 않음(다음 홈 진입 때 다시)
+
+async function checkBugfix152() {
+  if (!APP_VERSION.startsWith('1.5.2') && !APP_VERSION.includes('_dev')) return false;   // 1.5.2 앱에서만
+  if (typeof openEventModal !== 'function') return false;
+  if (_bugfix152Skip) return false;
+  try { if (localStorage.getItem(BUGFIX_152_KEY)) return false; } catch (_) {}
+  if (!_bugfix152Local()) {
+    if (!getStoredAuth().token) return false;
+    const r = await _peakRpc('get_bugfix_152_status');
+    if (!r) return false;   // 조회 실패 — 다음 홈 진입 때 다시
+    if (r.claimed) { try { localStorage.setItem(BUGFIX_152_KEY, '1'); } catch (_) {} return false; }
+  }
+  openEventModal(BUGFIX_152_TITLE, BUGFIX_152_MESSAGE, BUGFIX_152_REWARD, claimBugfix152, '보상받기');
+  if (typeof analytics !== 'undefined') analytics.track('bugfix_152_viewed', {});
+  return true;
+}
+
+let _bugfix152Claiming = false;
+async function claimBugfix152() {
+  if (_bugfix152Claiming) return;
+  _bugfix152Claiming = true;
+  _playConfirmSfx();
+  if (typeof closeEventModal === 'function') closeEventModal();
+  let got = 0;
+  if (_bugfix152Local()) {   // DEV: 기기 폴백
+    const l = _localPeakGet();
+    _localPeakSet(l.balance, l.peakbox_count + BUGFIX_152_REWARD);
+    _peakState = { ..._peakState, peakbox_count: (_peakState.peakbox_count || 0) + BUGFIX_152_REWARD, loaded: true };
+    got = BUGFIX_152_REWARD;
+    try { localStorage.setItem(BUGFIX_152_KEY, '1'); } catch (_) {}
+  } else {
+    const r = await _peakRpc('claim_bugfix_152');
+    if (r && (r.ok || r.reason === 'already')) { try { localStorage.setItem(BUGFIX_152_KEY, '1'); } catch (_) {} }
+    if (r && r.ok) { _peakState = { ..._peakState, peakbox_count: r.peakbox_count, loaded: true }; got = r.reward; }
+    else { _bugfix152Skip = true; if (!r) dmToast('연결을 확인한 뒤 다시 시도해 주세요');   // 실패 — 받지 않은 채로 두고 다음 홈 진입 때 다시 뜸
+    }
+  }
+  _bugfix152Claiming = false;
+  renderPeakboxBadge();
+  if (typeof analytics !== 'undefined') analytics.track('bugfix_152_claimed', { reward: got });
+  const next = function () { if (typeof checkAndShowNotice === 'function') checkAndShowNotice(); };   // 이어서 남은 공지·출석 흐름
+  if (got) showPeakboxRewardModal(got, next, { source: 'bugfix_152' });
+  else next();
 }
 
 // ── 사운드 볼륨 바텀시트 (home / progression-detail / strum-play 공용) ──────
