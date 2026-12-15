@@ -566,8 +566,8 @@ function initWheelPicker(scrollEl, getIdx, onPick) {
 function initStaticWheelPickers() {
   const TRIAD_VALS   = ['', 'm', 'aug', 'dim'];
   const SEVENTH_VALS = ['', 'M7', '7', '6'];
-  const FUNC_VALS    = ['', 'sus2', 'sus4', 'add9', 'b5'];
-  const TENSION_VALS = ['', 'b9', '9', '#9', '11', '#11', 'b13', '13'];
+  const FUNC_VALS    = ['', 'sus2', 'sus4', 'add9', 'b5', '5', 'no3', 'no5'];
+  const TENSION_VALS = ['', 'b9', '9', '#9', '11', '#11', 'b13', '13', '9,13', '9,#11', '#11,13', 'b9,b13', '#9,b13', 'b9,13'];
 
   initWheelPicker(
     document.getElementById('triad-group'),
@@ -723,10 +723,10 @@ function selectSeventh(val) {
 function selectFunc(val) {
   selectedFunc = val;
   document.querySelectorAll('#func-group .sel-btn').forEach(b =>
-    b.classList.toggle('active', b.textContent === (val === '' ? '-' : val === 'b5' ? '(b5)' : val)));
+    b.classList.toggle('active', b.textContent === (val === '' ? '-' : (val === 'b5' || _isOmitFunc(val)) ? '(' + val + ')' : val)));
   const el = document.getElementById('func-group');
   if (el?._scrollToIdx) {
-    const idx = ['', 'sus2', 'sus4', 'add9', 'b5'].indexOf(val);
+    const idx = ['', 'sus2', 'sus4', 'add9', 'b5', '5', 'no3', 'no5'].indexOf(val);
     if (idx >= 0 && Math.abs(el.scrollTop - idx * PICKER_ITEM_H) > 2) el._scrollToIdx(idx, true);
   }
   updateChordDisplay();
@@ -734,7 +734,7 @@ function selectFunc(val) {
 
 function selectTension(val) {
   selectedTensions = val ? [val] : [];
-  const TENSION_VALS = ['', 'b9', '9', '#9', '11', '#11', 'b13', '13'];
+  const TENSION_VALS = ['', 'b9', '9', '#9', '11', '#11', 'b13', '13', '9,13', '9,#11', '#11,13', 'b9,b13', '#9,b13', 'b9,13'];
   document.querySelectorAll('#tension-group .sel-btn').forEach((b, i) =>
     b.classList.toggle('active', TENSION_VALS[i] === val));
   const el = document.getElementById('tension-group');
@@ -768,17 +768,23 @@ function buildChordName(data) {
   const func    = data ? data.func    : selectedFunc;
   const tensions= data ? data.tensions: selectedTensions;
   const bass    = data ? data.bass    : selectedBass;
-  let n = root + triad + seventh + func;
-  if (tensions && tensions.length) n += '(' + tensions.join(',') + ')';
+  const omit = _isOmitFunc(func);   // 오밋(no3·no5)은 텐션 괄호 안 맨 뒤에 합침: C7(9,no3), 텐션 없으면 C(no3)
+  let n = root + triad + seventh + (omit ? '' : func);
+  const paren = (tensions || []).concat(omit ? [func] : []);
+  if (paren.length) n += '(' + paren.join(',') + ')';
   if (bass) n += '/' + bass;
   return n;
 }
 
+// 오밋 코드(3음·5음 생략) — 휠로 이름만 붙임(추천 알고리즘·해석 대상 아님, 1.5.3)
+function _isOmitFunc(f) { return f === 'no3' || f === 'no5'; }
+
 function buildChordHTML() {
   let n = selectedRoot + selectedTriad + selectedSeventh;
   if (selectedFunc === 'b5') n += '<sup>(b5)</sup>';
-  else if (selectedFunc) n += selectedFunc;
-  if (selectedTensions.length) n += '<sup>(' + selectedTensions.join(',') + ')</sup>';
+  else if (selectedFunc && !_isOmitFunc(selectedFunc)) n += selectedFunc;
+  const paren = selectedTensions.concat(_isOmitFunc(selectedFunc) ? [selectedFunc] : []);   // 텐션+오밋 한 괄호
+  if (paren.length) n += '<sup>(' + paren.join(',') + ')</sup>';
   if (selectedBass) n += '/' + selectedBass;
   return n;
 }
@@ -1197,7 +1203,7 @@ function drawCanvas(c, ratio, data = null, transparent = false) {
       }
     }
   } else {
-    const base = _root + _triad + _seventh + (_func === 'b5' ? '' : _func);
+    const base = _root + _triad + _seventh + ((_func === 'b5' || _isOmitFunc(_func)) ? '' : _func);
     c.font = `500 ${bSize}px "Pretendard", sans-serif`;
     c.fillText(base, cx, bY);
     cx += c.measureText(base).width;
@@ -1208,8 +1214,9 @@ function drawCanvas(c, ratio, data = null, transparent = false) {
       cx += c.measureText('(b5)').width;
     }
 
-    if (_tensions && _tensions.length) {
-      const ts = '(' + _tensions.join(',') + ')';
+    const _paren = (_tensions || []).concat(_isOmitFunc(_func) ? [_func] : []);   // 텐션+오밋 한 괄호 위첨자: C7(9,no3)
+    if (_paren.length) {
+      const ts = '(' + _paren.join(',') + ')';
       c.font = `500 ${sSize}px "Pretendard", sans-serif`;
       c.fillText(ts, cx, sY);
       cx += c.measureText(ts).width;

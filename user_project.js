@@ -249,7 +249,8 @@ function drawCanvas(c, ratio, data = null) {
       c.fillText(_nameOverride, cx, bY);
     }
   } else {
-    const base = _root + _triad + _seventh + (_func === 'b5' ? '' : _func);
+    const _omit = _func === 'no3' || _func === 'no5';   // 오밋은 텐션 괄호 안 맨 뒤: C7(9,no3) (editor.js와 같은 규칙)
+    const base = _root + _triad + _seventh + ((_func === 'b5' || _omit) ? '' : _func);
     c.font = `500 ${bSize}px "Pretendard", sans-serif`;
     c.fillText(base, cx, bY);
     cx += c.measureText(base).width;
@@ -260,8 +261,9 @@ function drawCanvas(c, ratio, data = null) {
       cx += c.measureText('(b5)').width;
     }
 
-    if (_tensions && _tensions.length) {
-      const ts = '(' + _tensions.join(',') + ')';
+    const _paren = (_tensions || []).concat(_omit ? [_func] : []);   // 텐션+오밋 한 괄호 위첨자
+    if (_paren.length) {
+      const ts = '(' + _paren.join(',') + ')';
       c.font = `500 ${sSize}px "Pretendard", sans-serif`;
       c.fillText(ts, cx, sY);
       cx += c.measureText(ts).width;
