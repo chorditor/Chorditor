@@ -848,6 +848,11 @@ button, input, select, textarea {
   font-weight: 700;
   color: var(--text-secondary);
 }
+/* 피크 칸 다시 받는 중 스피너(shared.js _peakBadgeReload) — .onboarding-spinner 재사용, 숫자 크기에 맞춤 */
+.currency-count .peak-badge-spinner {
+  width: 14px;
+  height: 14px;
+}
 
 #back-btn {
   background: none;

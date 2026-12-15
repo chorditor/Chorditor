@@ -1562,7 +1562,60 @@ async function refreshPeakState() {
   return _peakState;
 }
 
+// 탑바 피크 칸 다시 받기(1.5.3) — 앱이 살아 있는 채로 피크충전 푸시를 눌렀거나, 60초 넘게 뒤에 있다가 돌아왔을 때.
+// 받는 동안 숫자 자리에 스피너(충전 전 옛 숫자를 보여 주지 않음). 기존 refreshPeakState는 그대로 두고 따로 둔다:
+//  - 받는 중엔 renderPeakBadge/renderPeakboxBadge가 숫자를 쓰지 않음(_peakBadgeLoading) → 끝나면 한 번 그림
+//  - 응답 전에 다른 코드가 _peakState를 바꿨으면(객체가 달라짐: 소모·환급·상자 등) 늦게 온 응답은 버림
+//  - 응답이 없으면(네트워크 실패) 지금 값 유지 — 로컬 폴백(기본 30) 값으로 바꾸지 않음
+//  - 받는 중엔 피크 칸 누르기 막음(상자 모달이 옛 상자 수로 열리지 않게), Pro는 아무것도 안 함
+let _peakBadgeLoading = false;
+let _peakBadgeReloadP = null;
+function _peakBadgeReload() {
+  if (getPlan() === 'pro') return Promise.resolve();
+  if (_peakBadgeReloadP) return _peakBadgeReloadP;
+  _peakBadgeReloadP = (async () => {
+    const els = Array.from(document.querySelectorAll('#currency-peak-count, #currency-peakbox-count'));
+    _peakBadgeLoading = true;
+    els.forEach(el => {
+      el.style.minWidth = el.offsetWidth + 'px';   // 숫자 폭 그대로 — 알약 폭 출렁임 방지(inline span엔 min-width가 안 먹어 inline-flex로)
+      el.style.display = 'inline-flex';
+      el.style.justifyContent = 'center';
+      el.innerHTML = '<span class="onboarding-spinner peak-badge-spinner"></span>';
+      const item = el.closest('.currency-item');
+      if (item) item.style.pointerEvents = 'none';
+    });
+    try {
+      const before = _peakState;
+      const r = await _peakRpc('get_peak_state');
+      if (r && _peakState === before) _peakState = { balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
+    } catch (_) {
+    } finally {
+      _peakBadgeLoading = false;
+      els.forEach(el => {
+        el.style.minWidth = '';
+        el.style.display = '';
+        el.style.justifyContent = '';
+        const item = el.closest('.currency-item');
+        if (item) item.style.pointerEvents = '';
+      });
+      renderPeakBadge();
+      renderPeakboxBadge();
+      _peakBadgeReloadP = null;
+    }
+    if (typeof _comboV2InQuiz === 'undefined' || !_comboV2InQuiz) flushPendingRefund('chord_combo');   // refreshPeakState와 같은 환급 대기분 처리
+  })();
+  return _peakBadgeReloadP;
+}
+// 60초 넘게 뒤에 있다가 돌아오면 피크 다시 받기(그사이 시간 충전·푸시 충전이 반영되게)
+let _peakHiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { _peakHiddenAt = Date.now(); return; }
+  if (_peakHiddenAt && Date.now() - _peakHiddenAt > 60000 && getStoredAuth().token) _peakBadgeReload();
+  _peakHiddenAt = 0;
+});
+
 function renderPeakBadge() {
+  if (_peakBadgeLoading) return;   // 다시 받는 중 — 스피너 유지(끝나면 _peakBadgeReload가 그림)
   _peakLastSave();
   document.querySelectorAll('#currency-peak-count').forEach(el => {
     el.textContent = getPlan() === 'pro' ? '∞' : `${_peakState.balance + _peakRefundPending()}/${PEAK_CAP}`;   // 환급 대기분(아직 서버에 안 보낸 것)도 미리 보여 줌
@@ -2223,6 +2276,7 @@ function closePeakTimerPopup() {
 
 // ── 인앱 재화: 피크상자 (열면 피크 5개 충전, 오버충전 허용) ───
 function renderPeakboxBadge() {
+  if (_peakBadgeLoading) return;   // 다시 받는 중 — 스피너 유지
   _peakLastSave();
   document.querySelectorAll('#currency-peakbox-count').forEach(el => {
     el.textContent = String(_peakState.peakbox_count);
@@ -7123,6 +7177,13 @@ function initPushNotifications() {
     } else if (data.winback != null) {
       setEntry('winback');
       if (!/home\.html/.test(location.pathname)) go('home.html');
+    } else if (data.entry === 'peak_full') {
+      // 피크충전 푸시(1.5.3): 충전 전 옛 숫자가 보이지 않게.
+      //  앱이 꺼져 있었으면 목적지를 홈으로 저장 → 스플래시가 피크를 미리 받아(_preloadForDeepLink) 홈이 처음부터 충전된 수량으로 열림
+      //  앱이 살아 있었으면 지금 화면 그대로 두고 피크 칸만 스피너 → 다시 받기(피크 칸이 없는 화면이면 저장값만 새로 고침)
+      setEntry('peak_full');
+      if (_isSessionAlive()) _peakBadgeReload();
+      else _setPushTarget('home.html');
     } else if (data.entry === 'trial_expiry') {
       // 체험권 만료 리마인드 — 홈으로 보내면 checkPromoExpiryNotice()가 "N일 남음" 모달을 띄움
       setEntry('trial_expiry');
