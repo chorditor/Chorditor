@@ -90,7 +90,7 @@
   let bellCtx = null;
   function bell(freq, delay, gainVal) {
     try {
-      if (!bellCtx) bellCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (!bellCtx) bellCtx = registerAudioContext(new (window.AudioContext || window.webkitAudioContext)());
       if (bellCtx.state !== 'running') bellCtx.resume();
       const t = bellCtx.currentTime + delay;
       const vol = (typeof _getSfxMasterVolume === 'function') ? _getSfxMasterVolume() : 1;

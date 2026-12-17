@@ -1581,7 +1581,7 @@ let _sfxMaster   = null; // 설정>사운드 마스터 볼륨용 최종 게인(�
 
 function _getAudioCtx() {
   if (!_audioCtx) {
-    _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    _audioCtx = registerAudioContext(new (window.AudioContext || window.webkitAudioContext)());
   }
   if (_audioCtx.state !== 'running') _audioCtx.resume();
   return _audioCtx;

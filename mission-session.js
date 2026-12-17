@@ -583,7 +583,7 @@ function _msQuizPickFeedback(isCorrect, speedSec) {
 let _msSfxAudioCtx  = null;
 let _msSfxMaster    = null;
 function _msGetAudioCtx() {
-  if (!_msSfxAudioCtx) _msSfxAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (!_msSfxAudioCtx) _msSfxAudioCtx = registerAudioContext(new (window.AudioContext || window.webkitAudioContext)());
   if (_msSfxAudioCtx.state !== 'running') _msSfxAudioCtx.resume();
   return _msSfxAudioCtx;
 }

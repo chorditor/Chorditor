@@ -99,7 +99,7 @@ const DrumAudio = (() => {
   function ready() {
     return _ready ? Promise.resolve() : new Promise((res) => _readyResolvers.push(res));
   }
-  async function resume() { if (typeof Tone !== 'undefined') await Tone.start(); }
+  async function resume() { if (typeof Tone !== 'undefined') await withAudioWakeTimeout(Tone.start()); }   // iOS 복귀 직후 응답이 안 오는 경우 대비(shared.js 공용 3초 제한)
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', _init);

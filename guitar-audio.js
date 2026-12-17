@@ -608,7 +608,7 @@ const GuitarAudio = (() => {
     _autoInit();
   }
 
-  async function resume() { await Tone.start(); }
+  async function resume() { await withAudioWakeTimeout(Tone.start()); }   // iOS 복귀 직후 응답이 안 오는 경우가 있어 shared.js 공용 3초 제한
 
   // 설정>사운드 슬라이더 실시간 조절용 — 재생 중인 소리에 즉시 반영(컴프레서 뒤 최종단)
   function setOutputVolume(v) {
@@ -634,7 +634,7 @@ const GuitarAudio = (() => {
     if (!externalCtx || typeof Tone === 'undefined') return;
     const toneCtx = new Tone.Context({ context: externalCtx, lookAhead: 0 });
     Tone.setContext(toneCtx);
-    await Tone.start();
+    await withAudioWakeTimeout(Tone.start());
     // 샘플러 재생성
     _ready = false;
     _tapDispose();

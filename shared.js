@@ -1160,6 +1160,51 @@ async function flushPendingRefund(source) {
   renderPeakBadge();
 }
 
+// ── 오디오 깨우기·복귀 처리 (앱 전체 공용) ──
+// iOS WebKit은 백그라운드에서 돌아온 뒤 ① resume()·Tone.start() 응답이 영영 오지 않거나 ② 상태는 'running'인데 소리가 안 나는 경우가 있다.
+// ① 깨우기를 기다리는 곳은 이 함수로 3초까지만 기다린다(못 깨워도 재생 흐름은 계속 진행 — 버튼이 먹통이 되지 않게).
+const AUDIO_WAKE_TIMEOUT_MS = 3000;
+function withAudioWakeTimeout(promise) {
+  return Promise.race([
+    Promise.resolve(promise).catch(() => {}),
+    new Promise(res => setTimeout(res, AUDIO_WAKE_TIMEOUT_MS)),
+  ]);
+}
+// ② 화면에 돌아오면 상태값을 믿지 않고 멈췄다가 0.25초 뒤 다시 켠다(외부에 보고된 우회법). iOS(앱·사파리)에서만 — 안드로이드는 보고된 문제가 없어 건드리지 않는다.
+//   대상: 페이지에서 만든 오디오 장치 전부(만드는 곳에서 registerAudioContext로 등록) + Tone 컨텍스트.
+//   이미 멈춤 상태인 장치는 강의 일시정지처럼 일부러 멈춘 것이라 건드리지 않는다(단, 이 처리가 멈춘 채 화면이 다시 숨겨진 장치는 다음 복귀 때 이어서 켠다).
+const _audioCtxs = new Set();
+function registerAudioContext(ctx) { if (ctx) _audioCtxs.add(ctx); return ctx; }
+const _AUDIO_REVIVE_DELAY_MS = 250;
+const _audioSuspendedByRevive = new Set();
+let _audioReviveTimer = null;
+function _isIOSDevice() {
+  if (_isIOSNative()) return true;
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);   // iPadOS 사파리는 Mac으로 표시됨
+}
+// 무음 스위치: iOS는 웹 오디오를 '주변음'으로 다뤄 무음 스위치를 켜면 앱 소리가 전부 꺼진다. '재생'으로 바꿔 볼륨 버튼으로만 조절되게 한다.
+//  대신 다른 앱에서 듣던 음악은 우리 소리가 나면 멈춘다(2026-12-17 사용자 결정, 네이티브 mixWithOthers 대신 웹 설정 선택). audioSession이 없는 환경은 그대로 둔다.
+try { if (navigator.audioSession && _isIOSDevice()) navigator.audioSession.type = 'playback'; } catch (e) {}
+function _reviveAudioOnReturn() {
+  if (document.hidden || _audioReviveTimer || !_isIOSDevice()) return;   // iOS는 복귀 때 visibilitychange·pageshow가 연달아 와서 진행 중이면 한 번만
+  const ctxs = new Set(_audioCtxs);
+  try { if (typeof Tone !== 'undefined') ctxs.add(Tone.getContext().rawContext); } catch (e) {}
+  const targets = [...ctxs].filter(c => c && c.state !== 'closed' && (c.state !== 'suspended' || _audioSuspendedByRevive.has(c)));
+  if (!targets.length) return;
+  targets.forEach(c => { _audioSuspendedByRevive.add(c); try { c.suspend().catch(() => {}); } catch (e) {} });
+  _audioReviveTimer = setTimeout(() => {
+    _audioReviveTimer = null;
+    if (document.hidden) return;   // 그사이 다시 나감 — 다음 복귀 때 이어서 켠다
+    targets.forEach(c => {
+      _audioSuspendedByRevive.delete(c);
+      if (c.state !== 'closed') { try { c.resume().catch(() => {}); } catch (e) {} }
+    });
+  }, _AUDIO_REVIVE_DELAY_MS);
+}
+document.addEventListener('visibilitychange', _reviveAudioOnReturn);
+window.addEventListener('pageshow', _reviveAudioOnReturn);
+
 // 효과음 프리로드 캐시 — 매번 new Audio()의 디스크 로드·디코드 지연 제거.
 // 프리로드 안 하면 첫 재생이 100ms+ 늦어 화면전환(페이지 이동)과 레이스로 소리가 잘림.
 // ⛔ 안드로이드 WebView는 HTMLAudioElement.volume 설정을 무시한다(하드웨어 볼륨만 적용).
@@ -1174,7 +1219,7 @@ function _getSfxCtx() {
   if (_sfxCtx) return _sfxCtx;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
-  try { _sfxCtx = new AC(); } catch (e) { _sfxCtx = null; }
+  try { _sfxCtx = registerAudioContext(new AC()); } catch (e) { _sfxCtx = null; }
   return _sfxCtx;
 }
 document.addEventListener('pointerdown', () => { try { if (_sfxCtx && _sfxCtx.state !== 'running') _sfxCtx.resume(); } catch (e) {} }, { capture: true, passive: true });  // 오래 켜둔 뒤 효과음 무음 방지

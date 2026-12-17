@@ -20,7 +20,7 @@ let _comboSfxMaster = null;
 
 function _comboGetAudioCtx() {
   if (!_comboAudioCtx) {
-    _comboAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    _comboAudioCtx = registerAudioContext(new (window.AudioContext || window.webkitAudioContext)());
   }
   if (_comboAudioCtx.state !== 'running') _comboAudioCtx.resume();
   return _comboAudioCtx;
