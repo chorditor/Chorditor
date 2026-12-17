@@ -371,8 +371,8 @@
   }
   // 퀴즈 없는 노드(D11)의 완료 기록 — 퀴즈 별 1과 같은 자리(jnyStars = 1, jnyDoneAt = 다음 노드 6시간 타이머 기준). 홈은 이 노드의 별을 그리지 않음(journey.js noQuiz)
   function markDone() {
-    try { const o = JSON.parse(localStorage.getItem('jnyStars') || '{}'); o[NODE_ID] = Math.max(o[NODE_ID] || 0, 1); localStorage.setItem('jnyStars', JSON.stringify(o)); } catch (e) {}
-    try { const t = JSON.parse(localStorage.getItem('jnyDoneAt') || '{}'); if (!t[NODE_ID]) { t[NODE_ID] = Date.now(); localStorage.setItem('jnyDoneAt', JSON.stringify(t)); } } catch (e) {}
+    try { const o = JSON.parse(localStorage.getItem(jnyKey('jnyStars')) || '{}'); o[NODE_ID] = Math.max(o[NODE_ID] || 0, 1); localStorage.setItem(jnyKey('jnyStars'), JSON.stringify(o)); } catch (e) {}
+    try { const t = JSON.parse(localStorage.getItem(jnyKey('jnyDoneAt')) || '{}'); if (!t[NODE_ID]) { t[NODE_ID] = Date.now(); localStorage.setItem(jnyKey('jnyDoneAt'), JSON.stringify(t)); } } catch (e) {}
   }
 
   J.register(NODE_ID, PENTA

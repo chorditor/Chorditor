@@ -10,81 +10,36 @@ const JNY_S = 96;         // 노드 간격(px)
 const JNY_Y0 = 40;        // 첫 노드 y (헤더 카드 아래부터의 값)
 const JNY_REF_W = 360;
 
-// 코스 노드 내용 — 지금은 코드반주 1일차만. 순번(0부터) = 일차 - 1. 내용이 없는 노드는 눌러도 말풍선이 뜨지 않는다.
-//  id = 노드 강의 파일 이름(journey-lessons/<id>.js)이자 별 저장 열쇠(localStorage jnyStars[id])
-const JNY_COURSE_COMPING = [
-  { title: '기타 지판 읽기', id: 'fretboard-reading' },
-  { title: '음이름과 메이저스케일', id: 'note-names' },
-  { title: '첫 코드 잡아보기', id: 'chord-first' },
-  { title: '스트로크 기초', id: 'stroke-basics' },
-  { title: '작은 별 연주하기', id: 'little-star' },
-  { title: 'C,G코드 학습하기', id: 'cg-chords' },
-  { title: '마이너 코드 학습하기', id: 'minor-chords' },
-  { title: '약식 F코드 잡기', id: 'f-chord' },
-  { title: '주법 확장하기', id: 'strum-expand' },
-  { title: '왈츠리듬과 6/8리듬', id: 'waltz-68' },
-  { title: '머니코드와 칼립소주법', id: 'money-calypso' },
-  { title: '트라이어드 코드', id: 'triads' },
-  { title: '다이어토닉 코드의 이해', id: 'diatonic' },
-  { title: '도미넌트7 코드', id: 'dominant7' },
-  { title: '펜타토닉 스케일 G폼', id: 'pentatonic-g' },   // D15~D19는 강의 파일 하나(journey-lessons/pentatonic-forms.js)를 같이 씀 — id는 별 저장 열쇠
-  { title: '펜타토닉 스케일 C폼', id: 'pentatonic-c' },
-  { title: '펜타토닉 스케일 A폼', id: 'pentatonic-a' },
-  { title: '펜타토닉 스케일 E폼', id: 'pentatonic-e' },
-  { title: '펜타토닉 스케일 D폼', id: 'pentatonic-d' },
-  { title: '기타 필수 스킬', id: 'guitar-skills' },   // D20 해머링·풀링오프·슬라이드(journey-lessons/guitar-techniques.js)
-  { title: '펜타토닉 대각 연결', id: 'pentatonic-diagonal' },   // D21 마지막 노드 — 대각 패턴 두 가지 + 여정 전체 복습(journey-lessons/pentatonic-diagonal.js)
-];
-// 솔로연주 비기너(언박싱 솔로잉, 2026-11-23 — docs/solo-beginner-curriculum.md). D1·D2·펜타토닉 다섯 폼·기타 필수 스킬·트라이어드·다이어토닉은 코드반주와 같은 파일·같은 별 열쇠(공통 노드)
-const JNY_COURSE_SOLOING = [
-  { title: '기타 지판 읽기', id: 'fretboard-reading' },
-  { title: '음이름과 메이저스케일', id: 'note-names' },
-  { title: 'TAB악보와 크로메틱', id: 'tab-chromatic' },
-  { title: '기초 리듬 훈련', id: 'rhythm-basics' },
-  { title: '펜타토닉 스케일 G폼', id: 'pentatonic-g' },
-  { title: '펜타토닉 스케일 C폼', id: 'pentatonic-c' },
-  { title: '펜타토닉 스케일 A폼', id: 'pentatonic-a' },
-  { title: '펜타토닉 스케일 E폼', id: 'pentatonic-e' },
-  { title: '펜타토닉 스케일 D폼', id: 'pentatonic-d' },
-  { title: '펜타 수직 리듬 훈련', id: 'penta-rhythm' },
-  { title: '크로메틱 리듬 훈련', id: 'chromatic-rhythm', noQuiz: true },   // 퀴즈 없는 노드(사용자 지정 2026-11-24) — 별 없음, 강의를 끝까지 보면 완료(jnyStars = 1, 강의가 기록)
-  { title: '기타 필수 스킬', id: 'guitar-skills' },
-  { title: '펜타 대각 이동 훈련', id: 'solo-diagonal' },
-  { title: '메이저 스케일 C폼', id: 'major-c' },
-  { title: '메이저 스케일 A,G폼', id: 'major-ag' },
-  { title: '메이저 스케일 E,D폼', id: 'major-ed' },
-  { title: '파워코드', id: 'power-chords' },   // CAGED 시스템(caged)은 언박싱 1일차에서 제외 — 파일은 남겨 둠(사용자 지정 2026-11-24)
-  { title: '필수 코드 암기', id: 'solo-chords' },
-  { title: '트라이어드 코드', id: 'triads' },
-  { title: '도미넌트7 코드', id: 'dominant7' },
-  { title: '다이어토닉 코드의 이해', id: 'diatonic' },
-];
+// 코스 노드 목록 — shared.js JNY_COURSES로 옮김(1.5.3: 강의 페이지의 공통 노드 자동 완료도 같은 목록을 씀). 순번(0부터) = 일차 - 1
+//  id = 노드 강의 파일 이름(journey-lessons/<id>.js)이자 진행 기록 열쇠(과정별 — shared.js jnyKey)
+const JNY_COURSE_COMPING = JNY_COURSES.comping;
+const JNY_COURSE_SOLOING = JNY_COURSES.soloing;
 // 지금 걷는 코스 — 커리큘럼 선택 화면에서 고른 갈래(shared.js getCurrentCurriculum). 솔로잉이면 솔로 목록, 그 외는 코드반주
 const JNY_COURSE_KIND = (typeof getCurrentCurriculum === 'function' && getCurrentCurriculum().kind === 'soloing') ? 'soloing' : 'comping';
 const JNY_COURSE = JNY_COURSE_KIND === 'soloing' ? JNY_COURSE_SOLOING : JNY_COURSE_COMPING;
 const JNY_COUNT = JNY_COURSE.length;   // 노드 수 = 코스 목록 길이(하드코딩 금지 — 사용자 지정 2026-11-20). 노드를 추가하면 목록만 늘리면 됨
-const JNY_STARS_KEY = 'jnyStars';
+const JNY_STARS_KEY = jnyKey('jnyStars', JNY_COURSE_KIND);   // 1.5.3: 진행 기록은 과정별 열쇠(shared.js jnyKey)
 const JNY_BUBBLE_W = 240;   // 말풍선 폭(px)
 // ⚠ DEV ONLY(사용자 지정 2026-11-25) — dev 빌드(APP_VERSION에 '_dev')는 이 기기 여정 기록을 한 번 '전부 클리어(진행도 100%)'로 맞춤(확인용).
 //  두 코스 모두: 모든 노드 설명 들음 + 퀴즈 1·2·3 클리어(퀴즈 없는 노드는 설명만), 완료 시각 7시간 전(타이머 없이 열린 상태).
 //  상자 받음·강의 위치·처음 본 연출·이어 풀기 기록은 지움(상자는 받을 수 있는 상태로). 고른 여정(chorditor_curriculum)은 그대로.
 //  (이전: 'n32-v1' = 3-2까지 클리어, 'reset-v1' = 전체 초기화)
 //  한 번만(JNY_DEV_SEED 값이 바뀌면 다시) — 그 뒤 진행은 그대로 남음. 출시 때 _dev를 떼면 자동으로 꺼짐
-const JNY_DEV_SEED = 'all-clear-v1';
+const JNY_DEV_SEED = 'all-clear-v2';   // v2(1.5.3): 과정별 열쇠에 시드
 function jnyDev() { return typeof APP_VERSION !== 'undefined' && APP_VERSION.includes('_dev'); }
 (function jnyDevSeed() {
   if (!jnyDev()) return;
   try {
     if (localStorage.getItem('jnyDevSeed') === JNY_DEV_SEED) return;
-    const stars = {}, lec = {}, done = {}, past = Date.now() - 7 * 60 * 60 * 1000;
-    [JNY_COURSE_COMPING, JNY_COURSE_SOLOING].forEach(function (list) {
-      list.forEach(function (it) {
-        stars[it.id] = it.noQuiz ? 1 : 3; lec[it.id] = past; done[it.id] = past;
-      });
+    const past = Date.now() - 7 * 60 * 60 * 1000;
+    JNY_KINDS.forEach(function (kind) {
+      const stars = {}, lec = {}, done = {};
+      JNY_COURSES[kind].forEach(function (it) { stars[it.id] = it.noQuiz ? 1 : 3; lec[it.id] = past; done[it.id] = past; });
+      localStorage.setItem(jnyKey('jnyStars', kind), JSON.stringify(stars));
+      localStorage.setItem(jnyKey('jnyLecDone', kind), JSON.stringify(lec));
+      localStorage.setItem(jnyKey('jnyDoneAt', kind), JSON.stringify(done));
+      localStorage.removeItem(jnyKey('jnyUnlockAtId', kind));
     });
-    localStorage.setItem('jnyStars', JSON.stringify(stars));
-    localStorage.setItem('jnyLecDone', JSON.stringify(lec));
-    localStorage.setItem('jnyDoneAt', JSON.stringify(done));
     ['jnyStar1At', 'jnyUnlockAt', 'jnyUnlockAtId', 'jnyBoxClaimed', 'jnyLessonHeard'].forEach(function (k) { localStorage.removeItem(k); });
     Object.keys(localStorage).forEach(function (k) { if (k.indexOf('jnyQuizSess:') === 0 || k.indexOf('jnySeen:') === 0) localStorage.removeItem(k); });
     localStorage.setItem('jnyDevSeed', JNY_DEV_SEED);
@@ -96,6 +51,7 @@ function jnyDevResetNodes() {
   if (!jnyDev()) return false;
   try {
     ['jnyStars', 'jnyLecDone', 'jnyDoneAt', 'jnyStar1At', 'jnyUnlockAt', 'jnyUnlockAtId', 'jnyBoxClaimed', 'jnyLessonHeard'].forEach(function (k) { localStorage.removeItem(k); });
+    JNY_KINDS.forEach(function (kind) { JNY_PROG_BASES.forEach(function (b) { localStorage.removeItem(jnyKey(b, kind)); }); localStorage.removeItem('jnyMigratedIds:' + kind); });   // 1.5.3 과정별 기록
     Object.keys(localStorage).forEach(function (k) { if (k.indexOf('jnyQuizSess') === 0 || k.indexOf('jnySeen:') === 0) localStorage.removeItem(k); });
     localStorage.setItem('jnyDevSeed', JNY_DEV_SEED);
   } catch (e) { return false; }
@@ -123,7 +79,7 @@ const JNY_FLAT = (function () {
   });
   return a;
 })();
-const JNY_LEC_KEY = 'jnyLecDone';
+const JNY_LEC_KEY = jnyKey('jnyLecDone', JNY_COURSE_KIND);
 const JNY_BOX_KEY = 'jnyBoxClaimed';
 function jnyBoxKey(b) { return JNY_COURSE_KIND + ':' + b; }
 function jnyLecDone(d) { const it = JNY_COURSE[d]; return !!it && (jnyStars(d) >= 1 || !!jnyLoad(JNY_LEC_KEY)[it.id]); }
@@ -141,17 +97,17 @@ function jnyItemDone(it) {
 //  저장: 이 기기 localStorage — jnyDoneAt[노드 id](묶음 완료 시각, 노드 퀴즈·강의가 기록) / jnyUnlockAtId[노드 id](피크로 해제한 시각).
 //  서버 동기화(B2, supabase/journey_progress.sql): 홈 진입 때 jnySyncProgress가 기기 기록을 올리고 서버 값(시각 = 서버에 처음 들어온 서버 시각)으로 덮는다.
 //  타이머 비교는 jnyNow()(기기 시각 + 서버와의 차이)로 — 기기 시계를 돌려도 서버 시각 기준으로 계산. 피버타임(부스트)은 아직 없음
-const JNY_STAR1_KEY = 'jnyDoneAt';   // 이름은 옛 그대로(별 1 시각 → 묶음 완료 시각으로 뜻이 바뀜)
-const JNY_UNLOCK_KEY = 'jnyUnlockAtId';   // 노드 id 기준(2026-11-26). 옛 'jnyUnlockAt'은 과정 안 순번 기준이라 코드반주·솔로가 섞였음 → 아래에서 한 번 옮김
+const JNY_STAR1_KEY = jnyKey('jnyDoneAt', JNY_COURSE_KIND);   // 이름은 옛 그대로(별 1 시각 → 묶음 완료 시각으로 뜻이 바뀜)
+const JNY_UNLOCK_KEY = jnyKey('jnyUnlockAtId', JNY_COURSE_KIND);   // 노드 id 기준(2026-11-26). 옛 'jnyUnlockAt'은 과정 안 순번 기준이라 코드반주·솔로가 섞였음 → 아래에서 한 번 옮김
 const JNY_SKEW_KEY = 'jnyClockSkew';      // 서버 시각 − 기기 시각(ms), 동기화 때 갱신
 function jnyNow() { return Date.now() + (parseInt(localStorage.getItem(JNY_SKEW_KEY) || '0', 10) || 0); }
 (function jnyMigrateUnlock() {   // 옛 순번 기록 → 지금 과정의 노드 id로(여정 미출시라 기록은 개발 기기에만 있음)
   try {
     const old = JSON.parse(localStorage.getItem('jnyUnlockAt') || 'null');
     if (!old) return;
-    const cur = JSON.parse(localStorage.getItem(JNY_UNLOCK_KEY) || '{}') || {};
+    const cur = JSON.parse(localStorage.getItem('jnyUnlockAtId') || '{}') || {};   // 옛(과정 구분 전) 열쇠로 — 과정별 나누기는 shared.js jnyMigrateLegacy
     Object.keys(old).forEach(function (i) { const it = JNY_COURSE[Number(i)]; if (it && !cur[it.id]) cur[it.id] = old[i]; });
-    localStorage.setItem(JNY_UNLOCK_KEY, JSON.stringify(cur));
+    localStorage.setItem('jnyUnlockAtId', JSON.stringify(cur));
     localStorage.removeItem('jnyUnlockAt');
   } catch (e) {}
 })();
@@ -161,6 +117,7 @@ function jnyLoad(key) { try { return JSON.parse(localStorage.getItem(key) || '{}
 function jnyOpenAt(i) {   // 묶음 i 설명 노드의 열림 시각(ms). 0 = 제한 없음(첫 노드·Pro·기록 없음·피크 해제)
   if (i === 0 || (typeof getPlan === 'function' && getPlan() === 'pro')) return 0;
   if (JNY_COURSE[i] && jnyLoad(JNY_UNLOCK_KEY)[JNY_COURSE[i].id]) return 0;
+  if (JNY_COURSE[i] && jnySharedIdSet()[JNY_COURSE[i].id] && (jnyStars(i) > 0 || jnyLoad(JNY_LEC_KEY)[JNY_COURSE[i].id])) return 0;   // 1.5.3: 다른 과정에서 옮겨 온(또는 이미 시작한) 공통 노드는 타이머 없이 열림
   const prev = JNY_COURSE[i - 1];
   if (!prev || !jnyUnitDone(i - 1)) return 0;
   const t1s = jnyLoad(JNY_STAR1_KEY);
@@ -173,7 +130,7 @@ function jnyOpenAt(i) {   // 묶음 i 설명 노드의 열림 시각(ms). 0 = �
 }
 // 묶음(설명 노드) 상태: 'locked' | 'timer' | 'open'
 function jnyNodeState(i) {
-  if (i > 0 && !jnyUnitDone(i - 1)) return 'locked';
+  for (let j = 0; j < i; j++) if (!jnyUnitDone(j)) return 'locked';   // 1.5.3: 앞 노드가 "전부" 끝나야 열림(예전: 바로 앞만) — 순서를 건너뛴 옛 기록(예: 13 완료·4 미완료)이 있어도 그 뒤가 열리지 않게
   return jnyOpenAt(i) > jnyNow() ? 'timer' : 'open';
 }
 // 지도 노드 상태 — 설명: jnyNodeState / 퀴즈: 'locked' | 'open'(설명을 들었거나 앞 퀴즈 클리어) / 상자: 'locked'(7개 전) | 'ready'(받을 수 있음) | 'claimed'
@@ -290,6 +247,7 @@ function renderJourney() {
   const svg = document.getElementById('journey-svg');
   const nodesEl = document.getElementById('journey-nodes');
   if (!stage || !svg || !nodesEl) return;
+  jnyAutoArrive(JNY_COURSE_KIND, jnyNow());   // 1.5.3: 공통 노드 도착 자동 완료(shared.js) — 그리기 전에 기록을 맞춤(채움 연출은 jnyShowNews가 기존 방식대로)
 
   const W = Math.min(stage.parentElement.clientWidth || JNY_REF_W, 420);
   const k = W / JNY_REF_W;
@@ -401,41 +359,61 @@ function jnyLogHomeView() {
 }
 
 // ── 여정 진행도 서버 동기화(B2, supabase/journey_progress.sql) — 홈 진입 때 한 번(home.js _journeyGate) ──
-//  기기 기록(퀴즈 단계·설명 들음·완료 시각·피크 해제) 전체를 노드 id별로 올리고, 서버가 합친 결과로 기기 기록을 덮는다.
+//  기기 기록(퀴즈 단계·설명 들음·완료 시각·피크 해제) 전체를 노드 id별로 올리고, 서버가 합친 결과로 기기 기록을 맞춘다.
 //  서버 규칙: 퀴즈 단계는 큰 값, 시각은 서버에 처음 들어온 서버 시각(이후 불변). 서버 시각과 기기 시각 차이는 jnyClockSkew로 저장해 타이머(jnyNow)에 반영.
+//  1.5.3 과정별 분리: 노드 id 앞에 과정 접두어(c--·s-- — shared.js JNY_SRV_PREFIX)를 붙여 올린다(서버 함수는 그대로 — 다른 id라 다른 행).
+//   · 접두어 없는 서버 행 = 옛 앱(1.5.2까지)의 기록 → 과정 기록에 직접 넣지 않고, 계정마다 첫 동기화 때 한 번 옛 기록 나누기(jnyMigrateLegacy)의 원본으로만 씀
+//   · 옮겨 온 기록(jnyMigratedIds)의 시각은 새 행 시각(처음 올린 지금)과 옛 행 시각 중 이른 값 — 업데이트 직후 이미 끝낸 노드에 6시간 타이머가 새로 걸리지 않게
+//   · 응답을 기다리는 사이 다른 코드(공통 노드 자동 완료 등)가 쓴 기록을 덮지 않게, 합치기 직전에 기기 기록을 다시 읽는다
 //  비로그인(_peakRpc가 null)·dev 빌드(가짜 진행도 시드가 실제 계정에 올라가지 않게)는 건너뜀. 실패해도 기기 기록 그대로
 let _jnySyncing = false;
 async function jnySyncProgress() {
   if (_jnySyncing || jnyDev() || typeof _peakRpc !== 'function') return;
   _jnySyncing = true;
   try {
-    const stars = jnyLoad(JNY_STARS_KEY), lec = jnyLoad(JNY_LEC_KEY), done = jnyLoad(JNY_STAR1_KEY), unlock = jnyLoad(JNY_UNLOCK_KEY);
-    const ids = {};
-    [stars, lec, done, unlock].forEach(function (o) { Object.keys(o).forEach(function (k) { ids[k] = true; }); });
-    const items = Object.keys(ids).filter(function (id) { return /^[a-z0-9-]{1,40}$/.test(id); }).slice(0, 100).map(function (id) {
-      return { id: id, q: Math.max(0, Math.min(3, Number(stars[id]) || 0)), lec: !!lec[id], done: !!done[id], unlock: !!unlock[id] };
+    const items = [];
+    JNY_KINDS.forEach(function (kind) {
+      const m = _jnyLoadCourse(kind), ids = {};
+      JNY_PROG_BASES.forEach(function (b) { Object.keys(m[b]).forEach(function (k) { ids[k] = true; }); });
+      Object.keys(ids).forEach(function (id) {
+        const sid = JNY_SRV_PREFIX[kind] + id;
+        if (!/^[a-z0-9-]{1,40}$/.test(sid)) return;
+        items.push({ id: sid, q: Math.max(0, Math.min(3, Number(m.jnyStars[id]) || 0)), lec: !!m.jnyLecDone[id], done: !!m.jnyDoneAt[id], unlock: !!m.jnyUnlockAtId[id] });
+      });
     });
     const t0 = Date.now();
-    const r = await _peakRpc('sync_journey_progress', { p_items: items });
+    const r = await _peakRpc('sync_journey_progress', { p_items: items.slice(0, 100) });
     if (!r || !r.ok || !Array.isArray(r.items)) return;
     if (typeof r.now === 'number') {   // 응답 왕복 절반을 빼서 서버 시각 − 기기 시각
       try { localStorage.setItem(JNY_SKEW_KEY, String(Math.round(r.now - (t0 + Date.now()) / 2))); } catch (e) {}
     }
-    const ns = Object.assign({}, stars), nl = Object.assign({}, lec), nd = Object.assign({}, done), nu = Object.assign({}, unlock);
+    const FIELD = { jnyLecDone: 'lec', jnyDoneAt: 'done', jnyUnlockAtId: 'unlock' };
+    const legacySrv = { jnyStars: {}, jnyLecDone: {}, jnyDoneAt: {}, jnyUnlockAtId: {} }, byKind = { comping: [], soloing: [] };
     r.items.forEach(function (it) {
       if (!it || !it.id) return;
-      if ((it.q || 0) > (Number(ns[it.id]) || 0)) ns[it.id] = it.q;
-      if (it.lec) nl[it.id] = it.lec;
-      if (it.done) nd[it.id] = it.done;
-      if (it.unlock) nu[it.id] = it.unlock;
+      const kind = JNY_KINDS.find(function (k) { return it.id.indexOf(JNY_SRV_PREFIX[k]) === 0; });
+      if (kind) { byKind[kind].push(Object.assign({}, it, { id: it.id.slice(JNY_SRV_PREFIX[kind].length) })); return; }
+      if (it.q) legacySrv.jnyStars[it.id] = it.q;
+      Object.keys(FIELD).forEach(function (b) { if (it[FIELD[b]]) legacySrv[b][it.id] = it[FIELD[b]]; });
     });
-    try {
-      localStorage.setItem(JNY_STARS_KEY, JSON.stringify(ns));
-      localStorage.setItem(JNY_LEC_KEY, JSON.stringify(nl));
-      localStorage.setItem(JNY_STAR1_KEY, JSON.stringify(nd));
-      localStorage.setItem(JNY_UNLOCK_KEY, JSON.stringify(nu));
-    } catch (e) {}
-    if (document.getElementById('journey-nodes')) renderJourney();   // 다른 기기 진행·서버 시각 반영
+    const uid = (typeof getStoredAuth === 'function' && getStoredAuth().userId) || '';
+    if (uid && localStorage.getItem('jnyMigrSrv:' + uid) !== '1') {   // 계정마다 한 번 — 다른 기기·재설치로 서버에만 있던 옛 기록도 나눠 담음
+      jnyMigrateLegacy(legacySrv);
+      try { localStorage.setItem('jnyMigrSrv:' + uid, '1'); } catch (e) {}
+    }
+    JNY_KINDS.forEach(function (kind) {
+      const m = _jnyLoadCourse(kind), mig = _jnyMigratedIds(kind);   // 합치기 직전에 다시 읽음
+      byKind[kind].forEach(function (it) {
+        if ((it.q || 0) > (Number(m.jnyStars[it.id]) || 0)) m.jnyStars[it.id] = it.q;
+        Object.keys(FIELD).forEach(function (b) {
+          const sv = it[FIELD[b]];
+          if (!sv) return;
+          m[b][it.id] = (mig[it.id] && mig[it.id][b]) ? _jnyMinT(_jnyMinT(sv, legacySrv[b][it.id]), m[b][it.id]) : sv;
+        });
+      });
+      _jnySaveCourse(kind, m);
+    });
+    if (document.getElementById('journey-nodes')) renderJourney();   // 다른 기기 진행·서버 시각 반영(그리기 전에 공통 노드 자동 완료도 다시 판단)
   } catch (e) {
   } finally { _jnySyncing = false; }
 }

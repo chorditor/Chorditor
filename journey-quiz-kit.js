@@ -123,7 +123,7 @@
   // ═══════════════════════════ 퀴즈 엔진 ═══════════════════════════
   const QZ_REFUND_EVERY = 5;      // 정답 이만큼마다
   function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 3; }   // 정답 5개마다 돌려주는 수 — 기본 3(2026-12-02, 이전 4), 서버 배정 +3 75% / +4 25%(shared.js jnyQuizRefund)
-  const STARS_KEY = 'jnyStars';
+  const STARS_KEY = jnyKey('jnyStars');   // 1.5.3: 과정별 진행 기록(shared.js jnyKey — 주소의 course)
   const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'at', 'boost'];   // boost = 이 퀴즈를 부스트 중에 시작했는지(끝까지 유지)
   const DEFAULT_TITLE = '알맞은 답을 고르세요';
   let D = null, qz = null, submitFn = null, bound = false;
@@ -134,7 +134,7 @@
     if (typeof analytics !== 'undefined') analytics.track('journey_quiz_cleared', { node_id: id, quiz_k: n, first_clear: n > starsGet(id), course_kind: new URLSearchParams(location.search).get('course') });   // 분석(2026-11-26 여정 텍소노미, 2026-12-02 수정): 깰 때마다 1건, first_clear = 처음 깬 단계인지(별 저장 전에 계산)
     try { const o = JSON.parse(localStorage.getItem(STARS_KEY) || '{}'); o[id] = Math.max(o[id] || 0, n); localStorage.setItem(STARS_KEY, JSON.stringify(o)); } catch (e) {}
     // 퀴즈 노드 3(별 3)을 처음 클리어한 시각 = 묶음 완료 — 다음 설명 노드의 6시간 타이머 기준(journey.js jnyOpenAt, 2026-11-24 노드 늘리기). 처음 한 번만
-    try { const t = JSON.parse(localStorage.getItem('jnyDoneAt') || '{}'); if (n >= 3 && !t[id]) { t[id] = Date.now(); localStorage.setItem('jnyDoneAt', JSON.stringify(t)); } } catch (e) {}
+    try { const t = JSON.parse(localStorage.getItem(jnyKey('jnyDoneAt')) || '{}'); if (n >= 3 && !t[id]) { t[id] = Date.now(); localStorage.setItem(jnyKey('jnyDoneAt'), JSON.stringify(t)); } } catch (e) {}
   }
   function sessSave() {
     if (!qz || qz.over || qz.quit) return;

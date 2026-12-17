@@ -437,7 +437,7 @@
   function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 3; }   // 정답 5개마다 돌려주는 수 — 기본 3(2026-12-02, 이전 4), 서버 배정 +3 75% / +4 25%(shared.js jnyQuizRefund)
   function netCost() { return Math.max(0, qz.qs.length - qzRefundAmount() * Math.floor(qz.qs.length / QZ_REFUND_EVERY)); }   // 퀴즈 1회 최종 순소모 = 5문제당 (5 − 환급량) — +4면 1, +3이면 2
   const QZ_FINGERS = [['검지', '1'], ['중지', '2'], ['약지', '3'], ['소지', '4'], ['엄지', 'T']];
-  const STARS_KEY = 'jnyStars';
+  const STARS_KEY = jnyKey('jnyStars');   // 1.5.3: 과정별 진행 기록(shared.js jnyKey — 주소의 course)
   const NODE_ID = 'fretboard-reading';
   let QZ_FRETS = [0, 5];   // 이번 퀴즈 출제 범위(startQuiz가 별에 맞춰 정함)
   let qz = null;   // 세션 { star, qs, idx, wrong[], phase: 'main'|'review', rvPos, done, judged, canRetry, paid{}, correct, refunded, short }
@@ -465,7 +465,7 @@
     if (typeof analytics !== 'undefined') analytics.track('journey_quiz_cleared', { node_id: NODE_ID, quiz_k: n, first_clear: n > starsGet(), course_kind: new URLSearchParams(location.search).get('course') });   // 분석(2026-11-26 여정 텍소노미, 2026-12-02 수정): 깰 때마다 1건, first_clear = 처음 깬 단계인지(별 저장 전에 계산)
     try { const o = JSON.parse(localStorage.getItem(STARS_KEY) || '{}'); o[NODE_ID] = Math.max(o[NODE_ID] || 0, n); localStorage.setItem(STARS_KEY, JSON.stringify(o)); } catch (e) {}
     // 퀴즈 노드 3(별 3)을 처음 클리어한 시각 = 묶음 완료 — 다음 설명 노드의 6시간 타이머 기준(journey.js jnyOpenAt, 2026-11-24 노드 늘리기). 처음 한 번만 기록
-    try { const t = JSON.parse(localStorage.getItem('jnyDoneAt') || '{}'); if (n >= 3 && !t[NODE_ID]) { t[NODE_ID] = Date.now(); localStorage.setItem('jnyDoneAt', JSON.stringify(t)); } } catch (e) {}
+    try { const t = JSON.parse(localStorage.getItem(jnyKey('jnyDoneAt')) || '{}'); if (n >= 3 && !t[NODE_ID]) { t[NODE_ID] = Date.now(); localStorage.setItem(jnyKey('jnyDoneAt'), JSON.stringify(t)); } } catch (e) {}
   }
   function isPro() { return (typeof getPlan === 'function' && getPlan() === 'pro') || (typeof jnyQuizBoost === 'function' && jnyQuizBoost(qz)); }   // Pro 또는 부스트 중에 시작한 퀴즈 — 피크 소모·환급 없음(shared.js jnyQuizBoost, 2026-12-01)
 

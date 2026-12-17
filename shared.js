@@ -1741,7 +1741,7 @@ function jnyApplyBoostResult(r) {
   }
   if (r.assigned && r.experiment && typeof analytics !== 'undefined') {
     let cleared = 0;
-    try { const st = JSON.parse(localStorage.getItem('jnyStars') || '{}'); cleared = Object.keys(st).filter(k => st[k] >= 3).length; } catch (_) {}
+    try { JNY_KINDS.forEach(k => { const st = _jnyMap(jnyKey('jnyStars', k)); cleared += Object.keys(st).filter(id => st[id] >= 3).length; }); } catch (_) {}   // 1.5.3: 과정별 기록 합계
     analytics.track('experiment_assigned', {
       experiment: r.experiment, group: r.group, refund: r.refund, boost_days: r.boost_days,
       signup_at: r.signup_at ? new Date(r.signup_at).toISOString() : null,
@@ -1834,12 +1834,17 @@ function jnyQuizBoost(qz) {
 // 어떤 경로로 나가든 저장하고, 마지막으로 답한 때(at)부터 24시간이 지나면 버린다(학습이 끊긴 것으로 봄).
 // 화면에 들어오기만 하고 답하지 않으면 at이 그대로라 기한이 늘지 않는다. at이 없는 옛 저장분도 버린다.
 const JNY_QUIZ_SESS_TTL_MS = 24 * 60 * 60 * 1000;
-function _jnyQuizSessKey(nodeId) { return 'jnyQuizSess:' + (getStoredAuth().userId || 'guest') + ':' + nodeId; }
+// 1.5.3: 과정별로 따로(공통 노드를 두 과정에서 각각 풀 수 있으므로) — jnyQuizSess:<계정>:<과정>:<노드>
+function _jnyQuizSessKey(nodeId) { return 'jnyQuizSess:' + (getStoredAuth().userId || 'guest') + ':' + jnyCourseKind() + ':' + nodeId; }
 function jnyQuizSessWrite(nodeId, o) {
   try { localStorage.setItem(_jnyQuizSessKey(nodeId), JSON.stringify(o)); } catch (_) {}
 }
 function jnyQuizSessRead(nodeId) {
   try { localStorage.removeItem('jnyQuizSess:' + nodeId); localStorage.removeItem('jnyQuizSess'); } catch (_) {}   // 계정 구분 전 옛 열쇠(기한 정보 없음) 정리 — 'jnyQuizSess'는 노드 1(fretboard-reading)의 옛 열쇠
+  try {   // 과정 구분 전(1.5.2) 열쇠 jnyQuizSess:<계정>:<노드> — 업데이트 순간 풀던 퀴즈를 잃지 않게 지금 과정으로 한 번 옮김(별 단계가 안 맞으면 sessLoad가 버림)
+    const oldKey = 'jnyQuizSess:' + (getStoredAuth().userId || 'guest') + ':' + nodeId, old = localStorage.getItem(oldKey);
+    if (old !== null) { if (localStorage.getItem(_jnyQuizSessKey(nodeId)) === null) localStorage.setItem(_jnyQuizSessKey(nodeId), old); localStorage.removeItem(oldKey); }
+  } catch (_) {}
   try {
     const o = JSON.parse(localStorage.getItem(_jnyQuizSessKey(nodeId)) || 'null');
     if (!o) return null;
@@ -1849,6 +1854,167 @@ function jnyQuizSessRead(nodeId) {
 }
 function jnyQuizSessRemove(nodeId) {
   try { localStorage.removeItem(_jnyQuizSessKey(nodeId)); } catch (_) {}
+}
+
+// ── 여정 코스 노드 목록 + 진행 기록 과정별 분리(1.5.3 버그픽스, 2026-12-17) ──
+//  문제: 두 과정의 공통 노드가 진행 기록(노드 id 하나)을 같이 써서, 한 과정에서 깬 공통 노드가 다른 과정 지도에서 도착 전부터 완료로 보이고
+//  그 다음 노드가 순서를 건너뛰어 열렸음(리뷰 2026-12-15). 해결(사용자 확정):
+//   ① 진행 기록(퀴즈 단계·설명 들음·완료 시각·피크 해제)을 과정별 열쇠로 — jnyStars:comping / jnyStars:soloing …
+//   ② 공통 노드는 그 과정에서 순서대로 "도착"했을 때 다른 과정 진행을 옮김 — 다 끝냈으면 완료(이어진 공통 노드도 계속), 일부면 거기까지(예: 1-3부터)
+//      도착 완료의 완료 시각 = 지금 → 그 뒤 첫 비공통 노드에 6시간 타이머. 상자는 기존 규칙(앞 7칸 완료) 그대로
+//   ③ 옛 기록(1.5.2까지의 jnyStars 등)은 업데이트 때 한 번만 나눠 담음(jnyMigrateLegacy) — 옛 열쇠는 지우지 않음
+//  목록: id = 노드 강의 파일 이름이자 진행 기록 열쇠. 강의 페이지(journey-lesson.html)도 쓰도록 journey.js에서 여기로 옮김
+const JNY_COURSES = {
+  comping: [
+    { title: '기타 지판 읽기', id: 'fretboard-reading' },
+    { title: '음이름과 메이저스케일', id: 'note-names' },
+    { title: '첫 코드 잡아보기', id: 'chord-first' },
+    { title: '스트로크 기초', id: 'stroke-basics' },
+    { title: '작은 별 연주하기', id: 'little-star' },
+    { title: 'C,G코드 학습하기', id: 'cg-chords' },
+    { title: '마이너 코드 학습하기', id: 'minor-chords' },
+    { title: '약식 F코드 잡기', id: 'f-chord' },
+    { title: '주법 확장하기', id: 'strum-expand' },
+    { title: '왈츠리듬과 6/8리듬', id: 'waltz-68' },
+    { title: '머니코드와 칼립소주법', id: 'money-calypso' },
+    { title: '트라이어드 코드', id: 'triads' },
+    { title: '다이어토닉 코드의 이해', id: 'diatonic' },
+    { title: '도미넌트7 코드', id: 'dominant7' },
+    { title: '펜타토닉 스케일 G폼', id: 'pentatonic-g' },   // D15~D19는 강의 파일 하나(journey-lessons/pentatonic-forms.js)를 같이 씀 — id는 진행 기록 열쇠
+    { title: '펜타토닉 스케일 C폼', id: 'pentatonic-c' },
+    { title: '펜타토닉 스케일 A폼', id: 'pentatonic-a' },
+    { title: '펜타토닉 스케일 E폼', id: 'pentatonic-e' },
+    { title: '펜타토닉 스케일 D폼', id: 'pentatonic-d' },
+    { title: '기타 필수 스킬', id: 'guitar-skills' },   // D20 해머링·풀링오프·슬라이드(journey-lessons/guitar-techniques.js)
+    { title: '펜타토닉 대각 연결', id: 'pentatonic-diagonal' },   // D21 마지막 노드 — 대각 패턴 두 가지 + 여정 전체 복습(journey-lessons/pentatonic-diagonal.js)
+  ],
+  // 솔로연주 비기너(언박싱 솔로잉, 2026-11-23 — docs/solo-beginner-curriculum.md). 공통 노드는 코드반주와 같은 파일·같은 id(진행 기록은 과정별 열쇠로 따로)
+  soloing: [
+    { title: '기타 지판 읽기', id: 'fretboard-reading' },
+    { title: '음이름과 메이저스케일', id: 'note-names' },
+    { title: 'TAB악보와 크로메틱', id: 'tab-chromatic' },
+    { title: '기초 리듬 훈련', id: 'rhythm-basics' },
+    { title: '펜타토닉 스케일 G폼', id: 'pentatonic-g' },
+    { title: '펜타토닉 스케일 C폼', id: 'pentatonic-c' },
+    { title: '펜타토닉 스케일 A폼', id: 'pentatonic-a' },
+    { title: '펜타토닉 스케일 E폼', id: 'pentatonic-e' },
+    { title: '펜타토닉 스케일 D폼', id: 'pentatonic-d' },
+    { title: '펜타 수직 리듬 훈련', id: 'penta-rhythm' },
+    { title: '크로메틱 리듬 훈련', id: 'chromatic-rhythm', noQuiz: true },   // 퀴즈 없는 노드(사용자 지정 2026-11-24) — 강의를 끝까지 보면 완료(퀴즈 단계 1을 강의가 기록)
+    { title: '기타 필수 스킬', id: 'guitar-skills' },
+    { title: '펜타 대각 이동 훈련', id: 'solo-diagonal' },
+    { title: '메이저 스케일 C폼', id: 'major-c' },
+    { title: '메이저 스케일 A,G폼', id: 'major-ag' },
+    { title: '메이저 스케일 E,D폼', id: 'major-ed' },
+    { title: '파워코드', id: 'power-chords' },   // CAGED 시스템(caged)은 언박싱 1일차에서 제외 — 파일은 남겨 둠(사용자 지정 2026-11-24)
+    { title: '필수 코드 암기', id: 'solo-chords' },
+    { title: '트라이어드 코드', id: 'triads' },
+    { title: '도미넌트7 코드', id: 'dominant7' },
+    { title: '다이어토닉 코드의 이해', id: 'diatonic' },
+  ],
+};
+const JNY_KINDS = ['comping', 'soloing'];
+const JNY_PROG_BASES = ['jnyStars', 'jnyLecDone', 'jnyDoneAt', 'jnyUnlockAtId'];   // 퀴즈 단계(0~3) / 설명 들음 시각 / 묶음 완료 시각 / 피크 해제 시각
+const JNY_SRV_PREFIX = { comping: 'c--', soloing: 's--' };   // 서버 진행 표(journey_progress)의 노드 id 앞 — 서버 함수 변경 없이 과정을 구분(옛 앱의 접두어 없는 행과 따로 저장됨)
+
+// 지금 과정 — 강의 페이지는 주소의 course, 그 외(홈 지도)는 고른 과정
+function jnyCourseKind() {
+  try { const q = new URLSearchParams(location.search).get('course'); if (q === 'comping' || q === 'soloing') return q; } catch (_) {}
+  return (typeof getCurrentCurriculum === 'function' && getCurrentCurriculum().kind === 'soloing') ? 'soloing' : 'comping';
+}
+// 진행 기록 열쇠 — jnyKey('jnyStars') = 'jnyStars:soloing'. 진행 기록은 반드시 이 함수로 읽고 쓴다(옛 열쇠 직접 사용 금지 — 옮기기 코드 제외)
+function jnyKey(base, kind) { return base + ':' + (kind || jnyCourseKind()); }
+function _jnyMap(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { return {}; } }
+function _jnySetMap(key, o) { try { localStorage.setItem(key, JSON.stringify(o)); } catch (_) {} }
+function _jnyLoadCourse(kind) { const m = {}; JNY_PROG_BASES.forEach(function (b) { m[b] = _jnyMap(jnyKey(b, kind)); }); return m; }
+function _jnySaveCourse(kind, m) { JNY_PROG_BASES.forEach(function (b) { _jnySetMap(jnyKey(b, kind), m[b]); }); }
+function _jnyLegacyMaps() { const m = {}; JNY_PROG_BASES.forEach(function (b) { m[b] = _jnyMap(b); }); return m; }
+function jnySharedIdSet() {
+  const solo = {}; JNY_COURSES.soloing.forEach(function (x) { solo[x.id] = true; });
+  const s = {}; JNY_COURSES.comping.forEach(function (x) { if (solo[x.id]) s[x.id] = true; }); return s;
+}
+function _jnyUnitDoneIn(m, it) { const q = Number(m.jnyStars[it.id]) || 0; return it.noQuiz ? (q >= 1 || !!m.jnyLecDone[it.id]) : q >= 3; }
+function _jnyHasRec(m, id) { return (Number(m.jnyStars[id]) || 0) > 0 || !!m.jnyLecDone[id] || !!m.jnyDoneAt[id] || !!m.jnyUnlockAtId[id]; }
+function _jnyMinT(a, b) { a = Number(a) || 0; b = Number(b) || 0; return a && b ? Math.min(a, b) : (a || b); }
+// src의 id 기록을 dst에 합침 — 단계는 큰 값, 시각은 이른 값(원래 완료한 때를 유지)
+function _jnyMergeRec(dst, src, id) {
+  const q = Math.max(Number(dst.jnyStars[id]) || 0, Number(src.jnyStars[id]) || 0);
+  if (q > 0) dst.jnyStars[id] = q;
+  ['jnyLecDone', 'jnyDoneAt', 'jnyUnlockAtId'].forEach(function (b) { const t = _jnyMinT(dst[b][id], src[b][id]); if (t) dst[b][id] = t; });
+}
+function _jnyMigratedIds(kind) { return _jnyMap('jnyMigratedIds:' + kind); }   // 옮기기로 들어온 노드 — 서버 첫 동기화 때 완료 시각을 옛 서버 시각과 비교(jnySyncProgress)
+
+// ③ 옛 기록 나눠 담기 — 과정마다 1번 노드부터: 비공통 노드는 그 과정 것이라 조건 없이, 공통 노드는 그 과정에서 앞 노드가 전부 끝나 있을 때만(실제로 도착했던 곳).
+//  src 안의 접두어 id(c--·s--: 옛 앱이 서버에서 받아 둔 새 형식 기록)는 그 과정으로 바로 합침. 옛 기록은 지우지 않는다(되돌리기 대비)
+// 지금 고른 과정(저장소 직접 — 이 코드는 shared.js 로드 중에 돌아서 아래쪽 getCurrentCurriculum의 상수가 아직 없음). 고른 적 없으면 활동유형(getCurrentCurriculum과 같은 규칙)
+function _jnySelKind() {
+  try { const c = JSON.parse(localStorage.getItem('chorditor_curriculum') || 'null'); if (c && (c.kind === 'comping' || c.kind === 'soloing')) return c.kind; } catch (_) {}
+  try { return localStorage.getItem('user_pref_type') === 'soloing' ? 'soloing' : 'comping'; } catch (_) { return 'comping'; }
+}
+function jnyMigrateLegacy(src) {
+  const shared = jnySharedIdSet();
+  JNY_KINDS.forEach(function (kind) {
+    const m = _jnyLoadCourse(kind), mig = _jnyMigratedIds(kind), pre = JNY_SRV_PREFIX[kind];
+    JNY_PROG_BASES.forEach(function (b) {   // 접두어 id → 이 과정
+      Object.keys(src[b] || {}).forEach(function (k) {
+        if (k.indexOf(pre) !== 0) return;
+        const id = k.slice(pre.length), one = { jnyStars: {}, jnyLecDone: {}, jnyDoneAt: {}, jnyUnlockAtId: {} };
+        one[b][id] = src[b][k];
+        _jnyMergeRec(m, one, id);
+      });
+    });
+    // 공통 노드는 "걸었던 과정"에만(고른 과정이거나 그 과정 비공통 노드 기록이 있음) — 가 본 적 없는 과정은 도착할 때 자동 완료(도착 시각 → 다음 노드 타이머)
+    const walked = kind === _jnySelKind() || JNY_COURSES[kind].some(function (x) { return !shared[x.id] && _jnyHasRec(src, x.id); });
+    let reach = true;   // 지금까지 이 과정의 앞 노드가 전부 끝났는가
+    JNY_COURSES[kind].forEach(function (it) {
+      if (_jnyHasRec(src, it.id) && (!shared[it.id] || (reach && walked))) {
+        _jnyMergeRec(m, src, it.id);
+        const mk = mig[it.id] || {};   // 어떤 칸을 옮겼는지(시각 칸만 의미 있음) — 나중에 자동 완료로 새로 쓴 칸은 표시가 없어 도착 시각이 유지됨
+        ['jnyLecDone', 'jnyDoneAt', 'jnyUnlockAtId'].forEach(function (b) { if (src[b][it.id]) mk[b] = 1; });
+        mig[it.id] = mk;
+      }
+      reach = reach && _jnyUnitDoneIn(m, it);
+    });
+    _jnySaveCourse(kind, m);
+    _jnySetMap('jnyMigratedIds:' + kind, mig);
+  });
+}
+// 이 기기의 옛 기록 — 업데이트 뒤 첫 실행에 한 번(서버 쪽 옛 기록은 jnySyncProgress가 첫 동기화 때 한 번)
+(function jnyMigrateLegacyLocal() {
+  try {
+    if (localStorage.getItem('jnyMigrLocal') === '1') return;
+    jnyMigrateLegacy(_jnyLegacyMaps());
+    localStorage.setItem('jnyMigrLocal', '1');
+  } catch (_) {}
+})();
+
+// ② 공통 노드 도착 자동 완료 — kind 과정의 첫 미완료 노드가 공통 노드이고 다른 과정(또는 옛 기록)에 진행이 있으면 옮김.
+//  다 끝낸 노드면 완료(완료 시각 = 지금)로 하고 다음 노드도 같은 판단, 일부면 거기까지 옮기고 멈춤. 반환 { full: [노드], partial: 노드|null }
+//  now: 완료 시각(기본 Date.now — 홈은 서버 시각 보정값 jnyNow를 넘김)
+function jnyAutoArrive(kind, now) {
+  const res = { full: [], partial: null };
+  try {
+    const shared = jnySharedIdSet(), list = JNY_COURSES[kind], m = _jnyLoadCourse(kind);
+    const other = _jnyLoadCourse(kind === 'soloing' ? 'comping' : 'soloing'), legacy = _jnyLegacyMaps();
+    const t = now || Date.now();
+    let changed = false;
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (_jnyUnitDoneIn(m, it)) continue;
+      if (!shared[it.id]) break;
+      const q0 = Number(m.jnyStars[it.id]) || 0, lec0 = !!m.jnyLecDone[it.id] || q0 >= 1;
+      const oq = Math.max(Number(other.jnyStars[it.id]) || 0, Number(legacy.jnyStars[it.id]) || 0);
+      const olec = !!other.jnyLecDone[it.id] || !!legacy.jnyLecDone[it.id] || oq >= 1;
+      if (oq <= q0 && !(olec && !lec0)) break;   // 옮길 것 없음 — 이 과정에서 직접 진행
+      if (oq > q0) m.jnyStars[it.id] = oq;
+      if (olec && !m.jnyLecDone[it.id]) m.jnyLecDone[it.id] = t;
+      changed = true;
+      if (_jnyUnitDoneIn(m, it)) { if (!m.jnyDoneAt[it.id]) m.jnyDoneAt[it.id] = t; res.full.push(it); continue; }
+      res.partial = it; break;
+    }
+    if (changed) _jnySaveCourse(kind, m);
+  } catch (_) {}
+  return res;
 }
 
 // ── 콘텐츠앵커 상단 그라데이션 공용 헬퍼 (docs/style-guide.md §16) ────────────────
@@ -2925,6 +3091,7 @@ function saveSessionToStorage(rawJson) {
     user:          rawJson.user,
   };
   localStorage.setItem(SUPABASE_STORAGE_KEY, JSON.stringify(session));
+  _ensureDataOwner(session.user && session.user.id);   // 1.5.3: 다른 계정으로 로그인했으면 이전 계정 기기 기록을 지움(세션은 남김)
   return session;
 }
 
@@ -3264,6 +3431,33 @@ function _wipeAccountLocalData() {
   } catch (_) {}
   try { sessionStorage.clear(); } catch (_) {}   // location.reload()로는 안 비워진다
 }
+
+// ── 기기 기록 주인 확인(1.5.3, 2026-12-17) ──
+//  로그아웃·계정 변경 버튼은 위 _wipeAccountLocalData로 지우지만, 로그아웃 없이 계정이 바뀌는 경로(세션 만료 → 로그인 화면에서 다른 계정)는
+//  이전 계정의 기기 기록(여정 진행·통계·노트 등)이 남은 채 새 계정으로 서버 동기화돼 섞였다(서버 기록은 큰 값만 남아 되돌릴 수 없음).
+//  기기 기록의 주인 계정을 적어 두고, 지금 계정이 주인과 다르면 다른 코드가 읽거나 올리기 전에 계정 기록을 지운다.
+//   · 주인이 없으면(비로그인으로 쓰다 처음 로그인, 정상 로그아웃으로 이미 지워짐) 지우지 않고 그 계정을 주인으로 — 지금 동작 그대로
+//   · 지울 때 남기는 것: 기기 설정(_DEVICE_KEEP_KEYS·_DEVICE_KEEP_PREFIX) + 로그인 세션(sb-…) — 세션까지 지우면 방금 한 로그인이 풀림.
+//     sessionStorage(공유 링크·푸시 목적지 대기값)는 그대로 둠 — 로그인 직후 이어서 써야 하는 값
+//  부르는 곳: 페이지 로드(아래, 웹 OAuth는 로그인 뒤 페이지를 새로 불러옴) + saveSessionToStorage(앱 로그인은 페이지 안에서 세션을 저장)
+const _DATA_OWNER_KEY = 'chorditor_data_owner';
+function _ensureDataOwner(uid) {
+  if (!uid) return;
+  try {
+    const owner = localStorage.getItem(_DATA_OWNER_KEY);
+    if (owner && owner !== uid) {
+      const rm = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k.startsWith('sb-') || _DEVICE_KEEP_KEYS.has(k) || _DEVICE_KEEP_PREFIX.some(p => k.startsWith(p))) continue;
+        rm.push(k);
+      }
+      rm.forEach(k => localStorage.removeItem(k));
+    }
+    localStorage.setItem(_DATA_OWNER_KEY, uid);
+  } catch (_) {}
+}
+try { _ensureDataOwner(getStoredAuth().userId); } catch (_) {}
 
 // 서버에 못 올라간 노트(오프라인 등)가 있으면 지우기 전에 한 번 더 올린다(세션이 살아 있는 동안에만 가능). 최대 4초.
 async function _flushPendingProjects() {
