@@ -9,6 +9,7 @@
 (function () {
   'use strict';
   const J = window.JourneyLesson, K = window.JQuizKit, B = K.board;
+  const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(코드반주 메인 유저 — 크로메틱(솔로 D3)을 안 배움 → 크로메틱 노드 도입에서 처음 설명, 여정 구조 개편 2026-12-17)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
   const DAY = (function () { const m = /[?&]day=(\d+)/.exec(location.search); return m ? +m[1] : 10; })();
   const PENTA = DAY !== 11;
@@ -256,13 +257,18 @@
   ] : [
     // 크로메틱(D11) — 문구·구성 사용자 지정(2026-11-24). 퀴즈 없는 노드(마지막 칸 '완료' → 노드 완료 기록 → 홈)
     // P1 도입(무대 없음)
-    J.chainSteps([
+    J.chainSteps((EXTRA ? [   // 추가 노드: 크로메틱이 무엇인지 먼저(솔로 D3 tab-chromatic.js 칸 7과 같은 말)
+      { text: '이번 시간에는 ' + em('크로메틱') + '을 배워볼게요!', run: none },
+      { text: em('크로메틱') + '은 한 칸씩 빠짐없이\n차례로 치는 연습이에요', run: none },
+      { text: '5프렛부터 8프렛까지\n' + em('손가락 1, 2, 3, 4') + '를 하나씩 써요', run: none },
+    ] : [
       { text: '이번 시간에는 크로메틱을\n본격적으로 훈련해 볼게요!', run: none },
+    ]).concat([
       { text: '크로메틱은 손풀기 연습 정도로\n생각하는 경우가 많지만', run: none },
       { text: '크로메틱 연습을 통한 손가락의 감각이\n실제 연주에서 도움되는 경우가 많아요!', run: none },
       { text: '지금부터 기초적인\n크로메틱 훈련 루틴을 알려드릴게요!', run: none },
       { text: '꾸준히 반복적으로 연습해두면\n반드시 하길 잘했다는 순간이 올 거예요~!', run: none },
-    ]),
+    ])),
     // P2 S1 사전 주의사항 — 타브(2연음, 1번줄부터)를 먼저 띄움(리듬 이름은 아직 없음)
     J.chainSteps([
       { text: '기타 솔로연주는 주로 ' + em('1, 2번줄') + '이\n핵심이 되는 경우가 많아요', scene: 'n10s-main', enter: function () { setRh(2, true); }, run: mainOn },
@@ -278,8 +284,9 @@
       { text: '고생하셨어요!\n크로메틱 연습부터는 조금 어려우셨죠?', scene: 'n10s-main', enter: function () { jamOn = false; setRh(0); }, run: none },
       { text: '지루한 연습이겠지만\n' + em('Ckey 반주') + '를 틀어놓고 연습하면', run: none },
       { text: '조금 덜 지루하게 연습할 수 있을 거예요!\n힘내세요!', run: none },
+    ].concat(EXTRA ? [] : [   // 추가 학습은 모든 노드가 설명만이라 '이번엔 퀴즈가 없다'는 안내를 뺌
       { text: '이번 학습엔 별도의 퀴즈가 없어요!\n가끔은 쉬어가는 것도 필요하죠~!', run: none },
-    ]),
+    ])),
   ];
   const groups = PENTA ? [[0], [1, 2], [3]] : [[0], [1, 2], [3], [4], [5]];
   // 칸 길이(ms) = 측정값(scripts/journey-lesson-timing.js)

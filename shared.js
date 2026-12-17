@@ -1804,6 +1804,7 @@ function jnyQuizTrack(name, nodeId, qz, extra) {
     total: qz.qs ? qz.qs.length : null, wrong: qz.wrong ? qz.wrong.length : 0, refund: jnyQuizRefund(),
     boost: jnyQuizBoost(qz),   // 이 퀴즈가 부스트(무료) 퀴즈인가 — 시작 때 정한 값(2026-12-01). 실험 분석에서 무료·유료 퀴즈를 나눔
     course_kind: new URLSearchParams(location.search).get('course'),
+    extra: jnyExtraPage(),   // 추가 노드(다른 여정 내용)에서 푼 퀴즈인가 — 여정 구조 개편 2026-12-17
   }, extra || {}));
 }
 // 퀴즈 화면 진입 때 — 홈을 거치지 않고 들어온 경우에도 서버 값으로 맞춤(dev·비로그인은 건너뜀)
@@ -1880,7 +1881,7 @@ function jnyQuizBoost(qz) {
 // 화면에 들어오기만 하고 답하지 않으면 at이 그대로라 기한이 늘지 않는다. at이 없는 옛 저장분도 버린다.
 const JNY_QUIZ_SESS_TTL_MS = 24 * 60 * 60 * 1000;
 // 1.5.3: 과정별로 따로(공통 노드를 두 과정에서 각각 풀 수 있으므로) — jnyQuizSess:<계정>:<과정>:<노드>
-function _jnyQuizSessKey(nodeId) { return 'jnyQuizSess:' + (getStoredAuth().userId || 'guest') + ':' + jnyCourseKind() + ':' + nodeId; }
+function _jnyQuizSessKey(nodeId) { return 'jnyQuizSess:' + (getStoredAuth().userId || 'guest') + ':' + jnyRecKind() + ':' + nodeId; }   // 추가 노드는 기록 공간이 따로(jnyRecKind)
 function jnyQuizSessWrite(nodeId, o) {
   try { localStorage.setItem(_jnyQuizSessKey(nodeId), JSON.stringify(o)); } catch (_) {}
 }
@@ -1958,17 +1959,26 @@ const JNY_COURSES = {
     { title: '다이어토닉 코드의 이해', id: 'diatonic' },
   ],
 };
-const JNY_KINDS = ['comping', 'soloing'];
+const JNY_KINDS = ['comping', 'soloing'];   // 메인 여정(정식 노드)
+// 추가 노드(여정 구조 개편 2026-12-17) — 메인 여정 100% 뒤 열리는, 다른 여정에만 있는 노드. 기록 공간은 메인과 따로('<내용 여정>-x').
+//  예) 코드반주가 메인인 유저의 추가 노드 = 솔로 노드 중 코드반주에 없는 것, 기록 = 'soloing-x'. 진행도·타이머·피크상자 없음
+const JNY_EXTRA_SUFFIX = '-x';
+const JNY_REC_KINDS = ['comping', 'soloing', 'comping' + JNY_EXTRA_SUFFIX, 'soloing' + JNY_EXTRA_SUFFIX];   // 진행 기록 공간 전부(서버 동기화·초기화)
 const JNY_PROG_BASES = ['jnyStars', 'jnyLecDone', 'jnyDoneAt', 'jnyUnlockAtId'];   // 퀴즈 단계(0~3) / 설명 들음 시각 / 묶음 완료 시각 / 피크 해제 시각
-const JNY_SRV_PREFIX = { comping: 'c--', soloing: 's--' };   // 서버 진행 표(journey_progress)의 노드 id 앞 — 서버 함수 변경 없이 과정을 구분(옛 앱의 접두어 없는 행과 따로 저장됨)
+const JNY_SRV_PREFIX = { comping: 'c--', soloing: 's--', 'comping-x': 'xc--', 'soloing-x': 'xs--' };   // 서버 진행 표(journey_progress)의 노드 id 앞 — 서버 함수 변경 없이 과정을 구분(옛 앱의 접두어 없는 행과 따로 저장됨)
 
 // 지금 과정 — 강의 페이지는 주소의 course, 그 외(홈 지도)는 고른 과정
 function jnyCourseKind() {
   try { const q = new URLSearchParams(location.search).get('course'); if (q === 'comping' || q === 'soloing') return q; } catch (_) {}
   return (typeof getCurrentCurriculum === 'function' && getCurrentCurriculum().kind === 'soloing') ? 'soloing' : 'comping';
 }
-// 진행 기록 열쇠 — jnyKey('jnyStars') = 'jnyStars:soloing'. 진행 기록은 반드시 이 함수로 읽고 쓴다(옛 열쇠 직접 사용 금지 — 옮기기 코드 제외)
-function jnyKey(base, kind) { return base + ':' + (kind || jnyCourseKind()); }
+// 지금 페이지가 추가 노드인가 — 강의 페이지 주소의 extra=1(홈 지도는 아님)
+function jnyExtraPage() { try { return /[?&]extra=1(&|$)/.test(location.search); } catch (_) { return false; } }
+// 진행 기록 공간 — 내용 여정(jnyCourseKind: 노드 파일이 문구를 고르는 값)과 따로. 추가 노드면 '<내용 여정>-x'
+//  ⚠ 기록에는 반드시 이 값(jnyKey 기본값)을 쓴다. jnyCourseKind로 기록하면 추가 노드 기록이 메인 여정 기록과 섞임
+function jnyRecKind() { return jnyCourseKind() + (jnyExtraPage() ? JNY_EXTRA_SUFFIX : ''); }
+// 진행 기록 열쇠 — jnyKey('jnyStars') = 'jnyStars:soloing'(추가 노드 페이지면 'jnyStars:soloing-x'). 진행 기록은 반드시 이 함수로 읽고 쓴다(옛 열쇠 직접 사용 금지 — 옮기기 코드 제외)
+function jnyKey(base, kind) { return base + ':' + (kind || jnyRecKind()); }
 function _jnyMap(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { return {}; } }
 function _jnySetMap(key, o) { try { localStorage.setItem(key, JSON.stringify(o)); } catch (_) {} }
 function _jnyLoadCourse(kind) { const m = {}; JNY_PROG_BASES.forEach(function (b) { m[b] = _jnyMap(jnyKey(b, kind)); }); return m; }
@@ -2045,18 +2055,38 @@ const JNY_UNLOCK_COSTS = [5, 7, 10];   // 해금 단계별 비용, 넘어서면 
 function jnyDev() { return typeof APP_VERSION !== 'undefined' && APP_VERSION.includes('_dev'); }
 function jnyLoad(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; } }
 function jnyNow() { return Date.now() + (parseInt(localStorage.getItem(JNY_SKEW_LS) || '0', 10) || 0); }
+// 추가 노드에서 빼는 노드 — 노드 id는 메인 여정과 달라도 실제 내용이 메인 여정에서 배운 것과 겹치거나 다음 단계(페르소나)에서 다루는 것(사용자 지정 2026-12-17)
+const JNY_EXTRA_SKIP = {
+  'soloing-x': ['tab-chromatic', 'solo-diagonal', 'power-chords', 'solo-chords'],             // 코드반주 메인: TAB·크로메틱 불필요 / 펜타 대각은 같은 내용(코드반주 D21)을 배움 / 파워코드는 다음 단계 / 필수 코드 암기는 이미 배움
+  'comping-x': ['chord-first', 'cg-chords', 'minor-chords', 'f-chord', 'pentatonic-diagonal'],  // 솔로 메인: 필수 코드 암기로 이미 배운 코드(첫 코드·C,G·약식 F) / 마이너는 필수 코드 암기(만드는 법)·트라이어드(3음 원리)에서 배움 / 펜타 대각은 이미 배움
+};
+// 추가 노드에서만 바꾸는 노드 이름(사용자 지정 2026-12-17) — 코드반주 메인 유저에겐 '기초 리듬 훈련'의 핵심이 얼터네이트 피킹(앞부분에서 처음 설명)
+const JNY_EXTRA_TITLE = {
+  'soloing-x': { 'rhythm-basics': '얼터네이트 피킹' },
+};
+// 추가 노드 목록 — recKind('soloing-x' 등)의 내용 여정 노드 중 반대편(메인) 여정에 없고 빼는 목록에도 없는 것, 순서 그대로. day = 내용 여정 안의 일차(강의 파일·주소용)
+function jnyExtraList(recKind) {
+  const base = recKind.slice(0, -JNY_EXTRA_SUFFIX.length), main = base === 'soloing' ? 'comping' : 'soloing';
+  const skip = {}; JNY_COURSES[main].forEach(function (x) { skip[x.id] = true; });
+  (JNY_EXTRA_SKIP[recKind] || []).forEach(function (id) { skip[id] = true; });
+  const titles = JNY_EXTRA_TITLE[recKind] || {};
+  return JNY_COURSES[base].map(function (it, i) { return Object.assign({}, it, { day: i + 1 }, titles[it.id] ? { title: titles[it.id] } : {}); }).filter(function (it) { return !skip[it.id]; });
+}
+// kind = 진행 기록 공간(JNY_REC_KINDS). 메인 여정('comping'·'soloing') 또는 추가 노드('…-x' — 설명 노드만, 타이머·피크상자 없음, 순서는 지킴)
 function jnyCourseView(kind) {
-  const list = JNY_COURSES[kind];
+  const extra = kind.slice(-JNY_EXTRA_SUFFIX.length) === JNY_EXTRA_SUFFIX;
+  const content = extra ? kind.slice(0, -JNY_EXTRA_SUFFIX.length) : kind;   // 강의 내용을 가져오는 여정(주소의 course)
+  const list = extra ? jnyExtraList(kind) : JNY_COURSES[kind];
   const STARS_KEY = jnyKey('jnyStars', kind), LEC_KEY = jnyKey('jnyLecDone', kind), DONE_KEY = jnyKey('jnyDoneAt', kind), UNLOCK_KEY = jnyKey('jnyUnlockAtId', kind);
   const BOX_KEY = 'jnyBoxClaimed';
   // 지도에 그리는 순서(설명·퀴즈·상자 노드)
   const flat = (function () {
     const a = [];
     let run = 0, box = 0;
-    function push(o) { a.push(o); if (++run === JNY_BOX_EVERY) { run = 0; a.push({ type: 'box', b: box++ }); } }
+    function push(o) { a.push(o); if (!extra && ++run === JNY_BOX_EVERY) { run = 0; a.push({ type: 'box', b: box++ }); } }   // 추가 노드엔 피크상자 없음
     list.forEach(function (it, d) {
       push({ type: 'lec', d: d });
-      if (!it.noQuiz) for (let k = 1; k <= 3; k++) push({ type: 'quiz', d: d, k: k });
+      if (!it.noQuiz && !extra) for (let k = 1; k <= 3; k++) push({ type: 'quiz', d: d, k: k });   // 추가 노드는 설명만(사용자 지정 2026-12-17)
     });
     return a;
   })();
@@ -2067,15 +2097,15 @@ function jnyCourseView(kind) {
   }
   function boxKey(b) { return kind + ':' + b; }
   function lecDone(d) { const it = list[d]; return !!it && (stars(d) >= 1 || !!jnyLoad(LEC_KEY)[it.id]); }
-  function unitDone(d) { const it = list[d]; return !!it && (it.noQuiz ? lecDone(d) : stars(d) >= 3); }   // 묶음 완료 = 마지막 퀴즈 클리어(퀴즈 없는 노드는 설명 끝)
+  function unitDone(d) { const it = list[d]; return !!it && (it.noQuiz || extra ? lecDone(d) : stars(d) >= 3); }   // 묶음 완료 = 마지막 퀴즈 클리어(퀴즈 없는 노드·추가 노드는 설명 끝)
   function boxClaimed(b) { return !!jnyLoad(BOX_KEY)[boxKey(b)]; }
   function itemDone(it) {
     if (it.type === 'lec') return lecDone(it.d);
     if (it.type === 'quiz') return stars(it.d) >= it.k;
     return boxClaimed(it.b);
   }
-  function openAt(i) {   // 묶음 i 설명 노드의 열림 시각(ms). 0 = 제한 없음(첫 노드·Pro·기록 없음·피크 해제)
-    if (i === 0 || (typeof getPlan === 'function' && getPlan() === 'pro')) return 0;
+  function openAt(i) {   // 묶음 i 설명 노드의 열림 시각(ms). 0 = 제한 없음(첫 노드·Pro·기록 없음·피크 해제·추가 노드)
+    if (extra || i === 0 || (typeof getPlan === 'function' && getPlan() === 'pro')) return 0;   // 추가 노드엔 타이머 없음(메인 여정 완료 보상)
     if (list[i] && jnyLoad(UNLOCK_KEY)[list[i].id]) return 0;
     const prev = list[i - 1];
     if (!prev || !unitDone(i - 1)) return 0;
@@ -2120,7 +2150,8 @@ function jnyCourseView(kind) {
     const step = Object.keys(paid).filter(function (k) { return paid[k] > lastWaited; }).length;
     return JNY_UNLOCK_COSTS[Math.min(step, JNY_UNLOCK_COSTS.length - 1)];
   }
-  return { kind: kind, list: list, flat: flat, stars: stars, boxKey: boxKey, lecDone: lecDone, unitDone: unitDone, boxClaimed: boxClaimed, itemDone: itemDone,
+  function day(d) { return extra ? list[d].day : d + 1; }   // 강의 페이지 주소의 일차(내용 여정 기준)
+  return { kind: kind, extra: extra, content: content, day: day, list: list, flat: flat, stars: stars, boxKey: boxKey, lecDone: lecDone, unitDone: unitDone, boxClaimed: boxClaimed, itemDone: itemDone,
     openAt: openAt, nodeState: nodeState, itemState: itemState, progressCount: progressCount, unlockCost: unlockCost };
 }
 

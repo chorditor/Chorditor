@@ -9,6 +9,8 @@ const JNY_N = 4;          // 반 파장당 노드 수
 const JNY_S = 96;         // 노드 간격(px)
 const JNY_Y0 = 40;        // 첫 노드 y (헤더 카드 아래부터의 값)
 const JNY_REF_W = 360;
+// 노드 p의 y — 추가 노드(정식 노드 뒤)는 '추가 학습' 머리 칸 하나만큼 내려 둠(구역 구분)
+function jnyNodeY(p) { return JNY_Y0 + p * JNY_S + (p >= JNY_MAIN_LEN ? JNY_S : 0); }
 
 // 코스 노드 목록 — shared.js JNY_COURSES로 옮김(1.5.3: 강의 페이지·여정 선택창도 같은 목록을 씀). 순번(0부터) = 일차 - 1
 //  id = 노드 강의 파일 이름(journey-lessons/<id>.js)이자 진행 기록 열쇠(과정별 — shared.js jnyKey)
@@ -52,8 +54,8 @@ function jnyDevResetNodes() {
   if (!jnyDev()) return false;
   try {
     ['jnyStars', 'jnyLecDone', 'jnyDoneAt', 'jnyStar1At', 'jnyUnlockAt', 'jnyUnlockAtId', 'jnyBoxClaimed', 'jnyLessonHeard'].forEach(function (k) { localStorage.removeItem(k); });
-    JNY_KINDS.forEach(function (kind) { JNY_PROG_BASES.concat(['jnyLessonHeard']).forEach(function (b) { localStorage.removeItem(jnyKey(b, kind)); }); localStorage.removeItem('jnyMigratedIds:' + kind); });   // 1.5.3 과정별 기록
-    Object.keys(localStorage).forEach(function (k) { if (k.indexOf('jnyQuizSess') === 0 || k.indexOf('jnySeen:') === 0) localStorage.removeItem(k); });
+    JNY_REC_KINDS.forEach(function (kind) { JNY_PROG_BASES.concat(['jnyLessonHeard']).forEach(function (b) { localStorage.removeItem(jnyKey(b, kind)); }); localStorage.removeItem('jnyMigratedIds:' + kind); });   // 1.5.3 과정별 기록(추가 노드 포함)
+    Object.keys(localStorage).forEach(function (k) { if (k.indexOf('jnyQuizSess') === 0 || k.indexOf('jnySeen:') === 0 || k.indexOf('jnyCourseDoneSeen:') === 0) localStorage.removeItem(k); });   // 여정 완료 화면도 다시 보이게
     localStorage.setItem('jnyDevSeed', JNY_DEV_SEED);
   } catch (e) { return false; }
   if (document.getElementById('journey-nodes')) renderJourney();
@@ -67,14 +69,33 @@ function jnyStars(i) { return JNY_VIEW.stars(i); }
 //  코스 노드(JNY_COURSE, 이하 '묶음') 하나 = 설명 노드 + 퀴즈 노드 1·2·3(퀴즈 노드 k = 예전 별 k 퀴즈). 퀴즈 없는 노드(noQuiz)는 설명 노드만.
 //  설명·퀴즈 노드를 합쳐 7개마다 피크상자 노드(7개 셈에 안 넣음). 지도에 그리는 순서 = JNY_FLAT.
 //  저장: 퀴즈 노드 k 클리어 = jnyStars[id] ≥ k(그대로) / 설명 들음 = jnyLecDone[id](강의 엔진이 기록) / 묶음 완료 시각 = jnyDoneAt[id](퀴즈 3 클리어, 퀴즈 없는 노드는 설명 끝) / 상자 수령 = jnyBoxClaimed['코스:순번']
-const JNY_FLAT = JNY_VIEW.flat;   // 지도에 그리는 순서(설명·퀴즈·상자 노드)
+// 추가 노드(여정 구조 개편 2026-12-17) — 메인 여정을 100% 마치면 정식 노드 아래에 '추가 학습' 구역으로 이어 그림. 반대편 여정에만 있는 노드, 기록 공간 따로('…-x').
+//  지도 항목에 x: true. 타이머·피크상자 없음, 진행도(배너·승급시험)에 안 들어감, 순서는 지킴(앞 추가 노드를 끝내야 다음이 열림)
+const JNY_XVIEW = jnyCourseView((JNY_COURSE_KIND === 'soloing' ? 'comping' : 'soloing') + JNY_EXTRA_SUFFIX);
+const JNY_MAIN_LEN = JNY_VIEW.flat.length + 1;   // 정식 구역 칸 수(정식 노드 + 완결 노드 하나) — 그 뒤 칸이 추가 노드
+// 완결 노드(type 'final', 사용자 지정 2026-12-17) — 정식 노드 끝(21-3 다음)에 하나. 챌린지 노드를 넣을 자리(지금은 '준비 중'). 추가 학습 끝엔 없음(설명만이라 — 2026-12-17)
+//  메인 여정을 전부 클리어하면 열림. 진행도·피크상자 셈에는 안 들어감(JNY_VIEW 밖에서 붙임). 번호 없이 깃발 아이콘
+function jnyMainDone() { const c = JNY_VIEW.progressCount(); return c.all > 0 && c.done >= c.all; }
+// ⚠ DEV ONLY(사용자 지정 2026-12-17) — dev 빌드(APP_VERSION에 '_dev')는 잠금 순서를 우회: 추가 학습 구역을 늘 보이고, 잠긴 설명·퀴즈 노드도 눌러서 바로 들어감
+//  (지도의 잠금 모양은 그대로 — 잠금 표시도 확인할 수 있게). 타이머 노드는 그대로(dev는 피크 해제가 소모 없이 열림). 출시 때 _dev를 떼면 자동으로 꺼짐
+function jnyDevOpen() { return jnyDev(); }
+function jnyBuildFlat() {
+  const main = JNY_VIEW.flat.concat([{ type: 'final' }]);
+  if (!(jnyMainDone() || jnyDevOpen())) return main;
+  return main.concat(JNY_XVIEW.flat.map(function (it) { return Object.assign({ x: true }, it); }));
+}
+function jnyFinalOpen() { return jnyMainDone(); }
+let JNY_FLAT = jnyBuildFlat();   // 지도에 그리는 순서(설명·퀴즈·상자 노드 + 추가 노드) — 그릴 때마다 다시(그 사이 메인 여정을 마칠 수 있음)
+function jnyViewOf(it) { return it && it.x ? JNY_XVIEW : JNY_VIEW; }
+// 지도에 보이는 노드 번호 — 추가 노드는 정식 노드 다음 번호부터 이어서(사용자 지정 2026-12-17: 21개면 22부터)
+function jnyNodeNum(it) { return (it.x ? JNY_COURSE.length : 0) + it.d + 1; }
 const JNY_LEC_KEY = jnyKey('jnyLecDone', JNY_COURSE_KIND);
 const JNY_BOX_KEY = 'jnyBoxClaimed';
 function jnyBoxKey(b) { return JNY_VIEW.boxKey(b); }
 function jnyLecDone(d) { return JNY_VIEW.lecDone(d); }
 function jnyUnitDone(d) { return JNY_VIEW.unitDone(d); }
 function jnyBoxClaimed(b) { return JNY_VIEW.boxClaimed(b); }
-function jnyItemDone(it) { return JNY_VIEW.itemDone(it); }
+function jnyItemDone(it) { return it.type === 'final' ? false : jnyViewOf(it).itemDone(it); }   // 완결 노드는 아직 할 것이 없어 클리어 없음
 
 // ── 잠금·6시간 타이머 (노드 경제 기획안 §1-2 — 해금 시점만 노드 늘리기 기획안 §3으로 바뀜) ──
 //  설명 노드: 잠금 = 직전 묶음 미완료. 직전 묶음을 끝낸 순간 + 6시간이 열림 시각, 그 전까지 타이머. 퀴즈 노드에는 타이머 없음(앞 노드만 끝내면 열림).
@@ -99,7 +120,10 @@ const JNY_SKEW_KEY = 'jnyClockSkew';      // 서버 시각 − 기기 시각(ms)
 // 6시간·해금 비용·jnyLoad는 shared.js(JNY_WAIT_MS·JNY_UNLOCK_COSTS·jnyLoad)
 function jnyOpenAt(i) { return JNY_VIEW.openAt(i); }
 function jnyNodeState(i) { return JNY_VIEW.nodeState(i); }
-function jnyItemState(it, p) { return JNY_VIEW.itemState(it, p); }
+function jnyItemState(it, p) {
+  if (it && it.type === 'final') return jnyFinalOpen() ? 'open' : 'locked';
+  return it && it.x ? JNY_XVIEW.itemState(it, p - JNY_MAIN_LEN) : JNY_VIEW.itemState(it, p);
+}
 function jnyUnlockCost() { return JNY_VIEW.unlockCost(); }
 function jnyFmtLeft(ms) {   // 5:59:59
   const s = Math.max(0, Math.ceil(ms / 1000));
@@ -107,6 +131,7 @@ function jnyFmtLeft(ms) {   // 5:59:59
 }
 // 자물쇠 아이콘(lucide lock 모양을 인라인으로 — 리사이즈 다시 그리기에도 lucide.createIcons 없이 보이게)
 // 퀴즈 노드 글자 크기 — 'N-k'(설명 노드 순번-퀴즈 단계)를 설명 노드 숫자(38)보다 살짝 작게(사용자 지정 2026-11-24, 덤벨 아이콘 대신)
+const JNY_FLAG_SVG = '<svg class="journey-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></svg>';   // 완결 노드 깃발(lucide flag)
 const JNY_QUIZ_NUM_PX = 26;   // 2026-11-25 30 → 26(퀴즈 노드 디스크 58×44에 맞춰 조금 더 작게)
 const JNY_LOCK_SVG ='<svg class="journey-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 
@@ -201,7 +226,8 @@ function renderJourney() {
   const T = 1.4;        // 줄 두께(6번줄 기준)
   const LINES = 6;
   const H = JNY_N * JNY_S;
-  const total = JNY_Y0 + (JNY_FLAT.length - 1) * JNY_S + JNY_Y0;   // 노드 늘리기: 설명·퀴즈·상자 노드 전부(JNY_FLAT)
+  JNY_FLAT = jnyBuildFlat();
+  const total = jnyNodeY(JNY_FLAT.length - 1) + JNY_Y0;   // 노드 늘리기: 설명·퀴즈·상자 노드 전부(JNY_FLAT) + 추가 학습 구역 머리 칸
 
   stage.style.width = W + 'px';
   stage.style.height = total + 'px';
@@ -214,17 +240,24 @@ function renderJourney() {
   // 곡선 = 사인. 예전엔 4px마다 점을 찍은 꺾은선(줄당 점 2,000개+)이라 스크롤 때 새로 보이는 영역을 그릴 때마다 무거웠음(2026-11-25 홈 최적화).
   //  지금은 노드 간격(JNY_S)마다 3차 베지어 한 조각 — 양 끝의 위치·기울기를 사인과 똑같이 맞춰(에르미트) 모양은 같고 조각 수는 노드 수 정도
   const SEG = JNY_S;
+  // 줄 구간 — 추가 학습 구역이 있으면 정식 구역(첫 노드 ~ 완결 노드)과 추가 구역(첫 추가 노드 ~ 마지막 추가 노드)을 따로 그려 '추가 학습' 머리 칸에서 줄이 끊김(사용자 지정 2026-12-17).
+  //  구간은 늘 처음·마지막 노드의 가운데에서 시작·끝 — 줄 끝이 노드 원판 밑에 숨어 끝자락이 보이지 않음(예전엔 마지막 노드 아래로 JNY_Y0만큼 삐져나왔음)
+  const lastY = jnyNodeY(JNY_FLAT.length - 1);
+  const spans = JNY_FLAT.length > JNY_MAIN_LEN ? [[JNY_Y0, jnyNodeY(JNY_MAIN_LEN - 1)], [jnyNodeY(JNY_MAIN_LEN), lastY]] : [[JNY_Y0, lastY]];
   for (let i = 0; i < LINES; i++) {
     const amp = A + (i - (LINES - 1) / 2) * G;
     const fx = function (y) { return CX + amp * Math.sin(Math.PI * (y - JNY_Y0) / H); };
     const dx = function (y) { return amp * Math.cos(Math.PI * (y - JNY_Y0) / H) * Math.PI / H; };   // dx/dy
-    let d = 'M' + fx(JNY_Y0).toFixed(1) + ' ' + JNY_Y0; // 첫 노드부터 시작 — 그 이전엔 줄 없음
-    for (let y0 = JNY_Y0; y0 < total; y0 += SEG) {
-      const y1 = Math.min(total, y0 + SEG), h = (y1 - y0) / 3;
-      d += 'C' + (fx(y0) + dx(y0) * h).toFixed(1) + ' ' + (y0 + h).toFixed(1) + ' '
-        + (fx(y1) - dx(y1) * h).toFixed(1) + ' ' + (y1 - h).toFixed(1) + ' '
-        + fx(y1).toFixed(1) + ' ' + y1;
-    }
+    let d = '';
+    spans.forEach(function (sp) {
+      d += 'M' + fx(sp[0]).toFixed(1) + ' ' + sp[0];   // 구간 첫 노드부터 시작 — 그 이전엔 줄 없음
+      for (let y0 = sp[0]; y0 < sp[1]; y0 += SEG) {
+        const y1 = Math.min(sp[1], y0 + SEG), h = (y1 - y0) / 3;
+        d += 'C' + (fx(y0) + dx(y0) * h).toFixed(1) + ' ' + (y0 + h).toFixed(1) + ' '
+          + (fx(y1) - dx(y1) * h).toFixed(1) + ' ' + (y1 - h).toFixed(1) + ' '
+          + fx(y1).toFixed(1) + ' ' + y1;
+      }
+    });
     const w = T - T * 0.5 * (i / (LINES - 1));
     paths += '<path d="' + d + '" fill="none" stroke="#e3e1dc" stroke-width="' + w.toFixed(2) + '" stroke-linecap="round" stroke-linejoin="round"/>';
   }
@@ -232,20 +265,25 @@ function renderJourney() {
 
   let html = '';
   JNY_FLAT.forEach(function (it, p) {
-    const y = JNY_Y0 + p * JNY_S;
-    const x = CX + A * Math.sin(Math.PI * p / JNY_N);
+    const y = jnyNodeY(p);
+    const x = CX + A * Math.sin(Math.PI * (y - JNY_Y0) / H);   // 곡선과 같은 식(추가 학습 머리 칸만큼 내려간 노드도 곡선 위)
+    if (p === JNY_MAIN_LEN) html += '<div class="journey-extra-head" style="top:' + ((jnyNodeY(p - 1) + y) / 2) + 'px">추가 학습</div>';
     const st = jnyItemState(it, p);
-    let inner, cls = 'journey-node journey-node--' + it.type + ' journey-node--' + st;
-    if (it.type === 'box') {
+    let inner, cls = 'journey-node journey-node--' + it.type + ' journey-node--' + st + (it.x ? ' journey-node--extra' : '');
+    if (it.type === 'final') {
+      // 완결 노드 — 설명 노드와 같은 원판에 깃발 아이콘(lucide flag, 자물쇠와 같은 크기 .journey-lock). 잠김 = 기본 회색, 열림 = 연한 파랑 테두리. 챌린지 자리라 클리어 채색 없음
+      inner = JNY_FLAG_SVG;
+      if (st === 'open') cls += ' journey-node--unlocked';
+    } else if (it.type === 'box') {
       // 피크상자 노드 — 피크바 상자 이미지. 7개 전 = 흑백, 받을 수 있음 = 컬러 + 반짝임, 받은 뒤 = 수령 완료(옅게)
       inner = '<img class="journey-box-img" src="image/gift.png" alt="">' + (st === 'ready' ? '<span class="journey-box-spark" aria-hidden="true"></span>' : '');
     } else {
       // 설명 노드: 잠금 = 자물쇠 / 타이머 = 남은 시간(노드 위 오버레이, 노드 밖으로 넘쳐도 됨) / 그 외 = 설명 노드 순번(퀴즈 노드는 번호를 세지 않음)
       // 퀴즈 노드: '1-1'처럼 설명 노드 순번-퀴즈 단계, 숫자보다 살짝 작게. 잠금이면 설명 노드와 같은 자물쇠(사용자 지정 2026-11-25)
       inner = st === 'locked' && it.type !== 'lec' ? JNY_LOCK_SVG   // 잠긴 설명 노드는 번호를 그대로 보임(회색 = 기본 노드 색) — 어떤 커리큘럼이 있는지 미리 보게. 퀴즈 노드는 자물쇠 그대로
-        : it.type === 'quiz' ? jnyNumSvg((it.d + 1) + '-' + it.k, JNY_QUIZ_NUM_PX)
+        : it.type === 'quiz' ? jnyNumSvg(jnyNodeNum(it) + '-' + it.k, JNY_QUIZ_NUM_PX)
         : st === 'timer' ? '<span class="journey-timer" data-open-at="' + jnyOpenAt(it.d) + '">' + jnyFmtLeft(jnyOpenAt(it.d) - jnyNow()) + '</span>'
-        : jnyNumSvg(it.d + 1);
+        : jnyNumSvg(jnyNodeNum(it));
       // 클리어(설명 들음·퀴즈 클리어) = 채색(파랑 디스크 + 흰 글자) / 열림(아직 안 함) = 테두리만 연한 파랑(기획안 §1-7)
       const clear = jnyItemDone(it);
       if (clear) cls += ' journey-node--clear';
@@ -259,6 +297,7 @@ function renderJourney() {
   jnyWatchAnims(nodesEl);
   jnyTickStart();
   renderJourneyProgress();   // 노드 상태(열림·타이머 끝·피크 해제)가 바뀔 때마다 진행도 숫자도 같이
+  jnyCourseDoneGate();   // 메인 여정을 막 마쳤으면 완료 화면(부스트 안내 뒤, 지도 연출 앞)
   if (jnyShowNews()) _jnyEntering = false; else jnyFocusIfExpired();   // 방금 클리어한 노드로 스크롤 + 새로 열린 노드 연출(지도를 다시 보는 순간 한 번). 없으면 홈 세션이 만료됐을 때 지금 할 노드로
 
   // 홈 탭의 '다른 커리큘럼 보기' 버튼(노드 영역 좌상단): 윗변을 1번 노드의 윗변에 맞춘다(스크롤 맨 위 기준 위치로 고정)
@@ -285,8 +324,9 @@ function jnyTrack(name, props) {
 function jnyItemProps(it) {   // 지도 노드 하나 → 공통 속성
   if (!it) return {};
   if (it.type === 'box') return { item_type: 'box', box_index: it.b };
-  const item = JNY_COURSE[it.d];
-  return { item_type: it.type === 'quiz' ? 'quiz' : 'lecture', node_id: item ? item.id : null, day: it.d + 1, quiz_k: it.type === 'quiz' ? it.k : null };
+  if (it.type === 'final') return { item_type: 'final' };
+  const v = jnyViewOf(it), item = v.list[it.d];
+  return { item_type: it.type === 'quiz' ? 'quiz' : 'lecture', node_id: item ? item.id : null, day: item ? v.day(it.d) : null, quiz_k: it.type === 'quiz' ? it.k : null, extra: !!it.x };
 }
 let _jnyViewLogged = false;   // 홈 지도 노출은 페이지 로드당 한 번
 function jnyLogHomeView() {
@@ -316,7 +356,7 @@ async function jnySyncProgress() {
   _jnySyncing = true;
   try {
     const items = [];
-    JNY_KINDS.forEach(function (kind) {
+    JNY_REC_KINDS.forEach(function (kind) {   // 메인 여정 2개 + 추가 노드 2개
       const m = _jnyLoadCourse(kind), ids = {};
       JNY_PROG_BASES.forEach(function (b) { Object.keys(m[b]).forEach(function (k) { ids[k] = true; }); });
       Object.keys(ids).forEach(function (id) {
@@ -332,10 +372,11 @@ async function jnySyncProgress() {
       try { localStorage.setItem(JNY_SKEW_KEY, String(Math.round(r.now - (t0 + Date.now()) / 2))); } catch (e) {}
     }
     const FIELD = { jnyLecDone: 'lec', jnyDoneAt: 'done', jnyUnlockAtId: 'unlock' };
-    const legacySrv = { jnyStars: {}, jnyLecDone: {}, jnyDoneAt: {}, jnyUnlockAtId: {} }, byKind = { comping: [], soloing: [] };
+    const legacySrv = { jnyStars: {}, jnyLecDone: {}, jnyDoneAt: {}, jnyUnlockAtId: {} }, byKind = {};
+    JNY_REC_KINDS.forEach(function (k) { byKind[k] = []; });
     r.items.forEach(function (it) {
       if (!it || !it.id) return;
-      const kind = JNY_KINDS.find(function (k) { return it.id.indexOf(JNY_SRV_PREFIX[k]) === 0; });
+      const kind = JNY_REC_KINDS.find(function (k) { return it.id.indexOf(JNY_SRV_PREFIX[k]) === 0; });
       if (kind) { byKind[kind].push(Object.assign({}, it, { id: it.id.slice(JNY_SRV_PREFIX[kind].length) })); return; }
       if (it.q) legacySrv.jnyStars[it.id] = it.q;
       Object.keys(FIELD).forEach(function (b) { if (it[FIELD[b]]) legacySrv[b][it.id] = it[FIELD[b]]; });
@@ -345,7 +386,7 @@ async function jnySyncProgress() {
       jnyMigrateLegacy(legacySrv);
       try { localStorage.setItem('jnyMigrSrv:' + uid, '1'); } catch (e) {}
     }
-    JNY_KINDS.forEach(function (kind) {
+    JNY_REC_KINDS.forEach(function (kind) {
       const m = _jnyLoadCourse(kind), mig = _jnyMigratedIds(kind);   // 합치기 직전에 다시 읽음
       byKind[kind].forEach(function (it) {
         if ((it.q || 0) > (Number(m.jnyStars[it.id]) || 0)) m.jnyStars[it.id] = it.q;
@@ -634,6 +675,48 @@ function jnyShowBoostEnd(o) {
   return st.done;
 }
 
+// ── 여정 완료 화면(여정 구조 개편 2026-12-17, 사용자 지정) — 메인 여정을 100%(전부 클리어) 마친 뒤 지도에 처음 들어올 때 한 번 ──
+//  추가 학습이 열렸다는 것과 그 성격(반대편 여정에서 아직 안 배운 내용 · 타이머 없음 · 진행도와 무관)을 알림. 계정·여정마다 한 번(띄우는 순간 기록).
+//  화면 틀 = 학습 부스트 시작 안내(_jnyBoostScreenOpen — 줄마다 차례로 떠오름, 터치 = 남은 등장 건너뛰기 → 한 번 더 = 닫기, Android 뒤로가기도 같은 처리).
+//  부스트 안내 판단(_jnyEntryReady)이 끝난 뒤에 띄우고, 지도 연출(jnyShowNews — 첫 추가 노드가 열리며 그쪽으로 스크롤)은 이 화면이 닫힌 뒤에 시작
+const JNY_DONE_SEEN = 'jnyCourseDoneSeen:';   // + 계정 id + ':' + 과정
+const JNY_DONE_SEQ_MS = 7700;                 // 마지막 목록 줄까지 다 뜨는 시각(style.css .boost-screen--done 지연값: 트로피 0.2 → 제목 0.9 → 첫 줄 1.9 → 목록 3.1·4.3·5.5·6.7, 각 1초)
+let _jnyDoneScreen = null;                    // 띄운 완료 화면이 닫힐 때 풀리는 약속(없으면 null)
+function _jnyDoneKey() { return JNY_DONE_SEEN + _jnyBoostAcct() + ':' + JNY_COURSE_KIND; }
+function jnyCourseDoneDue() { try { return jnyMainDone() && !localStorage.getItem(_jnyDoneKey()); } catch (e) { return false; } }
+// 지도를 그릴 때 부름 — 띄울 때면 부스트 판단 뒤에 띄우도록 예약(한 번만)
+function jnyCourseDoneGate() {
+  if (_jnyDoneScreen || !jnyCourseDoneDue()) return;
+  try { localStorage.setItem(_jnyDoneKey(), String(Date.now())); } catch (e) {}   // 띄우기로 한 순간 기록(중간에 앱이 꺼져도 다시 뜨지 않게 — 부스트 안내와 같음)
+  _jnyDoneScreen = _jnyEntryReady.then(jnyShowCourseDone);
+}
+// 지도 연출이 기다리는 것 — 부스트 판단 + (띄웠으면) 완료 화면 닫힘
+function jnyAfterEntry() { return _jnyEntryReady.then(function () { return _jnyDoneScreen; }); }
+function jnyShowCourseDone() {
+  const other = JNY_COURSE_KIND === 'soloing' ? 'comping' : 'soloing';
+  const names = (typeof CURRICULUM_NAMES !== 'undefined' && CURRICULUM_NAMES.unboxing) || {};
+  jnyTrack('journey_course_done_viewed', { extra_count: JNY_XVIEW.list.length });
+  const ic = function (body) { return '<svg class="boost-screen-perk-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>'; };
+  const line = function (icon, text) { return '<div class="combo-v2-welcome-sub boost-screen-perk">' + ic(icon) + '<span>' + text + '</span></div>'; };
+  const html =
+    '<div class="combo-v2-skip-main"><div class="combo-v2-welcome-body">'
+    + '<img src="image/trophy.png" alt="" class="boost-screen-fire">'
+    + '<div class="combo-v2-skip-text">' + (names[JNY_COURSE_KIND] || '') + ' 여정 완료!</div>'
+    + '<div class="combo-v2-welcome-list">'
+    + '<div class="combo-v2-welcome-lead">여정을 모두 마쳤어요! 정말 고생하셨어요</div>'
+    + line('<path d="M12 7v14"/><path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z"/>', '추가 학습이 열렸어요')   // lucide book-open
+    + line('<path d="m12 3-1.9 5.8a2 2 0 0 1-1.287 1.288L3 12l5.8 1.9a2 2 0 0 1 1.288 1.287L12 21l1.9-5.8a2 2 0 0 1 1.287-1.288L21 12l-5.8-1.9a2 2 0 0 1-1.288-1.287Z"/>', (names[other] || '') + ' 여정 중 아직 배우지 않은 내용이에요')   // lucide sparkle
+    + line('<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>', '기다리는 시간 없이 바로 이어서 들을 수 있어요')   // 부스트 '대기 없음'과 같은 시계
+    + line('<path d="M20 6 9 17l-5-5"/>', '진행도와 상관없이 원하는 만큼 배워보세요')   // lucide check
+    + '</div></div></div>';
+  const st = _jnyBoostScreenOpen(html, {
+    cls: 'boost-screen--intro boost-screen--done',
+    seqMs: JNY_DONE_SEQ_MS,
+    onTap: function () { if (!st.skip()) st.close('tap'); },
+  });
+  return st.done;
+}
+
 // ── 승급시험 버튼(홈 책 버튼 아래) ──
 //  '여정 등급'의 시험(사용자 지정 2026-11-25) — 칭호(페르소나)와 따로 관리하는 여정 등급(shared.js getJourneyGrade)의 다음 단계 시험.
 //  → mission-session.html?promo=1&journey=1(출제·합격 처리 모두 여정 등급 기준). 합격하면 여정 등급이 오르고, 칭호가 그보다 낮으면 칭호도 같이 오른다.
@@ -714,7 +797,7 @@ function jnyTrainBannersHtml(W, CX, A, G) {
     if (!JNY_COURSE[d]) return;
     let best = -1, bestAbs = -1;
     JNY_FLAT.forEach(function (it, p) {
-      if (it.type === 'box' || it.d !== d) return;
+      if (it.type === 'box' || it.x || it.d !== d) return;
       const a = Math.abs(Math.sin(Math.PI * p / JNY_N));
       if (a > bestAbs) { bestAbs = a; best = p; }
     });
@@ -781,16 +864,18 @@ function jnyFitBubble() {
 }
 
 // 잠긴 설명 노드(묶음 d)의 해금 조건 문구 — 직전 묶음(d−1, 화면 번호 d)의 완료. 퀴즈 있는 묶음 = 마지막 퀴즈(d-3) 클리어, 퀴즈 없는 묶음 = 설명 끝까지 듣기(jnyUnitDone과 같은 기준)
-function jnyLockCond(d) {
-  const prev = JNY_COURSE[d - 1];
+function jnyLockCond(d, v) {   // v: 그 노드의 계산(메인 JNY_VIEW / 추가 노드 JNY_XVIEW). 문구 속 번호 = 지도에 보이는 번호(jnyNodeNum)
+  const prev = (v || JNY_VIEW).list[d - 1];
+  if (prev && v === JNY_XVIEW) d += JNY_COURSE.length;   // 추가 노드는 정식 노드 다음 번호
   if (!prev) return '';
-  return prev.noQuiz ? d + '번 설명을 들으면 열려요' : d + '-3 퀴즈 클리어 시 열려요';
+  return prev.noQuiz || v === JNY_XVIEW ? d + '번 설명을 들으면 열려요' : d + '-3 퀴즈 클리어 시 열려요';   // 추가 노드는 설명만
 }
 function jnyOpenBubble(i) {
   const nodesEl = document.getElementById('journey-nodes');
   const node = nodesEl?.querySelector('.journey-node[data-idx="' + i + '"]');
   const fi = JNY_FLAT[i];   // i = 지도 노드 순번(JNY_FLAT)
-  const item = fi && JNY_COURSE[fi.d];
+  const fin = !!fi && fi.type === 'final';   // 완결 노드 — 제목 '챌린지' + 비활성 버튼(잠김: 열림 조건 / 열림: 준비 중)
+  const v = jnyViewOf(fi), item = fi && (fin ? { title: '챌린지' } : v.list[fi.d]);
   if (!node || !item || fi.type === 'box') return;
   jnyCloseBubble();
   const W = nodesEl.parentElement.clientWidth;
@@ -806,28 +891,32 @@ function jnyOpenBubble(i) {
   el.style.setProperty('--jb-tail-x', (x - left) + 'px');
   // 말풍선(노드 늘리기 2026-11-24): 설명 노드 = 처음 [시작하기](설명 → 퀴즈 1), 들은 뒤 [설명 다시듣기] 하나 / 퀴즈 노드 = 제목 아래 '퀴즈 k' + [퀴즈 풀기], 클리어 뒤 [다시 풀기](그 노드 난이도 그대로)
   //  '퀴즈'는 따로 span(번역 사전이 숫자 없는 낱말로 찾게)
-  const btn = function (label, args) { return '<button type="button" class="cd-btn cd-btn--blue journey-bubble-btn" onclick="jnyStartNode(' + args + ')">' + label + '</button>'; };
-  const lockedLec = fi.type === 'lec' && jnyItemState(fi, i) === 'locked';   // 잠긴 설명 노드 — 제목은 보여 주고(어떤 내용인지 미리 파악) 버튼은 비활성 + 해금 조건
+  const btn = function (label, args) { return '<button type="button" class="cd-btn cd-btn--blue journey-bubble-btn" onclick="jnyStartNode(' + args + (fi.x ? ', true' : '') + ')">' + label + '</button>'; };   // 추가 노드는 넷째 인자 true
+  const lockedLec = fi.type === 'lec' && jnyItemState(fi, i) === 'locked' && !jnyDevOpen();   // 잠긴 설명 노드 — 제목은 보여 주고(어떤 내용인지 미리 파악) 버튼은 비활성 + 해금 조건
   el.innerHTML = '<div class="journey-bubble-head"><div class="journey-bubble-title">' + item.title + '</div>'
     + (fi.type === 'quiz' ? '<div class="journey-bubble-prog"><span>퀴즈</span> ' + fi.k + '</div>' : '') + '</div>'
-    + (lockedLec
-      ? '<button type="button" class="cd-btn cd-btn--gray journey-bubble-btn journey-bubble-btn--lock" disabled>' + jnyLockCond(fi.d) + '</button>'
+    + (fin
+      ? '<button type="button" class="cd-btn cd-btn--gray journey-bubble-btn journey-bubble-btn--lock" disabled>' + (jnyFinalOpen() ? '준비 중이에요' : '여정을 모두 마치면 열려요') + '</button>'
+      : lockedLec
+      ? '<button type="button" class="cd-btn cd-btn--gray journey-bubble-btn journey-bubble-btn--lock" disabled>' + jnyLockCond(fi.d, v) + '</button>'
       : fi.type === 'quiz'
       ? btn(jnyItemDone(fi) ? '다시 풀기' : '퀴즈 풀기', fi.d + ', &quot;quiz&quot;, ' + fi.k)
-      : jnyLecDone(fi.d) ? btn('설명 다시듣기', fi.d + ', &quot;replay&quot;') : btn('시작하기', fi.d));
+      : v.lecDone(fi.d) ? btn('설명 다시듣기', fi.d + ', &quot;replay&quot;, null') : btn('시작하기', fi.d + ', null, null'));
   nodesEl.appendChild(el);
   _jnyBubbleIdx = i;
   jnyFitBubble();   // 스크롤(jnyScrollToNode)보다 먼저 — 늘린 높이로 스크롤 끝을 계산하게
 }
 
 // 시작하기 — 노드 강의 페이지(journey-lesson.html)로. 코스는 지금 코드반주만 있음.
-// i = 묶음 순번(JNY_COURSE). mode: 없음 = 처음(강의 → 퀴즈 1) / 'quiz' = 퀴즈 노드 k(star=k — 그 단계 퀴즈만, journey-lesson.js quizStar) / 'replay' = 설명만 다시
-function jnyStartNode(i, mode, k) {
+// i = 묶음 순번(JNY_COURSE, 추가 노드면 추가 노드 목록 안 순번). mode: 없음 = 처음(강의 → 퀴즈 1) / 'quiz' = 퀴즈 노드 k(star=k — 그 단계 퀴즈만, journey-lesson.js quizStar) / 'replay' = 설명만 다시
+// x: 추가 노드 — 주소 = 내용 여정(course)·그 여정 안 일차 + extra=1(강의 페이지가 기록을 추가 노드 공간에 함 — shared.js jnyRecKind)
+function jnyStartNode(i, mode, k, x) {
   if (jnyBoostEndGate()) return;   // 말풍선을 연 뒤 부스트가 끝난 경우에도 종료 안내 먼저
-  if (!mode && jnyNodeState(i) === 'locked') return;   // 잠긴 설명 노드는 시작하지 않음(말풍선 버튼은 비활성이지만 어떤 경로로도 막음)
+  const v = x ? JNY_XVIEW : JNY_VIEW;
+  if (!mode && v.nodeState(i) === 'locked' && !jnyDevOpen()) return;   // 잠긴 설명 노드는 시작하지 않음(말풍선 버튼은 비활성이지만 어떤 경로로도 막음)
   jnyCloseBubble();
-  jnyTrack('journey_node_started', { node_id: JNY_COURSE[i] ? JNY_COURSE[i].id : null, day: i + 1, mode: mode || 'first', quiz_k: k || null });
-  const url = 'journey-lesson.html?course=' + JNY_COURSE_KIND + '&day=' + (i + 1) + (mode ? '&' + mode + '=1' : '') + (k ? '&star=' + k : '');
+  jnyTrack('journey_node_started', { node_id: v.list[i] ? v.list[i].id : null, day: v.list[i] ? v.day(i) : null, mode: mode || 'first', quiz_k: k || null, extra: !!x });
+  const url = 'journey-lesson.html?course=' + v.content + '&day=' + v.day(i) + (mode ? '&' + mode + '=1' : '') + (k ? '&star=' + k : '') + (x ? '&extra=1' : '');
   const shell = document.querySelector('.app-shell');
   if (shell) shell.classList.add('project-exit');
   setTimeout(() => { location.href = url; }, 260);
@@ -932,7 +1021,7 @@ function jnyShowNews() {
     }
   };
   // 학습 부스트 시작·종료 안내 판단·화면이 끝난 뒤에 시작(홈은 지도를 그 판단보다 먼저 그림 — 흰 화면 뒤에서 연출이 지나가지 않게)
-  _jnyEntryReady.then(run);
+  jnyAfterEntry().then(run);   // 부스트 안내·여정 완료 화면이 끝난 뒤
   jnyHomeTouch();   // 연출로 보여 준 것도 홈 세션 시작
   return true;
 }
@@ -1030,7 +1119,7 @@ document.addEventListener('click', e => {
     const st = jnyItemState(it, i);
     jnyTrack('journey_node_tapped', Object.assign(jnyItemProps(it), { state: st }));
     if (it.type === 'box') { jnyCloseBubble(); jnyScrollToNode(node); if (st === 'ready') jnyClaimBox(it.b); return; }   // 상자 노드는 말풍선 없음 — 받을 수 있으면 바로 받기, 아니면 스크롤만
-    if (st === 'locked' && it.type !== 'lec') { jnyCloseBubble(); jnyScrollToNode(node); return; }   // 잠긴 퀴즈 노드는 아무것도 열지 않음(스크롤만). 잠긴 설명 노드는 아래에서 비활성 말풍선(제목 + 해금 조건)
+    if (st === 'locked' && it.type !== 'lec' && it.type !== 'final' && !jnyDevOpen()) { jnyCloseBubble(); jnyScrollToNode(node); return; }   // 완결 노드는 잠겨도 말풍선(열림 조건)   // 잠긴 퀴즈 노드는 아무것도 열지 않음(스크롤만). 잠긴 설명 노드는 아래에서 비활성 말풍선(제목 + 해금 조건)
     if (st === 'timer') { jnyCloseBubble(); jnyScrollToNode(node); jnyAskUnlock(it.d); return; }   // 타이머는 설명 노드에만(묶음 순번으로 해제)
     if (i === _jnyBubbleIdx) jnyCloseBubble(); else { jnyOpenBubble(i); jnyScrollToNode(node); }   // 말풍선을 닫는 탭은 스크롤 안 함
     return;

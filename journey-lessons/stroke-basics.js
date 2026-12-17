@@ -16,6 +16,7 @@
 (function () {
   'use strict';
   const J = window.JourneyLesson;
+  const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(솔로 메인 유저의 첫 추가 학습, 여정 구조 개편 2026-12-17) — 도입만 '이번 시간에는 ~을 배워볼게요' 형태로
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
 
   // ── 코드 데이터 — D3와 같음(코드 사전 E·A, A는 사용자 지정 운지 xx234x). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
@@ -378,18 +379,38 @@
   }
 
   // ── 단계 — 칸 하나 = 멈춤 지점. 각 칸의 "핵심"은 주석 ──
-  const steps = [
-    // P1 스트로크 기호와 잡는 법
+  // P1 스트로크 — 첫 칸(도입)은 공통. 추가 노드(솔로 메인)는 다운·업을 피킹에서 이미 배웠고 피크도 쓰므로 기호·도구 설명을 줄임(사용자 지정 2026-12-17)
+  const P1_INTRO =
     // 0 핵심: 코드 다음은 리듬 — 줄을 한번에 긁는 스트로크 주법. 도입은 템포 빠르게. 끝 화면 = E 다이어그램 + 한 번 긁는 소리
+    //   추가 노드(솔로 메인): 추가 학습 첫 노드의 도입 형태 '이번 시간에는 ~을 배워볼게요'로 통일(사용자 지정 2026-12-17) — 한 줄씩 치는 피킹과 다른 점(한번에 긁음)이 새 내용
     Object.assign(J.chainSteps([
-      { text: '코드를 배웠으니 리듬을 넣어서\n연주를 해봐야겠죠?', gap: 3000, run: none },
-      { text: '기타를 반주할 때는 대표적으로\n' + em('스트로크 주법') + '을 사용해요\n줄을 한번에 긁는 방법이에요', gap: 4200, scene: 'n4-trans:E', run: function () {
+      { text: EXTRA ? '이번 시간에는 반주의 기본인\n' + em('스트로크 주법') + '을 배워볼게요' : '코드를 배웠으니 리듬을 넣어서\n연주를 해봐야겠죠?', gap: 3000, run: none },
+      { text: EXTRA ? '스트로크는 한 줄씩 치는 피킹과 달리\n' + em('줄을 한번에 긁는') + ' 방법이에요' : '기타를 반주할 때는 대표적으로\n' + em('스트로크 주법') + '을 사용해요\n줄을 한번에 긁는 방법이에요', gap: 4200, scene: 'n4-trans:E', run: function () {
         return show('n4-trans', function () { paintDiag('t', 'E'); snapChordDots('t', 'E'); }).then(function () {
           J.strum(strokeMidis(E, 'all'), J.audioT0(), 2.2, 1.0);
           return wait(J.leadMs() + 2000);
         });
       } },
-    ]), { ms: 7200 }),
+    ]), { ms: 7200 });
+  const P1 = EXTRA ? [
+    P1_INTRO,
+    // 1 핵심(복습 연결 + 새 기호): 다운·업은 피킹에서 배운 그대로 → 스트로크 악보 기호 두 개만 소리와 함께. 끝 화면 = 두 기호(업 강조)
+    Object.assign(J.chainSteps([
+      { text: '스트로크도 피킹처럼\n' + em('다운, 업') + '으로 쳐요', scene: 'n4-icons', run: function () {
+        return show('n4-icons', function () { setCls(q('#n4-icons .n4-ic'), 'is-focus', false); setCls(q('#n4-icons .n4-ic'), 'is-name', false); });
+      } },
+      { text: '악보에서는 이렇게 표시해요', run: function () {
+        icFocus('D'); hit(E, 'all', null, null, SLOW_IV);
+        return wait(J.leadMs() + 1500).then(function () { icFocus('U'); hit(E, 'up6', null, null, SLOW_IV); return wait(J.leadMs() + 1500); });
+      } },
+    ]), { ms: 6480 }),   // 측정값
+    // 2 핵심(새 내용): 스트로크는 손목을 툭툭 털듯이, 힘 빼기(D4 칸 7과 같은 말). 끝 화면 = 두 기호 그대로
+    J.chainSteps([
+      { text: '스트로크를 할 땐 ' + em('손목을 툭툭 터는') + '\n느낌으로 해요!', run: none },
+      { text: '처음엔 당연히 잘 안 되겠지만\n계속 ' + em('손목에 힘을 빼려고') + ' 의식하는 게\n중요해요!', run: none },
+    ]),
+  ] : [
+    P1_INTRO,
     // 1 핵심: 다운 스트로크 기호 = 줄을 아래로 긁음. 끝 화면 = 두 기호 + 다운 스트로크 강조(이름·소리)
     Object.assign(J.chainSteps([
       { text: '두 가지 ' + em('스트로크 기호') + '가 있어요', scene: 'n4-icons', run: function () {
@@ -424,6 +445,8 @@
       { text: '처음엔 당연히 잘 안 되겠지만\n계속 ' + em('손목에 힘을 빼려고') + ' 의식하는 게\n중요해요!', run: none },
     ]), { ms: 5000 }),
 
+  ];
+  const steps = P1.concat([
     // P2 4비트 다운 스트로크 (2026-11-20 문구·드럼 개편)
     // P2S1 핵심: 일정한 리듬으로 다운 4번(70bpm) + 8비트 드럼 — 다음으로 넘어갈 때까지 계속 재생. 끝 화면 = E 다이어그램 + ↓×4(재생 위치선 계속)
     Object.assign(J.chainSteps([
@@ -537,8 +560,9 @@
       { text: '이제 A, E코드를 복습하면서\n주법에 대한 느낌에 익숙해지도록', run: none },
       { text: '퀴즈를 풀어서 학습을 완료해주세요!', run: none },
     ]), { ms: 6600 }),
-  ];
-  const groups = [[0, 1, 2, 3, 4, 5, 6, 7], [8, 9, 10], [11, 12], [13, 14, 15, 16, 17], [18, 19, 20]];
+  ]);
+  const P = P1.length;   // P1 칸 수(코드반주 8, 추가 노드 3) — 뒤 페이즈 번호를 그만큼 밈
+  const groups = [P1.map(function (_, i) { return i; }), [P, P + 1, P + 2], [P + 3, P + 4], [P + 5, P + 6, P + 7, P + 8, P + 9], [P + 10, P + 11, P + 12]];
 
   // ── 퀴즈가 쓰는 D3 도구 ──
   // 캔버스 하나에 코드 그리기 — D3(chord-first.js) paint 그대로(퀴즈 paintQ가 씀). w = 화면 폭(px), mc = 줄별 O·X 표시 색(선택)
@@ -1223,5 +1247,5 @@
 
 
 
-  J.register('stroke-basics', { onCut: stageCut, layers: ['n4-icons', 'n4-hands', 'n4-beats', 'n4-trans', 'n4-final', 'n4-sum'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: 20, quiz: startQuiz, canResume: function () { return !!sessLoad(); } });   // 20 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
+  J.register('stroke-basics', { onCut: stageCut, layers: ['n4-icons', 'n4-hands', 'n4-beats', 'n4-trans', 'n4-final', 'n4-sum'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return !!sessLoad(); } });   // 마지막 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기·추가 학습에선 빼고 종료
 })();

@@ -792,7 +792,7 @@
     const nextBtn = $('combo-v2-clear-next'), homeBtn = $('combo-v2-clear-btn');
     const nx = nextStep(star);
     const props = function (action) {
-      return { action: action, next_type: nx ? nx.type : null, course_kind: new URLSearchParams(location.search).get('course'),
+      return { action: action, next_type: nx ? nx.type : null, course_kind: new URLSearchParams(location.search).get('course'), extra: typeof jnyExtraPage === 'function' && jnyExtraPage(),
         day: parseInt(new URLSearchParams(location.search).get('day'), 10) || null, quiz_k: star,
         boost: typeof jnyBoostOn === 'function' ? jnyBoostOn() : null };
     };
@@ -832,7 +832,7 @@
     const def = LECTURES[L.ch];
     close(true);   // 강의 → 퀴즈·홈 = 맥락 전환 → 하드컷(CLAUDE.md 0-7, 예전엔 페이드)
     // 설명 노드 완료 기록(노드 늘리기 2026-11-24) — 강의를 끝까지 들으면 퀴즈 노드 1이 열림(journey.js jnyLecDone). 다시듣기는 기록할 것 없음
-    if (typeof analytics !== 'undefined') analytics.track('journey_lecture_completed', { node_id: L.ch, course_kind: new URLSearchParams(location.search).get('course'), replay: !!(def && def.replay) });
+    if (typeof analytics !== 'undefined') analytics.track('journey_lecture_completed', { node_id: L.ch, course_kind: new URLSearchParams(location.search).get('course'), replay: !!(def && def.replay), extra: typeof jnyExtraPage === 'function' && jnyExtraPage() });
     if (def && !def.replay) { try { const o = JSON.parse(localStorage.getItem(jnyKey('jnyLecDone')) || '{}') || {}; if (!o[L.ch]) { o[L.ch] = Date.now(); localStorage.setItem(jnyKey('jnyLecDone'), JSON.stringify(o)); } } catch (e) {} }
     if (def && typeof def.onDone === 'function') def.onDone();   // 퀴즈 없는 노드(D11 크로메틱 리듬): 강의를 끝까지 보면 노드 완료 기록
     if (def && typeof def.quiz === 'function') setTimeout(function () { def.quiz(); }, LEC_SLIDE_MS);
@@ -845,7 +845,7 @@
     if (L.open) {
       if (typeof isLeavePracticeOpen === 'function' && isLeavePracticeOpen()) return;
       showLeavePracticeModal(function () {
-        if (typeof analytics !== 'undefined') analytics.track('journey_lecture_left', { node_id: L.ch, course_kind: new URLSearchParams(location.search).get('course'), step_index: L.step, step_total: (LECTURES[L.ch] && LECTURES[L.ch].steps.length) || null });
+        if (typeof analytics !== 'undefined') analytics.track('journey_lecture_left', { node_id: L.ch, course_kind: new URLSearchParams(location.search).get('course'), extra: typeof jnyExtraPage === 'function' && jnyExtraPage(), step_index: L.step, step_total: (LECTURES[L.ch] && LECTURES[L.ch].steps.length) || null });
         abort('back'); goHome();
       }, { title: '강의를 그만두시겠어요?', desc: '지금 나가면 강의를<br>처음부터 다시 봐야 해요.' });
       return;
@@ -933,6 +933,9 @@
     def.heardN = def.steps.length;   // 들은 칸 기록의 기준 칸 수 — 아래 다시듣기의 replayCut으로 잘리기 전 값(heardLoad·heardSave)
     LECTURES[id] = def;
     const q = new URLSearchParams(location.search);
+    // 추가 학습(extra=1)은 설명만(사용자 지정 2026-12-17) — 퀴즈·이어 풀기 없음, 퀴즈 안내 칸(replayCut부터)은 빼고 마지막 버튼 '완료' → 홈
+    const extra = typeof jnyExtraPage === 'function' && jnyExtraPage();
+    if (extra) { def.quiz = null; def.canResume = null; }
     const resume = q.get('replay') !== '1' && typeof def.canResume === 'function' && def.canResume();   // 하던 퀴즈(새로고침·앱 종료 뒤) — 강의를 건너뛰고 그 문제부터
     if ((q.get('quiz') === '1' || resume) && typeof def.quiz === 'function') { def.quiz(); return; }
     // DEV 빌드(APP_VERSION에 _dev — 모든 노드가 별 1로 채워져 홈에선 늘 '설명 다시듣기'로 들어옴): 칸 이동은 자유로 두되 퀴즈 안내 칸·'퀴즈 시작!'은 남겨
@@ -941,13 +944,17 @@
     if (q.get('replay') === '1' && dev) def.replay = true;
     else if (q.get('replay') === '1') {   // 설명 다시듣기(홈 말풍선): 퀴즈로 넘어가지 않고 종료 → 홈. 노드가 replayCut을 주면 그 칸부터(퀴즈 안내 등)는 빼고 끝냄
       def.replay = true; def.quiz = null; def.doneLabel = '종료';
-      if (typeof def.replayCut === 'number') {
-        def.steps = def.steps.slice(0, def.replayCut);
-        def.groups = def.groups.map(function (g) { return g.filter(function (i) { return i < def.replayCut; }); }).filter(function (g) { return g.length; });
-        def.durs = def.durs.slice(0, def.replayCut);
-      }
+      cutAt(def, def.replayCut);
     }
+    if (extra) { cutAt(def, def.replayCut); if (!def.replay) def.doneLabel = '완료'; }
     open(id);
+  }
+  // 칸 n부터 잘라냄(퀴즈 안내 칸 빼기 — 설명 다시듣기·추가 학습). n이 없거나 이미 잘렸으면 그대로
+  function cutAt(def, n) {
+    if (typeof n !== 'number' || def.steps.length <= n) return;
+    def.steps = def.steps.slice(0, n);
+    def.groups = def.groups.map(function (g) { return g.filter(function (i) { return i < n; }); }).filter(function (g) { return g.length; });
+    def.durs = def.durs.slice(0, n);
   }
 
   // ── 퀴즈 출제 순서 — 같은 문제가 바로 다음에 나오지 않게(사용자 지정 2026-11-16, 전 노드 공통) ──
@@ -994,10 +1001,11 @@
   window.JourneyLesson = {
     noRepeat: noRepeat,
     // 풀 퀴즈 단계(1~3) — 지도의 퀴즈 노드 k로 들어오면 URL ?star=k(노드 늘리기 2026-11-24: 퀴즈 노드 1·2·3 = 별 1·2·3 퀴즈, 다시 풀기도 그 노드 난이도).
-    //  star가 없으면(설명 → 퀴즈 1, 이어 풀기) 예전처럼 다음 단계. 아직 안 열린 단계(딴 별 + 1 초과)는 받지 않음(dev 빌드도 같음 — 2026-11-25 전체 열림 폐기)
+    //  star가 없으면(설명 → 퀴즈 1, 이어 풀기) 예전처럼 다음 단계. 아직 안 열린 단계(딴 별 + 1 초과)는 받지 않음(dev 빌드는 2026-12-17부터 받음 — 지도 잠금 우회와 같이)
     quizStar: function (stars) {
       const s = parseInt(new URLSearchParams(location.search).get('star'), 10);
-      if (s >= 1 && s <= 3 && s <= stars + 1) return s;
+      const dev = typeof APP_VERSION !== 'undefined' && String(APP_VERSION).includes('_dev');   // ⚠ DEV ONLY(2026-12-17): 지도에서 고른 퀴즈 단계를 순서와 상관없이 그대로(잠금 우회)
+      if (s >= 1 && s <= 3 && (dev || s <= stars + 1)) return s;
       return Math.min(stars + 1, 3);
     },
     register: register,

@@ -23660,6 +23660,8 @@ body.embed.list-collapsed .project-title-bar { padding-left: 38px; }   /* 버튼
 .journey-node--unlocked { border: 2px solid rgba(106, 151, 255, 0.45); }   /* 연하게(사용자 지정) — 활성 노드 파랑 #6a97ff의 45% */
 /* 잠긴 노드 — 숫자 대신 자물쇠(색은 노드 글자색 그대로) */
 .journey-lock { width: 22px; height: 22px; display: block; flex-shrink: 0; }
+/* 완결 노드(챌린지 자리, 2026-12-17) — 설명 노드와 같은 원판 + 깃발 아이콘(자물쇠와 같은 크기). 열려도 둥둥 뜨지 않음(지금 할 노드가 아님 — 챌린지 준비 중) */
+.journey-node--final.journey-node--unlocked { animation: none; }
 /* 타이머 노드 — 숫자 대신 남은 시간을 노드 위에 겹쳐 표시. 노드(68px) 밖으로 넘쳐도 됨(기획안 §1-7) */
 .journey-timer {
   position: relative;
@@ -25799,6 +25801,23 @@ html[lang="en"] .combo-v2-sort-sub { display: none; }
 .journey-train-banner.cd-card:active { transform: translateY(-50%) scale(0.96); }
 .journey-train-banner.cd-card.is-locked { cursor: default; opacity: 0.5; }
 .journey-train-banner.cd-card.is-locked:active { transform: translateY(-50%); }   /* 해금 전엔 눌림 효과 없음 */
+/* 추가 학습 구역 머리(여정 구조 개편 2026-12-17) — 정식 노드와 추가 노드 사이 빈 칸 가운데, 곡선 위에 얹는 알약 라벨 */
+.journey-extra-head {
+  position: absolute;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--border);
+  font: var(--type-label-lg);
+  font-weight: 700;
+  letter-spacing: var(--tracking-base);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  pointer-events: none;
+}
 /* 2줄: 타이틀(굵게) / 훈련 세부내용. 해금 전엔 카드 전체를 옅게 */
 .jtb-title { font: var(--type-label-lg); font-weight: 700; letter-spacing: var(--tracking-tight); color: var(--text-primary); }
 .jtb-detail { font: var(--type-label-sm); letter-spacing: var(--tracking-tight); color: var(--text-secondary); word-break: keep-all; }
@@ -25828,6 +25847,9 @@ html[lang="en"] .combo-v2-sort-sub { display: none; }
 .boost-screen--end .combo-v2-welcome-lead { animation-delay: 3.1s; }
 .boost-screen--end .combo-v2-welcome-sub { animation-delay: 4.3s; }
 .boost-screen--end .combo-v2-welcome-sub + .combo-v2-welcome-sub { animation-delay: 5.5s; }
+/* 여정 완료 화면(journey.js jnyShowCourseDone, 2026-12-17) — 부스트 시작 안내와 같은 틀, 목록이 4줄이라 셋째·넷째 줄 지연만 더함(JNY_DONE_SEQ_MS와 같이) */
+.boost-screen--done .combo-v2-welcome-sub + .combo-v2-welcome-sub + .combo-v2-welcome-sub { animation-delay: 5.5s; }
+.boost-screen--done .combo-v2-welcome-sub + .combo-v2-welcome-sub + .combo-v2-welcome-sub + .combo-v2-welcome-sub { animation-delay: 6.7s; }
 .boost-screen-perk { display: flex; align-items: center; justify-content: center; gap: var(--space-1); }
 .boost-screen-perk-icon { flex-shrink: 0; height: var(--cd-peak-img-tall); width: auto; color: var(--text-primary); }   /* 피크 아이콘 키라인(§7)과 같은 16px */
 svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }

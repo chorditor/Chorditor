@@ -11,6 +11,7 @@
 (function () {
   'use strict';
   const J = window.JourneyLesson;
+  const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(솔로 메인 유저 — D코드는 솔로 '필수 코드 암기'에서 이미 배움, 여정 구조 개편 2026-12-17)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
 
   // ── 코드 데이터 — D4와 같음 + D(코드 사전 기본 운지 [1,3,2,…] = xxx231, 사용자 지정). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
@@ -338,9 +339,10 @@
   const steps = [
     // P1 D코드 — 도입을 이 페이즈 첫 칸에 합침(사용자 지정)
     // 0 핵심: 오늘 목표(코드 하나 더 → 작은 별) → D코드의 운지 모양(점·손가락 번호 xxx231). 끝 화면 = D 다이어그램
+    //   추가 노드(솔로 메인): D코드는 이미 배움 → 배운 코드로 작은 별 + D코드 복습(같은 운지)
     Object.assign(J.chainSteps([
-      { text: '이번 시간에는 코드 하나를 더 배워서\n' + em('작은 별') + '을 연주해보도록 할게요!', run: none },
-      { text: em('D코드') + '는 이렇게 생긴 코드예요!', scene: 'n5-trans:D', run: function () { return show('n5-trans', function () { snapDiag('t', 'D'); }); } },
+      { text: EXTRA ? '이번 시간에는 배운 코드로\n' + em('작은 별') + '을 연주해보도록 할게요!' : '이번 시간에는 코드 하나를 더 배워서\n' + em('작은 별') + '을 연주해보도록 할게요!', run: none },
+      { text: EXTRA ? em('D코드') + ' 기억나시죠?' : em('D코드') + '는 이렇게 생긴 코드예요!', scene: 'n5-trans:D', run: function () { return show('n5-trans', function () { snapDiag('t', 'D'); }); } },
       { text: '이제는 손가락 번호가\n익숙해지셨겠죠~?', run: none },
     ]), { ms: 6000 }),
     // 1 핵심: D코드의 소리. 끝 화면 = D 다이어그램 + D 소리

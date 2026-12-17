@@ -4,12 +4,15 @@
 //   다운·업 피킹과 기호(ㄇ·V), 얼터네이트 피킹 소개는 D3(tab-chromatic.js)으로 옮김(2026-11-24) — 여기서는 이어받아 씀.
 //   펜타 폼(D5~D9)은 4비트, 8·12·16비트 적용은 D10 펜타 수직 리듬·D11 크로메틱 리듬(사용자 지정). 박 소리 = 드럼 기본 8비트(DRUM_SETS[1] — 코드반주 D4 loadDrums·drumBeat와 같은 방식), 치는 음 = 3번줄 5프렛 C4 하나.
 //   무대 층: 4박 격자(#n9s-grid). 퀴즈 엔진 = 공용 journey-quiz-kit.js
+//   추가 노드(코드반주 메인 — extra=1, 이름 '얼터네이트 피킹', 2026-12-17 사용자 지정): 크로메틱(D3)을 안 배웠으므로 P1을 바꿔
+//     다운·업 피킹과 기호(ㄇ·V) → 얼터네이트 피킹을 처음 설명(D3 tab-chromatic.js 칸 3·8과 같은 말·같은 기호 부품 .n3s-sym). 피크 쥐는 법은 코드반주 D4에서 배워 뺌
 // ───────────────────────────────────────────────────────────
 (function () {
   'use strict';
   const J = window.JourneyLesson, K = window.JQuizKit;
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
   function none() { return Promise.resolve(); }
+  const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(코드반주 메인 유저) — 위 머리말
 
   // ── 피킹 기호 — 악보 표준: 다운 = ㄇ(위가 막힌 사각), 업 = V ──
   const ICON_D = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V5h14v15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/><rect x="5" y="4" width="14" height="4" fill="currentColor"/></svg>';
@@ -131,6 +134,7 @@
     stage.innerHTML = '<div class="jl-layers">' +
       '<div class="jl-layer jl-rise n9s-grid" id="n9s-grid"><div class="n9s-name" id="n9s-name"></div><div id="n9s-gridin"></div><div class="n9s-pos">3번줄 5프렛</div></div>' +   // 따라 칠 자리(사용자 지정 2026-11-24)
       '<div class="jl-layer jl-rise n9s-cmp" id="n9s-cmp">' + cmpRow('n9s-r0', false) + cmpRow('n9s-r1', true) + '</div>' +   // 끊김 비교(P4)
+      (EXTRA ? '<div class="jl-layer jl-rise n3s-sym" id="n3s-sym"><div class="n3s-si" id="n3s-d">' + ICON_D + '<span>다운 피킹</span></div><div class="n3s-si" id="n3s-u">' + ICON_U + '<span>업 피킹</span></div></div>' : '') +   // 추가 노드 P1 — D3과 같은 기호 부품
       '</div>';
     loadDrums();
   }
@@ -138,6 +142,12 @@
   function setGrid(sub) { $('n9s-name').textContent = RH[sub]; $('n9s-gridin').innerHTML = gridHtml(sub); }
   function gridOn() { return fx([$('n9s-grid')], 'is-on', true); }
   function gridRoot() { return $('n9s-gridin'); }
+  // 다운·업 기호 하나를 파랑으로 — 소리 없음(D3 symOn과 같음 — 다운·업은 소리로 구분되지 않음)
+  function symOn(id) {
+    setCls([$('n3s-d'), $('n3s-u')], 'is-on', false);
+    $(id).classList.add('is-on');
+    return wait(900);
+  }
   // 시연 = 처음부터 반복 재생(§4-23) — 첫 마디 길이만 기다리고 다음 문구로, 소리는 칸이 바뀔 때까지 끊지 않음(문구만 바뀜 — 시연 중에도 따라 칠 수 있게, 사용자 지정 2026-11-24)
   function demoLoop(sub) {
     return gridOn().then(function () { loopBars(sub, gridRoot()); return wait(J.leadMs() + 4 * 60 / LEC_BPM * 1000 + 300); });
@@ -145,8 +155,30 @@
 
 
   //  강의 최종 목적: 얼터네이트 피킹(다운·업 번갈아, 셋잇단은 박마다 방향이 바뀜) + 네 리듬을 듣고 구별(퀴즈 ① 듣고 고르기 ② 피킹 방향)
-  const steps = [
-    // P1 피킹
+  // P1 피킹 — 솔로 메인(D4): 크로메틱(D3)에서 배운 얼터네이트 피킹을 이어받음 / 추가 노드(코드반주 메인): 얼터네이트 피킹을 여기서 처음 설명
+  const P1 = EXTRA ? [
+    // 0 핵심(새 내용): 오늘 목표 = 얼터네이트 피킹. 문구만
+    J.chainSteps([
+      { text: '이번 시간에는 솔로 연주의 기본인\n' + em('얼터네이트 피킹') + '을 배워볼게요', run: none },
+    ]),
+    // 1 핵심(새 내용 + 복습 연결): 스트로크(코드반주 D4 — 줄을 한번에 긁음, 손톱 또는 피크)와 달리 솔로는 피크로 한 줄씩(새) → 피크 잡는 법은 D4 그대로(손하트·가볍게 — 복습 적용)
+    //   → 다운 피킹·업 피킹 + 악보 기호(ㄇ·V — D4의 스트로크 기호와 다른 새 기호). 빈 무대에 기호 둘이 올라온 뒤 문구(D3 칸 3과 같음). 끝 화면 = 두 기호
+    Object.assign(J.chainSteps([
+      { text: '스트로크는 줄을 한번에 긁었지만\n솔로 연주는 ' + em('피크') + '로 ' + em('한 줄씩') + ' 쳐요', run: none },
+      { text: '피크는 스트로크 때처럼 ' + em('손하트') + ' 모양으로\n가볍게 잡아주세요', run: none },
+      { text: '', gap: 1200, scene: 'n3s-sym', run: function () { setCls([$('n3s-d'), $('n3s-u')], 'is-on', false); return fx([$('n3s-sym')], 'is-on', true); } },
+      { text: '위에서 아래로 치면 ' + em('다운 피킹') + ',\n아래에서 위로 치면 ' + em('업 피킹') + '이에요', run: function () {
+        return symOn('n3s-d').then(function () { return symOn('n3s-u'); }).then(function () { setCls([$('n3s-d'), $('n3s-u')], 'is-on', false); });
+      } },
+      { text: '악보에서는 다운을 ' + em('ㄇ') + ',\n업을 ' + em('V') + ' 모양으로 표시해요', run: none },
+    ]), { ms: 16400 }),   // 측정값
+    // 2 핵심(새 내용): 다운·업을 번갈아 = 얼터네이트 피킹(D3 칸 8과 같은 말), 손목은 스트로크처럼 쓰되 작게(D4 '손목을 툭툭 터는' 이어받음) → 따라 칠 자리. 문구만 — 소리는 다음 칸 4비트 시범에서 처음. 끝 화면 = 두 기호
+    J.chainSteps([
+      { text: '다운과 업을 ' + em('번갈아') + ' 치는 것을\n' + em('얼터네이트 피킹') + '이라고 해요', run: none },
+      { text: '스트로크처럼 ' + em('손목') + '으로 치되\n한 줄만 치니까 ' + em('작게') + ' 움직여요', run: none },
+      { text: em('3번줄 5프렛') + '을 누르고\n같이 따라 쳐보세요!', run: none },
+    ]),
+  ] : [
     // 0 핵심: 오늘 목표 — 리듬을 귀에 익힘. 문구만
     J.chainSteps([
       { text: '이번 시간에는 연주에 꼭 필요한\n' + em('기초 리듬') + '을 귀에 익혀볼게요', run: none },
@@ -156,6 +188,8 @@
       { text: '크로메틱에서 배운 ' + em('얼터네이트 피킹') + '으로\n여러 가지 리듬을 쳐볼게요', run: none },
       { text: em('3번줄 5프렛') + '을 누르고\n같이 따라 쳐보세요!', run: none },   // 따라 칠 자리(사용자 지정 2026-11-24) — 격자 아래에도 계속 표시
     ]),
+  ];
+  const steps = P1.concat([
 
     // P2 4분·8분
     // 리듬 칸마다 설명과 함께 반복 재생 시작 → 소리를 끊지 않고 문구만 자유 연습으로(§4-23, 사용자 지정 2026-11-24)
@@ -202,11 +236,12 @@
     ]),
     // 7 핵심: 다음 할 일 — 듣고 맞히기
     { text: '이제 리듬에 익숙해질 수 있도록\n퀴즈를 풀어보면서 ' + em('복습') + '해주세요!', run: none },   // 사용자 지정 2026-11-24
-  ];
-  const groups = [[0, 1], [2, 3], [4, 5], [6, 7]];
-  // 칸 길이(ms) = 측정값(scripts/journey-lesson-timing.js)
+  ]);
+  const P = P1.length;   // P1 칸 수(추가 노드 3, 솔로 메인 2) — 뒤 페이즈 번호를 그만큼 밈
+  const groups = [P1.map(function (_, i) { return i; }), [P, P + 1], [P + 2, P + 3], [P + 4, P + 5]];
+  // 칸 길이(ms) = 측정값(scripts/journey-lesson-timing.js). 번호는 솔로 메인 기준(P1 2칸) — 추가 노드는 P1이 3칸이라 뒤 칸을 한 칸씩 밀어 적용
   const MS = { 2: 10000, 3: 8320, 4: 14600, 5: 8440, 6: 14560 };
-  Object.keys(MS).forEach(function (k) { steps[k].ms = MS[k]; });
+  Object.keys(MS).forEach(function (k) { steps[+k - 2 + P].ms = MS[k]; });
 
   // ═══════════════════════════ 퀴즈 ═══════════════════════════
   //  ① ear — 두 마디를 듣고 네 리듬 중 고르기(문제 카드 터치 = 처음부터 다시) ② dir — 격자의 ?칸 피킹 방향(다운/업)
@@ -264,5 +299,5 @@
     K.start({ nodeId: NODE_ID, clearName: '기초 리듬 훈련', make: make, render: render, stop: stopQuizSound, title: function () { return '알맞은 답을 고르세요'; } });
   }
 
-  J.register(NODE_ID, { onCut: lecCut, layers: ['n9s-grid', 'n9s-cmp'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResume(NODE_ID); } });
+  J.register(NODE_ID, { onCut: lecCut, layers: ['n9s-grid', 'n9s-cmp'].concat(EXTRA ? ['n3s-sym'] : []), steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResume(NODE_ID); } });
 })();
