@@ -342,12 +342,21 @@
   // 이동: 칸 터치 = 그 단계 처음부터 / 다음 = 위와 같음 / < = 칸이 끝나 마커가 멈춘 상태면 지금 칸을 처음부터 다시, 재생 중이면 이전 단계 처음부터(페이즈 첫 단계면 이전 페이즈를 다 들은 상태 — 마커 끝, 다음 대기).
   // 처음 듣는 강의는 끝까지 들은 단계(heard)의 바로 다음까지만 갈 수 있고, 수강 완료한 강의(rewatch)는 어디든.
   // heard는 이 기기에만 저장(localStorage) — 지워져도 복구하지 않음(수강 완료 여부만 진행도 객체 _lec에 기록). 다시 열면 늘 처음부터 재생
-  const HEARD_KEY = 'jnyLessonHeard';   // 노드 id별로 끝까지 들은 마지막 단계
+  // 1.5.3: 여정별 열쇠(jnyKey — 주소의 course) + 기록할 때의 칸 수를 함께 저장 { i: 들은 칸, n: 그때 칸 수 }.
+  //  같은 노드라도 여정마다 칸 구성이 다르고(dominant7 등), 업데이트로 칸을 합치거나 빼면 옛 번호가 다른 칸을 가리키므로 — 칸 수가 지금과 다르면 기록을 버림(처음 듣는 강의로).
+  //  옛 열쇠('jnyLessonHeard', 숫자만)는 읽지 않음
+  const HEARD_KEY = jnyKey('jnyLessonHeard');
+  function heardTotal(n) { return LECTURES[n] ? LECTURES[n].heardN : -1; }   // 다시듣기에서 칸을 잘라내기 전의 칸 수(register)
   function heardLoad(n) {
-    try { const o = JSON.parse(localStorage.getItem(HEARD_KEY) || '{}'); return typeof o[n] === 'number' ? o[n] : -1; } catch (e) { return -1; }
+    try { const r = (JSON.parse(localStorage.getItem(HEARD_KEY) || '{}') || {})[n]; return r && typeof r.i === 'number' && r.n === heardTotal(n) ? r.i : -1; } catch (e) { return -1; }
   }
   function heardSave(n, i) {
-    try { const o = JSON.parse(localStorage.getItem(HEARD_KEY) || '{}'); if (!(o[n] >= i)) { o[n] = i; localStorage.setItem(HEARD_KEY, JSON.stringify(o)); } } catch (e) {}
+    try {
+      const o = JSON.parse(localStorage.getItem(HEARD_KEY) || '{}') || {}, r = o[n], tot = heardTotal(n);
+      if (r && r.n === tot && r.i >= i) return;
+      o[n] = { i: i, n: tot };
+      localStorage.setItem(HEARD_KEY, JSON.stringify(o));
+    } catch (e) {}
   }
   // 여정 추가: 사용자 입력을 기다리는 단계(lock: true — 직접 눌러 보기)는 건너뛸 수 없음. 정답을 눌러 단계가 끝나야 "다음"이 켜짐
   function stepLocked() { const st = LECTURES[L.ch] && LECTURES[L.ch].steps[L.step]; return !!(st && st.lock); }
@@ -953,6 +962,7 @@
     // 진행 바 칸 길이 = 그 칸이 끝나기까지의 최소 시간(goGroup이 기다리는 것과 같은 식): 문구 최소 시간 / ms + 문구 선행 / 묶음은 구성 단계 합(est) + 문구 선행.
     //  연출(run)이 이보다 길면 노드가 ms로 알려 줘야 함 — 짧게 잡으면 마커가 칸 끝에서 먼저 멈춤(가상 시계 측정으로 확인)
     if (!def.durs) def.durs = def.steps.map(function (st) { return Math.max(stepCapMs(st), (st.ms || 0) + CAPTION_LEAD_MS, st.est != null ? st.est + CAPTION_LEAD_MS : 0); });
+    def.heardN = def.steps.length;   // 들은 칸 기록의 기준 칸 수 — 아래 다시듣기의 replayCut으로 잘리기 전 값(heardLoad·heardSave)
     LECTURES[id] = def;
     const q = new URLSearchParams(location.search);
     const resume = q.get('replay') !== '1' && typeof def.canResume === 'function' && def.canResume();   // 하던 퀴즈(새로고침·앱 종료 뒤) — 강의를 건너뛰고 그 문제부터

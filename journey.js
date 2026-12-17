@@ -39,6 +39,7 @@ function jnyDev() { return typeof APP_VERSION !== 'undefined' && APP_VERSION.inc
       localStorage.setItem(jnyKey('jnyLecDone', kind), JSON.stringify(lec));
       localStorage.setItem(jnyKey('jnyDoneAt', kind), JSON.stringify(done));
       localStorage.removeItem(jnyKey('jnyUnlockAtId', kind));
+      localStorage.removeItem(jnyKey('jnyLessonHeard', kind));   // 강의 위치(1.5.3 과정별)
     });
     ['jnyStar1At', 'jnyUnlockAt', 'jnyUnlockAtId', 'jnyBoxClaimed', 'jnyLessonHeard'].forEach(function (k) { localStorage.removeItem(k); });
     Object.keys(localStorage).forEach(function (k) { if (k.indexOf('jnyQuizSess:') === 0 || k.indexOf('jnySeen:') === 0) localStorage.removeItem(k); });
@@ -51,7 +52,7 @@ function jnyDevResetNodes() {
   if (!jnyDev()) return false;
   try {
     ['jnyStars', 'jnyLecDone', 'jnyDoneAt', 'jnyStar1At', 'jnyUnlockAt', 'jnyUnlockAtId', 'jnyBoxClaimed', 'jnyLessonHeard'].forEach(function (k) { localStorage.removeItem(k); });
-    JNY_KINDS.forEach(function (kind) { JNY_PROG_BASES.forEach(function (b) { localStorage.removeItem(jnyKey(b, kind)); }); localStorage.removeItem('jnyMigratedIds:' + kind); });   // 1.5.3 과정별 기록
+    JNY_KINDS.forEach(function (kind) { JNY_PROG_BASES.concat(['jnyLessonHeard']).forEach(function (b) { localStorage.removeItem(jnyKey(b, kind)); }); localStorage.removeItem('jnyMigratedIds:' + kind); });   // 1.5.3 과정별 기록
     Object.keys(localStorage).forEach(function (k) { if (k.indexOf('jnyQuizSess') === 0 || k.indexOf('jnySeen:') === 0) localStorage.removeItem(k); });
     localStorage.setItem('jnyDevSeed', JNY_DEV_SEED);
   } catch (e) { return false; }
