@@ -2062,6 +2062,96 @@ function jnyAutoArrive(kind, now) {
   return res;
 }
 
+// ── 여정 지도 상태 계산 — 과정(kind)을 받아 계산(1.5.3 리팩터링, 2026-12-17: journey.js에서 옮김, 동작 같음) ──
+//  홈 지도(journey.js)와 여정 선택창(curriculum-select.js)이 같은 규칙을 쓰도록 한 곳에 둠. 기록은 부를 때마다 저장소에서 읽는다(예전과 같음).
+//  노드 늘리기(2026-11-24): 코스 노드 하나(이하 '묶음') = 설명 노드 + 퀴즈 노드 1·2·3(퀴즈 없는 노드는 설명만). 설명·퀴즈 노드를 합쳐 7개마다 피크상자 노드(7개 셈에 안 넣음).
+//  잠금·6시간 타이머(노드 경제 기획안 §1-2): 설명 노드 잠금 = 앞 묶음 미완료, 앞 묶음을 끝낸 순간 + 6시간이 열림 시각. 퀴즈 노드에는 타이머 없음.
+//   즉시 해금: 피크 5 → 7 → 10 → 10…(해금 단계). 타이머를 온전히 보낸 노드가 하나라도 생기면 단계는 처음(5)으로.
+//   타이머 비교는 jnyNow()(기기 시각 + 서버와의 차이) — 기기 시계를 돌려도 서버 시각 기준
+const JNY_BOX_EVERY = 7;
+const JNY_WAIT_MS = 6 * 60 * 60 * 1000;
+const JNY_UNLOCK_COSTS = [5, 7, 10];   // 해금 단계별 비용, 넘어서면 마지막 값(10) 고정
+function jnyDev() { return typeof APP_VERSION !== 'undefined' && APP_VERSION.includes('_dev'); }
+function jnyLoad(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; } }
+function jnyNow() { return Date.now() + (parseInt(localStorage.getItem(JNY_SKEW_LS) || '0', 10) || 0); }
+function jnyCourseView(kind) {
+  const list = JNY_COURSES[kind];
+  const STARS_KEY = jnyKey('jnyStars', kind), LEC_KEY = jnyKey('jnyLecDone', kind), DONE_KEY = jnyKey('jnyDoneAt', kind), UNLOCK_KEY = jnyKey('jnyUnlockAtId', kind);
+  const BOX_KEY = 'jnyBoxClaimed';
+  // 지도에 그리는 순서(설명·퀴즈·상자 노드)
+  const flat = (function () {
+    const a = [];
+    let run = 0, box = 0;
+    function push(o) { a.push(o); if (++run === JNY_BOX_EVERY) { run = 0; a.push({ type: 'box', b: box++ }); } }
+    list.forEach(function (it, d) {
+      push({ type: 'lec', d: d });
+      if (!it.noQuiz) for (let k = 1; k <= 3; k++) push({ type: 'quiz', d: d, k: k });
+    });
+    return a;
+  })();
+  function stars(i) {
+    const item = list[i];
+    if (!item) return 0;
+    try { return JSON.parse(localStorage.getItem(STARS_KEY) || '{}')[item.id] || 0; } catch (e) { return 0; }
+  }
+  function boxKey(b) { return kind + ':' + b; }
+  function lecDone(d) { const it = list[d]; return !!it && (stars(d) >= 1 || !!jnyLoad(LEC_KEY)[it.id]); }
+  function unitDone(d) { const it = list[d]; return !!it && (it.noQuiz ? lecDone(d) : stars(d) >= 3); }   // 묶음 완료 = 마지막 퀴즈 클리어(퀴즈 없는 노드는 설명 끝)
+  function boxClaimed(b) { return !!jnyLoad(BOX_KEY)[boxKey(b)]; }
+  function itemDone(it) {
+    if (it.type === 'lec') return lecDone(it.d);
+    if (it.type === 'quiz') return stars(it.d) >= it.k;
+    return boxClaimed(it.b);
+  }
+  function openAt(i) {   // 묶음 i 설명 노드의 열림 시각(ms). 0 = 제한 없음(첫 노드·Pro·기록 없음·피크 해제)
+    if (i === 0 || (typeof getPlan === 'function' && getPlan() === 'pro')) return 0;
+    if (list[i] && jnyLoad(UNLOCK_KEY)[list[i].id]) return 0;
+    if (list[i] && jnySharedIdSet()[list[i].id] && (stars(i) > 0 || jnyLoad(LEC_KEY)[list[i].id])) return 0;   // 1.5.3: 다른 과정에서 옮겨 온(또는 이미 시작한) 공통 노드는 타이머 없이 열림
+    const prev = list[i - 1];
+    if (!prev || !unitDone(i - 1)) return 0;
+    const t1s = jnyLoad(DONE_KEY);
+    if (t1s[prev.id] && !jnyDev() && t1s[prev.id] < jnyBoostEnd()) return 0;   // 7일 부스트 중에 끝낸 묶음 → 다음 노드 타이머 없음(끝나도 유지)
+    if (!t1s[prev.id]) {   // 완료 시각 기록 전에 끝낸 묶음 — 지금을 완료 시각으로 채움(그때부터 6시간)
+      t1s[prev.id] = jnyNow();
+      try { localStorage.setItem(DONE_KEY, JSON.stringify(t1s)); } catch (e) {}
+    }
+    return t1s[prev.id] + JNY_WAIT_MS;
+  }
+  function nodeState(i) {   // 묶음(설명 노드) 상태: 'locked' | 'timer' | 'open'
+    for (let j = 0; j < i; j++) if (!unitDone(j)) return 'locked';   // 1.5.3: 앞 노드가 "전부" 끝나야 열림(예전: 바로 앞만)
+    return openAt(i) > jnyNow() ? 'timer' : 'open';
+  }
+  // 지도 노드 상태 — 설명: nodeState / 퀴즈: 'locked' | 'open'(설명을 들었거나 앞 퀴즈 클리어) / 상자: 'locked'(7개 전) | 'ready'(받을 수 있음) | 'claimed'
+  function itemState(it, p) {
+    if (it.type === 'lec') return nodeState(it.d);
+    if (it.type === 'quiz') return (it.k === 1 ? lecDone(it.d) : stars(it.d) >= it.k - 1) ? 'open' : 'locked';
+    if (boxClaimed(it.b)) return 'claimed';
+    for (let q = p - 1, n = 0; n < JNY_BOX_EVERY; q--) {   // 바로 앞 설명·퀴즈 노드 7개가 모두 완료
+      if (flat[q].type === 'box') continue;
+      if (!itemDone(flat[q])) return 'locked';
+      n++;
+    }
+    return 'ready';
+  }
+  function progressCount() {   // 진행도 = 열린 노드 수 / 전체(피크상자 노드 제외)
+    let open = 0, all = 0;
+    flat.forEach(function (it, p) { if (it.type === 'box') return; all++; if (itemState(it, p) === 'open') open++; });
+    return { open: open, all: all };
+  }
+  function unlockCost() {   // 지금 해금 비용 — 마지막으로 타이머를 온전히 보낸 시각 이후에 피크로 해제한 횟수가 단계
+    const paid = jnyLoad(UNLOCK_KEY), t1s = jnyLoad(DONE_KEY), now = jnyNow();
+    let lastWaited = 0;
+    list.forEach(function (item, k) {   // 노드 k+1의 타이머가 피크 해제 없이 끝났으면 그 끝난 시각
+      const t1 = t1s[item.id];
+      if (t1 && !(list[k + 1] && paid[list[k + 1].id]) && t1 + JNY_WAIT_MS <= now) lastWaited = Math.max(lastWaited, t1 + JNY_WAIT_MS);
+    });
+    const step = Object.keys(paid).filter(function (k) { return paid[k] > lastWaited; }).length;
+    return JNY_UNLOCK_COSTS[Math.min(step, JNY_UNLOCK_COSTS.length - 1)];
+  }
+  return { kind: kind, list: list, flat: flat, stars: stars, boxKey: boxKey, lecDone: lecDone, unitDone: unitDone, boxClaimed: boxClaimed, itemDone: itemDone,
+    openAt: openAt, nodeState: nodeState, itemState: itemState, progressCount: progressCount, unlockCost: unlockCost };
+}
+
 // ── 콘텐츠앵커 상단 그라데이션 공용 헬퍼 (docs/style-guide.md §16) ────────────────
 // daily-mission(#dm-gate)/attendance(.attendance-page)에서 쓰던 "위쪽 옅은 틴트가 다음
 // 섹션 시작점에서 정확히 사라지는" 패턴을 공용 함수로 추출(2026-09-08, chord-combo.html

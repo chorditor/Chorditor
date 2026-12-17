@@ -26,7 +26,7 @@ const JNY_BUBBLE_W = 240;   // 말풍선 폭(px)
 //  (이전: 'n32-v1' = 3-2까지 클리어, 'reset-v1' = 전체 초기화)
 //  한 번만(JNY_DEV_SEED 값이 바뀌면 다시) — 그 뒤 진행은 그대로 남음. 출시 때 _dev를 떼면 자동으로 꺼짐
 const JNY_DEV_SEED = 'all-clear-v2';   // v2(1.5.3): 과정별 열쇠에 시드
-function jnyDev() { return typeof APP_VERSION !== 'undefined' && APP_VERSION.includes('_dev'); }
+// jnyDev()는 shared.js로 옮김(1.5.3 — 여정 지도 상태 계산과 같이)
 (function jnyDevSeed() {
   if (!jnyDev()) return;
   try {
@@ -59,38 +59,22 @@ function jnyDevResetNodes() {
   if (document.getElementById('journey-nodes')) renderJourney();
   return true;
 }
-function jnyStars(i) {
-  const item = JNY_COURSE[i];
-  if (!item) return 0;
-  try { return JSON.parse(localStorage.getItem(JNY_STARS_KEY) || '{}')[item.id] || 0; } catch (e) { return 0; }
-}
+// ── 지도 상태 계산 = shared.js jnyCourseView(지금 과정) — 1.5.3 리팩터링으로 옮김(규칙 설명도 거기). 아래 이름들은 지도 화면 코드가 그대로 부르도록 남긴 연결
+const JNY_VIEW = jnyCourseView(JNY_COURSE_KIND);
+function jnyStars(i) { return JNY_VIEW.stars(i); }
 
 // ── 노드 늘리기(2026-11-24, hub/submissions/2026-11-24_dev-plan_journey-node-expansion.md) ──
 //  코스 노드(JNY_COURSE, 이하 '묶음') 하나 = 설명 노드 + 퀴즈 노드 1·2·3(퀴즈 노드 k = 예전 별 k 퀴즈). 퀴즈 없는 노드(noQuiz)는 설명 노드만.
 //  설명·퀴즈 노드를 합쳐 7개마다 피크상자 노드(7개 셈에 안 넣음). 지도에 그리는 순서 = JNY_FLAT.
 //  저장: 퀴즈 노드 k 클리어 = jnyStars[id] ≥ k(그대로) / 설명 들음 = jnyLecDone[id](강의 엔진이 기록) / 묶음 완료 시각 = jnyDoneAt[id](퀴즈 3 클리어, 퀴즈 없는 노드는 설명 끝) / 상자 수령 = jnyBoxClaimed['코스:순번']
-const JNY_BOX_EVERY = 7;
-const JNY_FLAT = (function () {
-  const a = [];
-  let run = 0, box = 0;
-  function push(o) { a.push(o); if (++run === JNY_BOX_EVERY) { run = 0; a.push({ type: 'box', b: box++ }); } }
-  JNY_COURSE.forEach(function (it, d) {
-    push({ type: 'lec', d: d });
-    if (!it.noQuiz) for (let k = 1; k <= 3; k++) push({ type: 'quiz', d: d, k: k });
-  });
-  return a;
-})();
+const JNY_FLAT = JNY_VIEW.flat;   // 지도에 그리는 순서(설명·퀴즈·상자 노드)
 const JNY_LEC_KEY = jnyKey('jnyLecDone', JNY_COURSE_KIND);
 const JNY_BOX_KEY = 'jnyBoxClaimed';
-function jnyBoxKey(b) { return JNY_COURSE_KIND + ':' + b; }
-function jnyLecDone(d) { const it = JNY_COURSE[d]; return !!it && (jnyStars(d) >= 1 || !!jnyLoad(JNY_LEC_KEY)[it.id]); }
-function jnyUnitDone(d) { const it = JNY_COURSE[d]; return !!it && (it.noQuiz ? jnyLecDone(d) : jnyStars(d) >= 3); }   // 묶음 완료 = 마지막 퀴즈 클리어(퀴즈 없는 노드는 설명 끝)
-function jnyBoxClaimed(b) { return !!jnyLoad(JNY_BOX_KEY)[jnyBoxKey(b)]; }
-function jnyItemDone(it) {
-  if (it.type === 'lec') return jnyLecDone(it.d);
-  if (it.type === 'quiz') return jnyStars(it.d) >= it.k;
-  return jnyBoxClaimed(it.b);
-}
+function jnyBoxKey(b) { return JNY_VIEW.boxKey(b); }
+function jnyLecDone(d) { return JNY_VIEW.lecDone(d); }
+function jnyUnitDone(d) { return JNY_VIEW.unitDone(d); }
+function jnyBoxClaimed(b) { return JNY_VIEW.boxClaimed(b); }
+function jnyItemDone(it) { return JNY_VIEW.itemDone(it); }
 
 // ── 잠금·6시간 타이머 (노드 경제 기획안 §1-2 — 해금 시점만 노드 늘리기 기획안 §3으로 바뀜) ──
 //  설명 노드: 잠금 = 직전 묶음 미완료. 직전 묶음을 끝낸 순간 + 6시간이 열림 시각, 그 전까지 타이머. 퀴즈 노드에는 타이머 없음(앞 노드만 끝내면 열림).
@@ -101,7 +85,7 @@ function jnyItemDone(it) {
 const JNY_STAR1_KEY = jnyKey('jnyDoneAt', JNY_COURSE_KIND);   // 이름은 옛 그대로(별 1 시각 → 묶음 완료 시각으로 뜻이 바뀜)
 const JNY_UNLOCK_KEY = jnyKey('jnyUnlockAtId', JNY_COURSE_KIND);   // 노드 id 기준(2026-11-26). 옛 'jnyUnlockAt'은 과정 안 순번 기준이라 코드반주·솔로가 섞였음 → 아래에서 한 번 옮김
 const JNY_SKEW_KEY = 'jnyClockSkew';      // 서버 시각 − 기기 시각(ms), 동기화 때 갱신
-function jnyNow() { return Date.now() + (parseInt(localStorage.getItem(JNY_SKEW_KEY) || '0', 10) || 0); }
+// jnyNow()는 shared.js로 옮김(같은 열쇠 jnyClockSkew)
 (function jnyMigrateUnlock() {   // 옛 순번 기록 → 지금 과정의 노드 id로(여정 미출시라 기록은 개발 기기에만 있음)
   try {
     const old = JSON.parse(localStorage.getItem('jnyUnlockAt') || 'null');
@@ -112,51 +96,11 @@ function jnyNow() { return Date.now() + (parseInt(localStorage.getItem(JNY_SKEW_
     localStorage.removeItem('jnyUnlockAt');
   } catch (e) {}
 })();
-const JNY_WAIT_MS = 6 * 60 * 60 * 1000;
-const JNY_UNLOCK_COSTS = [5, 7, 10];   // 해금 단계별 비용, 넘어서면 마지막 값(10) 고정
-function jnyLoad(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; } }
-function jnyOpenAt(i) {   // 묶음 i 설명 노드의 열림 시각(ms). 0 = 제한 없음(첫 노드·Pro·기록 없음·피크 해제)
-  if (i === 0 || (typeof getPlan === 'function' && getPlan() === 'pro')) return 0;
-  if (JNY_COURSE[i] && jnyLoad(JNY_UNLOCK_KEY)[JNY_COURSE[i].id]) return 0;
-  if (JNY_COURSE[i] && jnySharedIdSet()[JNY_COURSE[i].id] && (jnyStars(i) > 0 || jnyLoad(JNY_LEC_KEY)[JNY_COURSE[i].id])) return 0;   // 1.5.3: 다른 과정에서 옮겨 온(또는 이미 시작한) 공통 노드는 타이머 없이 열림
-  const prev = JNY_COURSE[i - 1];
-  if (!prev || !jnyUnitDone(i - 1)) return 0;
-  const t1s = jnyLoad(JNY_STAR1_KEY);
-  if (t1s[prev.id] && !jnyDev() && t1s[prev.id] < jnyBoostEnd()) return 0;   // 7일 부스트 중에 끝낸 묶음 → 다음 노드 타이머 없음(끝나도 유지)
-  if (!t1s[prev.id]) {   // 완료 시각 기록 전에 끝낸 묶음 — 지금을 완료 시각으로 채움(그때부터 6시간)
-    t1s[prev.id] = jnyNow();
-    try { localStorage.setItem(JNY_STAR1_KEY, JSON.stringify(t1s)); } catch (e) {}
-  }
-  return t1s[prev.id] + JNY_WAIT_MS;
-}
-// 묶음(설명 노드) 상태: 'locked' | 'timer' | 'open'
-function jnyNodeState(i) {
-  for (let j = 0; j < i; j++) if (!jnyUnitDone(j)) return 'locked';   // 1.5.3: 앞 노드가 "전부" 끝나야 열림(예전: 바로 앞만) — 순서를 건너뛴 옛 기록(예: 13 완료·4 미완료)이 있어도 그 뒤가 열리지 않게
-  return jnyOpenAt(i) > jnyNow() ? 'timer' : 'open';
-}
-// 지도 노드 상태 — 설명: jnyNodeState / 퀴즈: 'locked' | 'open'(설명을 들었거나 앞 퀴즈 클리어) / 상자: 'locked'(7개 전) | 'ready'(받을 수 있음) | 'claimed'
-function jnyItemState(it, p) {
-  if (it.type === 'lec') return jnyNodeState(it.d);
-  if (it.type === 'quiz') return (it.k === 1 ? jnyLecDone(it.d) : jnyStars(it.d) >= it.k - 1) ? 'open' : 'locked';
-  if (jnyBoxClaimed(it.b)) return 'claimed';
-  for (let q = p - 1, n = 0; n < JNY_BOX_EVERY; q--) {   // 바로 앞 설명·퀴즈 노드 7개가 모두 완료
-    if (JNY_FLAT[q].type === 'box') continue;
-    if (!jnyItemDone(JNY_FLAT[q])) return 'locked';
-    n++;
-  }
-  return 'ready';
-}
-// 지금 해금 비용 — 마지막으로 타이머를 온전히 보낸 시각 이후에 피크로 해제한 횟수가 단계
-function jnyUnlockCost() {
-  const paid = jnyLoad(JNY_UNLOCK_KEY), t1s = jnyLoad(JNY_STAR1_KEY), now = jnyNow();
-  let lastWaited = 0;
-  JNY_COURSE.forEach(function (item, k) {   // 노드 k+1의 타이머가 피크 해제 없이 끝났으면 그 끝난 시각
-    const t1 = t1s[item.id];
-    if (t1 && !(JNY_COURSE[k + 1] && paid[JNY_COURSE[k + 1].id]) && t1 + JNY_WAIT_MS <= now) lastWaited = Math.max(lastWaited, t1 + JNY_WAIT_MS);
-  });
-  const step = Object.keys(paid).filter(function (k) { return paid[k] > lastWaited; }).length;
-  return JNY_UNLOCK_COSTS[Math.min(step, JNY_UNLOCK_COSTS.length - 1)];
-}
+// 6시간·해금 비용·jnyLoad는 shared.js(JNY_WAIT_MS·JNY_UNLOCK_COSTS·jnyLoad)
+function jnyOpenAt(i) { return JNY_VIEW.openAt(i); }
+function jnyNodeState(i) { return JNY_VIEW.nodeState(i); }
+function jnyItemState(it, p) { return JNY_VIEW.itemState(it, p); }
+function jnyUnlockCost() { return JNY_VIEW.unlockCost(); }
 function jnyFmtLeft(ms) {   // 5:59:59
   const s = Math.max(0, Math.ceil(ms / 1000));
   return Math.floor(s / 3600) + ':' + String(Math.floor(s / 60) % 60).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
@@ -808,11 +752,7 @@ function jnyOpenTraining(btn) {
 // 진행도(배너 오른쪽 큰 숫자 + '진행도' 라벨) = 활성화된 노드 수 / 전체 노드 수(사용자 지정 2026-11-20).
 //  활성화 = 열린 노드(잠금·타이머가 아닌 것 — 클리어한 노드 + 지금 플레이할 수 있는 노드). 노드 상태가 바뀌면 renderJourney가 다시 부름
 //  노드 늘리기(2026-11-24): 설명·퀴즈 노드를 셈(피크상자 노드는 보상이라 빼고)
-function jnyProgressCount() {   // 진행도 = 열린 노드 수 / 전체(피크상자 노드 제외) — 배너 진행도와 승급시험 열림(100%)이 같이 씀
-  let open = 0, all = 0;
-  JNY_FLAT.forEach(function (it, p) { if (it.type === 'box') return; all++; if (jnyItemState(it, p) === 'open') open++; });
-  return { open: open, all: all };
-}
+function jnyProgressCount() { return JNY_VIEW.progressCount(); }   // 진행도 = 열린 노드 수 / 전체(피크상자 노드 제외) — 배너 진행도와 승급시험 열림(100%)이 같이 씀
 function renderJourneyProgress(done, total) {
   const c = jnyProgressCount();
   const d = done ?? c.open, t = total ?? c.all;
