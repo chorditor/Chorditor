@@ -72,7 +72,7 @@
 
   // ── 품질 정렬 순서 ────────────────────────────────────────────
   const QUALITY_ORDER = [
-    'M', 'm', 'M7', '7', 'm7', 'sus4', '7sus4', 'add9',
+    'M', 'm', '5', 'M7', '7', 'm7', 'sus4', '7sus4', 'add9',
     'sus2', 'aug', 'dim', 'aug7', 'dim7', 'm7(b5)', '6', 'm6',
     'slash', 'hybrid', 'tension',  // 후순위 — 분수 → 하이브리드 → 텐션
   ];
@@ -88,6 +88,8 @@
   const FINGERING_FIRST = {
     '3 2 0 0 0 3': '3 2 x x x 4',  // G — 현업에선 2 1 x x x 3과 반반이지만 Gsus4·G7 등 G 계열과 손가락 배치가 이어지게
   };
+  // 패턴에 fingerFirst: true 를 달면 그 패턴이 만드는 모든 프렛 문자열에 위 예외 표를 자동으로 채운다(1.5.3 파워코드 1·4 우선).
+  // 이미 표에 있는 프렛 문자열은 덮어쓰지 않는다.
 
   // ── 보이싱(프렛 배치) 추천 순서 ────────────────────────────────
   // 같은 코드 이름 안에서 보이싱을 아래 단계 순으로 늘어놓는다(이름이 다른 항목끼리의 자리는 바꾸지 않는다).
@@ -215,6 +217,10 @@
       for (let r = -1; r <= 11; r++) {
         const frets = evalPat(tokens, r);
         if (frets.some(f => f !== null && f < 0)) continue;
+        if (pat.fingerFirst) {
+          const fk = fretKey(frets);
+          if (!(fk in FINGERING_FIRST)) FINGERING_FIRST[fk] = fingerKey(fingerArr);
+        }
 
         const sharpName = nameFn(r, false);
         const flatName  = nameFn(r, true);
