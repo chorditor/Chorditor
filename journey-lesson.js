@@ -824,38 +824,6 @@
       setTimeout(function () { location.href = url; }, 260);
     };
     nextBtn.onclick = function () {
-      // 1.5.3: 다음 노드가 다른 여정에서 이미 배운 공통 노드면 바로 넘어가지 않음 — 도착 자동 완료(shared.js jnyAutoArrive)를 먼저 하고 안내 모달
-      if (nx.type === 'lecture' && typeof jnyAutoArrive === 'function' && JNY_COURSES[nx.course]) {
-        const ar = jnyAutoArrive(nx.course);
-        const list = JNY_COURSES[nx.course], m = _jnyLoadCourse(nx.course);
-        if (ar.full.length || ar.partial) {
-          const idx = list.findIndex(function (it) { return !_jnyUnitDoneIn(m, it); });   // 아직 안 끝난 첫 노드
-          let url = null, isQuiz = false;
-          if (idx >= 0) {
-            const it = list[idx], q = Number(m.jnyStars[it.id]) || 0, lecDone = q >= 1 || !!m.jnyLecDone[it.id];
-            if (lecDone && !it.noQuiz) { url = 'journey-lesson.html?course=' + nx.course + '&day=' + (idx + 1) + '&quiz=1&star=' + (q + 1); isQuiz = true; }
-            else url = 'journey-lesson.html?course=' + nx.course + '&day=' + (idx + 1);
-          }
-          let title, desc;
-          if (ar.full.length) {
-            const n = ar.full.length + (ar.partial ? 1 : 0);
-            title = '이미 배운 레슨이에요';
-            desc = '\'' + ar.full[0].title + '\'' + (n > 1 ? ' 외 ' + (n - 1) + '개' : '') + ' 레슨은 다른 여정에서 배워서 완료로 넘어갔어요.<br>다시 보고 싶으면 지도에서 다시 들을 수 있어요.';
-          } else {
-            const pd = list.indexOf(ar.partial) + 1, pq = Number(m.jnyStars[ar.partial.id]) || 0;
-            title = '이어서 풀어요';
-            desc = '\'' + ar.partial.title + '\' 레슨은 다른 여정에서 ' + (pq ? '퀴즈 ' + pd + '-' + pq + '까지 풀었어요.<br>' + pd + '-' + (pq + 1) + '부터 이어서 풀게요.' : '설명을 들었어요.<br>퀴즈 ' + pd + '-1부터 풀게요.');
-          }
-          if (typeof showLeavePracticeModal === 'function') {
-            showLeavePracticeModal(function () { go(url, isQuiz, 'next_auto', true); }, { title: title, desc: desc, stopText: '지도로', continueText: '다음 학습', confirmOnPrimary: true, sfx: null });
-            const stop = document.getElementById('leave-practice-stop');   // [지도로] = 닫고 홈(공용 모달의 보조 버튼은 원래 닫기만 함)
-            if (stop) stop.onclick = function () { if (typeof hideLeavePracticeModal === 'function') hideLeavePracticeModal(); if (typeof analytics !== 'undefined') analytics.track('journey_quiz_clear_action', props('home_auto')); goHome(); };
-            return;
-          }
-          go(url, isQuiz, 'next_auto');
-          return;
-        }
-      }
       go(nx.url, nx.type === 'quiz');
     };
   }

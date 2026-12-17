@@ -25963,6 +25963,14 @@ svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }
 }
 .jcs-course[data-open="0"] { cursor: default; }
 .jcs-course[data-open="0"]:active .jcs-art { transform: none; }
+/* 진행 상태 줄(여정 구조 개편 2026-12-17) — [진행 중|완료] 진행도 N%. 이름 바로 아래 한 줄 */
+.jcs-status { display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 20px; }
+.jcs-status:empty { display: none; }
+.jcs-tag { padding: 0 var(--space-2); border-radius: 999px; background: var(--blue-light); color: var(--blue); font: var(--type-caption); font-weight: 600; line-height: 20px; white-space: nowrap; }
+.jcs-tag--done { background: var(--pastel-green); color: var(--icon-green); }
+.jcs-pct { font: var(--type-caption); color: var(--text-muted); white-space: nowrap; }
+/* 지금 여정을 100% 마쳐 막힌 반대편 여정 — 흐리게(다른 여정 내용은 지도 끝의 추가 노드로) */
+.jcs-course.is-off { opacity: 0.35; }
 /* 준비 중 연출 — 두 코스를 공통으로 블러 처리하고 가운데에 자물쇠 + 안내.
    블러는 backdrop-filter가 아니라 코스 버튼 자신의 filter로 건다: backdrop-filter는 단계를 넘기는 페이드·이동이 끝나는 순간 뒤늦게 적용돼 튀었다(코스와 같이 그려지지 않음) */
 .jcs-courses { position: relative; }

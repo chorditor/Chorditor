@@ -5,13 +5,33 @@
 // 커리큘럼 이름·열림 범위·고르고 난 뒤의 동작은 아직 미정 — 지금은 자리표시.
 // ═══════════════════════════════════════════════════════════════
 
-// 단계별 열림 범위(1차: 언박싱만). 커리큘럼 이름은 shared.js CURRICULUM_NAMES(홈 배너와 같은 원본).
+// 단계별 열림 범위 — 여정이 있는 단계(shared.js JOURNEY_GRADES_WITH_CONTENT, 1차: 언박싱만) + 여정 등급으로 올라간 단계까지(여정 구조 개편 2026-12-17:
+//  승급 전엔 위 단계 선택 불가, 위 단계 유저가 아래 단계를 고르는 건 가능). 커리큘럼 이름은 shared.js CURRICULUM_NAMES(홈 배너와 같은 원본).
+const JCS_GRADE_IDX = Math.max(0, PERSONA_STAGES.indexOf(getJourneyGrade()));
 const JCS_STAGES = PERSONA_STAGES.map((key, i) => ({
   key,
   badge: ['badge_1_bronze', 'badge_2_silver', 'badge_3_gold', 'badge_4_diamond', 'badge_5_challenger'][i],
-  open: key === 'unboxing',
+  content: JOURNEY_GRADES_WITH_CONTENT.includes(key),
+  reached: i <= JCS_GRADE_IDX,
+  get open() { return this.content && this.reached; },
   names: CURRICULUM_NAMES[key],
 }));
+
+// ── 여정 1개 고정(여정 구조 개편 2026-12-17, 사용자 확정) ──
+//  지금 여정 = 고른 여정(getCurrentCurriculum, 고른 적 없으면 없음). 진행도는 홈 지도와 같은 계산(shared.js jnyCourseView — 클리어 노드 수 / 전체).
+//  · 지금 여정에 '진행 중', 100%인 여정에 '완료' / 지금 여정이 100%면 반대편 여정은 비활성(다른 여정 내용은 100% 뒤 추가 노드로)
+//  · 다른 여정을 고르면 바로 바꾸지 않고 브레이크 모달 — 기록은 여정마다 남고 돌아오면 이어서
+//  진행 기록은 아직 단계 구분이 없음(언박싱 여정만 있음) → 진행도·라벨은 기록이 있는 단계(JNY_COURSES = 언박싱)에서만 보임
+function _jcsMain() { return hasChosenJourney() ? getCurrentCurriculum() : null; }
+function _jcsPct(kind) {
+  const c = jnyCourseView(kind).progressCount();
+  return c.all ? Math.floor(c.done / c.all * 100) : 0;   // 내림 — 다 끝내기 전엔 100%가 안 나오게(홈 배너와 같음)
+}
+// 이 단계·여정을 지금 고를 수 없는가 — 지금 여정이 100%면 반대편(같은 단계의 다른 여정)
+function _jcsLockedByDone(stageKey, kind) {
+  const main = _jcsMain();
+  return !!main && main.stage === stageKey && main.kind !== kind && _jcsPct(main.kind) >= 100;
+}
 
 // 대표 그림 — 기본은 SVG(안에 CSS 애니메이션 포함: 칩이 둥실, 음표가 차례로 통통).
 //   코드반주 = 코드 이름 C·Am·F 칩 / 솔로잉 = 곡선 오선지 위 동요 한 구절
@@ -71,13 +91,28 @@ function _jcsRender() {
   const st = JCS_STAGES[_jcsIdx];
   document.getElementById('jcs-persona-badge').src = 'image/' + st.badge + '.png';
   document.getElementById('jcs-persona-name').textContent = PERSONA_NAMES[st.key];
+  const main = _jcsMain(), hasRec = typeof JNY_COURSES !== 'undefined' && st.key === 'unboxing';   // 진행 기록이 있는 단계(위 설명)
   ['comping', 'soloing'].forEach(kind => {
     const el = document.getElementById('jcs-course-' + kind);
-    el.dataset.open = st.open ? '1' : '0';
-    el.setAttribute('aria-disabled', st.open ? 'false' : 'true'); // 닫힌 단계는 앱 공용 탭 효과음도 건너뛴다
+    const off = _jcsLockedByDone(st.key, kind);
+    const can = st.open && !off;
+    el.dataset.open = can ? '1' : '0';
+    el.setAttribute('aria-disabled', can ? 'false' : 'true'); // 닫힌 단계·비활성 여정은 앱 공용 탭 효과음도 건너뛴다
+    el.classList.toggle('is-off', st.open && off);             // 지금 여정을 끝내 막힌 반대편 여정 — 흐리게
     document.getElementById('jcs-name-' + kind).textContent = st.names[kind]; // 닫힌 단계도 이름은 보인다(흐리게 — CSS data-open=0)
+    // 진행 상태 줄: [진행 중|완료] 진행도 N%
+    const status = document.getElementById('jcs-status-' + kind);
+    if (!status) return;
+    if (!st.open || !hasRec) { status.innerHTML = ''; return; }
+    const pct = _jcsPct(kind);
+    const tag = pct >= 100 ? '<span class="jcs-tag jcs-tag--done">완료</span>'
+      : main && main.stage === st.key && main.kind === kind ? '<span class="jcs-tag">진행 중</span>' : '';
+    status.innerHTML = tag + '<span class="jcs-pct">진행도 ' + pct + '%</span>';
   });
   document.getElementById('jcs-courses').classList.toggle('is-soon', !st.open);
+  // 막힌 단계 안내: 여정이 아직 없음 / 여정은 있지만 승급 전
+  const soonText = document.getElementById('jcs-soon-text');
+  if (soonText) soonText.textContent = st.content ? '승급시험에 합격하면 열려요' : '아직 준비중이에요';
   document.getElementById('jcs-prev').disabled = _jcsIdx === 0;
   document.getElementById('jcs-next').disabled = _jcsIdx === JCS_STAGES.length - 1;
 }
@@ -102,13 +137,26 @@ function jcsMove(dir) {
   }, 140);
 }
 
-// 코스를 눌렀을 때: 지금 걷는 코스로 저장하고 돌아간다. 확인창·코스 시작 등 이후 흐름은 정해지면 여기에 붙인다.
+// 코스를 눌렀을 때: 지금 걷는 코스로 저장하고 돌아간다. 다른 여정으로 바꾸는 경우엔 먼저 브레이크 모달
 function jcsPick(kind) {
   const st = JCS_STAGES[_jcsIdx];
-  if (!st.open) return;                       // 준비 중인 단계는 고를 수 없다
-  setCurrentCurriculum(st.key, kind);         // 홈 배너의 커리큘럼 이름이 이 값을 따라간다
-  if (typeof analytics !== 'undefined') analytics.track('journey_selected', { kind: kind, stage: st.key, entry: 'book', user_persona: getUserPersona() });   // 분석: 책 아이콘으로 과정 전환
-  closeCurriculumSelect();                    // 고른 뒤 처음 온 곳(홈/시작 안내)으로 돌아간다 — 확정 흐름은 아직 미정(임시)
+  if (!st.open || _jcsLockedByDone(st.key, kind)) return;   // 준비 중·승급 전 단계, 지금 여정을 끝내 막힌 반대편 여정은 고를 수 없다
+  const main = _jcsMain();
+  const pick = () => {
+    setCurrentCurriculum(st.key, kind);         // 홈 배너의 커리큘럼 이름이 이 값을 따라간다
+    if (typeof analytics !== 'undefined') analytics.track('journey_selected', { kind: kind, stage: st.key, entry: 'book', user_persona: getUserPersona() });   // 분석: 책 아이콘으로 과정 전환
+    closeCurriculumSelect();                    // 고른 뒤 처음 온 곳(홈/시작 안내)으로 돌아간다
+  };
+  if (!main || (main.stage === st.key && main.kind === kind)) { pick(); return; }   // 처음 고르기·지금 여정 그대로는 바로
+  // 같은 단계의 다른 여정: 관심이 생겨 옮기려는 경우 — 지금 여정을 마치면 다른 여정도 배울 수 있다고 먼저 알림. 다른 단계: 지금 여정 중단 확인
+  const same = main.stage === st.key;
+  showLeavePracticeModal(pick, {
+    title: '여정을 바꿀까요?',
+    desc: same ? '지금 여정의 진행도가 100%가 되면<br>다른 여정의 콘텐츠도 학습할 수 있어요' : '지금 진행 중인 여정을 중단하고<br>새로운 여정을 진행할까요?',
+    stopText: '여정 바꾸기',            // 보조 버튼 = 바꾸기(공용 모달 기본: 보조 버튼이 확인 동작)
+    continueText: '지금 여정 계속하기', // 주 버튼 = 그대로(브레이크)
+    sfx: null,                         // 코스 탭 소리가 이미 났음
+  });
 }
 
 document.addEventListener('DOMContentLoaded', () => {

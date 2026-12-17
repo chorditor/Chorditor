@@ -1905,8 +1905,8 @@ function jnyQuizSessRemove(nodeId) {
 //  문제: 두 과정의 공통 노드가 진행 기록(노드 id 하나)을 같이 써서, 한 과정에서 깬 공통 노드가 다른 과정 지도에서 도착 전부터 완료로 보이고
 //  그 다음 노드가 순서를 건너뛰어 열렸음(리뷰 2026-12-15). 해결(사용자 확정):
 //   ① 진행 기록(퀴즈 단계·설명 들음·완료 시각·피크 해제)을 과정별 열쇠로 — jnyStars:comping / jnyStars:soloing …
-//   ② 공통 노드는 그 과정에서 순서대로 "도착"했을 때 다른 과정 진행을 옮김 — 다 끝냈으면 완료(이어진 공통 노드도 계속), 일부면 거기까지(예: 1-3부터)
-//      도착 완료의 완료 시각 = 지금 → 그 뒤 첫 비공통 노드에 6시간 타이머. 상자는 기존 규칙(앞 7칸 완료) 그대로
+//   ② (여정 구조 개편 2026-12-17, 사용자 확정) 유저는 여정 1개로 고정 — 공통 노드도 여정마다 따로 처음부터. 다른 여정 진행을 옮기지 않는다
+//      (예전 ② "공통 노드 도착 자동 완료"는 없앰 — 같은 노드라도 여정마다 강의·퀴즈가 달라 배우지 않은 내용이 완료로 넘어갔음)
 //   ③ 옛 기록(1.5.2까지의 jnyStars 등)은 업데이트 때 한 번만 나눠 담음(jnyMigrateLegacy) — 옛 열쇠는 지우지 않음
 //  목록: id = 노드 강의 파일 이름이자 진행 기록 열쇠. 강의 페이지(journey-lesson.html)도 쓰도록 journey.js에서 여기로 옮김
 const JNY_COURSES = {
@@ -1989,7 +1989,7 @@ function _jnyMergeRec(dst, src, id) {
 }
 function _jnyMigratedIds(kind) { return _jnyMap('jnyMigratedIds:' + kind); }   // 옮기기로 들어온 노드 — 서버 첫 동기화 때 완료 시각을 옛 서버 시각과 비교(jnySyncProgress)
 
-// ③ 옛 기록 나눠 담기 — 과정마다 1번 노드부터: 비공통 노드는 그 과정 것이라 조건 없이, 공통 노드는 그 과정에서 앞 노드가 전부 끝나 있을 때만(실제로 도착했던 곳).
+// ③ 옛 기록 나눠 담기 — 과정마다 1번 노드부터: 비공통 노드는 그 과정 것이라 조건 없이, 공통 노드는 지금 고른 과정에만 + 그 과정에서 앞 노드가 전부 끝나 있을 때만(실제로 도착했던 곳).
 //  src 안의 접두어 id(c--·s--: 옛 앱이 서버에서 받아 둔 새 형식 기록)는 그 과정으로 바로 합침. 옛 기록은 지우지 않는다(되돌리기 대비)
 // 지금 고른 과정(저장소 직접 — 이 코드는 shared.js 로드 중에 돌아서 아래쪽 getCurrentCurriculum의 상수가 아직 없음). 고른 적 없으면 활동유형(getCurrentCurriculum과 같은 규칙)
 function _jnySelKind() {
@@ -2008,11 +2008,11 @@ function jnyMigrateLegacy(src) {
         _jnyMergeRec(m, one, id);
       });
     });
-    // 공통 노드는 "걸었던 과정"에만(고른 과정이거나 그 과정 비공통 노드 기록이 있음) — 가 본 적 없는 과정은 도착할 때 자동 완료(도착 시각 → 다음 노드 타이머)
-    const walked = kind === _jnySelKind() || JNY_COURSES[kind].some(function (x) { return !shared[x.id] && _jnyHasRec(src, x.id); });
+    // 공통 노드는 지금 고른 과정에만(여정 1개 고정 — 옛 기록은 어느 과정에서 배웠는지 알 수 없어서 고른 과정의 것으로 봄). 다른 과정은 처음부터
+    const mine = kind === _jnySelKind();
     let reach = true;   // 지금까지 이 과정의 앞 노드가 전부 끝났는가
     JNY_COURSES[kind].forEach(function (it) {
-      if (_jnyHasRec(src, it.id) && (!shared[it.id] || (reach && walked))) {
+      if (_jnyHasRec(src, it.id) && (!shared[it.id] || (reach && mine))) {
         _jnyMergeRec(m, src, it.id);
         const mk = mig[it.id] || {};   // 어떤 칸을 옮겼는지(시각 칸만 의미 있음) — 나중에 자동 완료로 새로 쓴 칸은 표시가 없어 도착 시각이 유지됨
         ['jnyLecDone', 'jnyDoneAt', 'jnyUnlockAtId'].forEach(function (b) { if (src[b][it.id]) mk[b] = 1; });
@@ -2032,35 +2032,6 @@ function jnyMigrateLegacy(src) {
     localStorage.setItem('jnyMigrLocal', '1');
   } catch (_) {}
 })();
-
-// ② 공통 노드 도착 자동 완료 — kind 과정의 첫 미완료 노드가 공통 노드이고 다른 과정(또는 옛 기록)에 진행이 있으면 옮김.
-//  다 끝낸 노드면 완료(완료 시각 = 지금)로 하고 다음 노드도 같은 판단, 일부면 거기까지 옮기고 멈춤. 반환 { full: [노드], partial: 노드|null }
-//  now: 완료 시각(기본 Date.now — 홈은 서버 시각 보정값 jnyNow를 넘김)
-function jnyAutoArrive(kind, now) {
-  const res = { full: [], partial: null };
-  try {
-    const shared = jnySharedIdSet(), list = JNY_COURSES[kind], m = _jnyLoadCourse(kind);
-    const other = _jnyLoadCourse(kind === 'soloing' ? 'comping' : 'soloing'), legacy = _jnyLegacyMaps();
-    const t = now || Date.now();
-    let changed = false;
-    for (let i = 0; i < list.length; i++) {
-      const it = list[i];
-      if (_jnyUnitDoneIn(m, it)) continue;
-      if (!shared[it.id]) break;
-      const q0 = Number(m.jnyStars[it.id]) || 0, lec0 = !!m.jnyLecDone[it.id] || q0 >= 1;
-      const oq = Math.max(Number(other.jnyStars[it.id]) || 0, Number(legacy.jnyStars[it.id]) || 0);
-      const olec = !!other.jnyLecDone[it.id] || !!legacy.jnyLecDone[it.id] || oq >= 1;
-      if (oq <= q0 && !(olec && !lec0)) break;   // 옮길 것 없음 — 이 과정에서 직접 진행
-      if (oq > q0) m.jnyStars[it.id] = oq;
-      if (olec && !m.jnyLecDone[it.id]) m.jnyLecDone[it.id] = t;
-      changed = true;
-      if (_jnyUnitDoneIn(m, it)) { if (!m.jnyDoneAt[it.id]) m.jnyDoneAt[it.id] = t; res.full.push(it); continue; }
-      res.partial = it; break;
-    }
-    if (changed) _jnySaveCourse(kind, m);
-  } catch (_) {}
-  return res;
-}
 
 // ── 여정 지도 상태 계산 — 과정(kind)을 받아 계산(1.5.3 리팩터링, 2026-12-17: journey.js에서 옮김, 동작 같음) ──
 //  홈 지도(journey.js)와 여정 선택창(curriculum-select.js)이 같은 규칙을 쓰도록 한 곳에 둠. 기록은 부를 때마다 저장소에서 읽는다(예전과 같음).
@@ -2106,7 +2077,6 @@ function jnyCourseView(kind) {
   function openAt(i) {   // 묶음 i 설명 노드의 열림 시각(ms). 0 = 제한 없음(첫 노드·Pro·기록 없음·피크 해제)
     if (i === 0 || (typeof getPlan === 'function' && getPlan() === 'pro')) return 0;
     if (list[i] && jnyLoad(UNLOCK_KEY)[list[i].id]) return 0;
-    if (list[i] && jnySharedIdSet()[list[i].id] && (stars(i) > 0 || jnyLoad(LEC_KEY)[list[i].id])) return 0;   // 1.5.3: 다른 과정에서 옮겨 온(또는 이미 시작한) 공통 노드는 타이머 없이 열림
     const prev = list[i - 1];
     if (!prev || !unitDone(i - 1)) return 0;
     const t1s = jnyLoad(DONE_KEY);
@@ -2133,10 +2103,12 @@ function jnyCourseView(kind) {
     }
     return 'ready';
   }
-  function progressCount() {   // 진행도 = 열린 노드 수 / 전체(피크상자 노드 제외)
-    let open = 0, all = 0;
-    flat.forEach(function (it, p) { if (it.type === 'box') return; all++; if (itemState(it, p) === 'open') open++; });
-    return { open: open, all: all };
+  // 진행도 = 클리어한 노드 수(설명 들음·퀴즈 클리어) / 전체(피크상자 노드 제외). 100% = 정식 노드 전부 클리어 — 배너·승급시험 열림·여정 선택창 "완료"가 같이 씀
+  //  (여정 구조 개편 2026-12-17 사용자 확정: 예전엔 '열린' 노드 수라 마지막 퀴즈가 열리기만 해도 100%였음)
+  function progressCount() {
+    let done = 0, all = 0;
+    flat.forEach(function (it) { if (it.type === 'box') return; all++; if (itemDone(it)) done++; });
+    return { done: done, all: all };
   }
   function unlockCost() {   // 지금 해금 비용 — 마지막으로 타이머를 온전히 보낸 시각 이후에 피크로 해제한 횟수가 단계
     const paid = jnyLoad(UNLOCK_KEY), t1s = jnyLoad(DONE_KEY), now = jnyNow();

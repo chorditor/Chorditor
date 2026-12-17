@@ -10,7 +10,7 @@ const JNY_S = 96;         // 노드 간격(px)
 const JNY_Y0 = 40;        // 첫 노드 y (헤더 카드 아래부터의 값)
 const JNY_REF_W = 360;
 
-// 코스 노드 목록 — shared.js JNY_COURSES로 옮김(1.5.3: 강의 페이지의 공통 노드 자동 완료도 같은 목록을 씀). 순번(0부터) = 일차 - 1
+// 코스 노드 목록 — shared.js JNY_COURSES로 옮김(1.5.3: 강의 페이지·여정 선택창도 같은 목록을 씀). 순번(0부터) = 일차 - 1
 //  id = 노드 강의 파일 이름(journey-lessons/<id>.js)이자 진행 기록 열쇠(과정별 — shared.js jnyKey)
 const JNY_COURSE_COMPING = JNY_COURSES.comping;
 const JNY_COURSE_SOLOING = JNY_COURSES.soloing;
@@ -192,7 +192,6 @@ function renderJourney() {
   const svg = document.getElementById('journey-svg');
   const nodesEl = document.getElementById('journey-nodes');
   if (!stage || !svg || !nodesEl) return;
-  jnyAutoArrive(JNY_COURSE_KIND, jnyNow());   // 1.5.3: 공통 노드 도착 자동 완료(shared.js) — 그리기 전에 기록을 맞춤(채움 연출은 jnyShowNews가 기존 방식대로)
 
   const W = Math.min(stage.parentElement.clientWidth || JNY_REF_W, 420);
   const k = W / JNY_REF_W;
@@ -298,7 +297,7 @@ function jnyLogHomeView() {
   const c = jnyProgressCount();
   jnyTrack('journey_home_viewed', {
     journey_grade: typeof getJourneyGrade === 'function' ? getJourneyGrade() : null,
-    progress_pct: c.all ? Math.floor(c.open / c.all * 100) : 0,
+    progress_pct: c.all ? Math.floor(c.done / c.all * 100) : 0,
     boost_active: jnyBoostLeft() > 0,
   });
 }
@@ -309,7 +308,7 @@ function jnyLogHomeView() {
 //  1.5.3 과정별 분리: 노드 id 앞에 과정 접두어(c--·s-- — shared.js JNY_SRV_PREFIX)를 붙여 올린다(서버 함수는 그대로 — 다른 id라 다른 행).
 //   · 접두어 없는 서버 행 = 옛 앱(1.5.2까지)의 기록 → 과정 기록에 직접 넣지 않고, 계정마다 첫 동기화 때 한 번 옛 기록 나누기(jnyMigrateLegacy)의 원본으로만 씀
 //   · 옮겨 온 기록(jnyMigratedIds)의 시각은 새 행 시각(처음 올린 지금)과 옛 행 시각 중 이른 값 — 업데이트 직후 이미 끝낸 노드에 6시간 타이머가 새로 걸리지 않게
-//   · 응답을 기다리는 사이 다른 코드(공통 노드 자동 완료 등)가 쓴 기록을 덮지 않게, 합치기 직전에 기기 기록을 다시 읽는다
+//   · 응답을 기다리는 사이 다른 코드(퀴즈·강의 완료 등)가 쓴 기록을 덮지 않게, 합치기 직전에 기기 기록을 다시 읽는다
 //  비로그인(_peakRpc가 null)·dev 빌드(가짜 진행도 시드가 실제 계정에 올라가지 않게)는 건너뜀. 실패해도 기기 기록 그대로
 let _jnySyncing = false;
 async function jnySyncProgress() {
@@ -358,7 +357,7 @@ async function jnySyncProgress() {
       });
       _jnySaveCourse(kind, m);
     });
-    if (document.getElementById('journey-nodes')) renderJourney();   // 다른 기기 진행·서버 시각 반영(그리기 전에 공통 노드 자동 완료도 다시 판단)
+    if (document.getElementById('journey-nodes')) renderJourney();   // 다른 기기 진행·서버 시각 반영
   } catch (e) {
   } finally { _jnySyncing = false; }
 }
@@ -650,7 +649,7 @@ function jnyPromoOpen() {
   //  안 그러면 이미 100%인 아래 등급 지도로 다음 시험이 또 열려, 콘텐츠 없이 연달아 승급할 수 있음
   if (getCurrentCurriculum().stage !== getJourneyGrade()) return false;
   const c = jnyProgressCount();
-  return c.all > 0 && c.open >= c.all;
+  return c.all > 0 && c.done >= c.all;
 }
 function jnyRenderPromoBtn() {
   const btn = document.getElementById('journey-promo-btn');
@@ -749,13 +748,12 @@ function jnyOpenTraining(btn) {
   setTimeout(() => { location.href = url; }, 260);
 }
 
-// 진행도(배너 오른쪽 큰 숫자 + '진행도' 라벨) = 활성화된 노드 수 / 전체 노드 수(사용자 지정 2026-11-20).
-//  활성화 = 열린 노드(잠금·타이머가 아닌 것 — 클리어한 노드 + 지금 플레이할 수 있는 노드). 노드 상태가 바뀌면 renderJourney가 다시 부름
+// 진행도(배너 오른쪽 큰 숫자 + '진행도' 라벨) = 클리어한 노드 수 / 전체 노드 수(2026-12-17 여정 구조 개편 — 예전 2026-11-20은 열린 노드 수). 노드 상태가 바뀌면 renderJourney가 다시 부름
 //  노드 늘리기(2026-11-24): 설명·퀴즈 노드를 셈(피크상자 노드는 보상이라 빼고)
-function jnyProgressCount() { return JNY_VIEW.progressCount(); }   // 진행도 = 열린 노드 수 / 전체(피크상자 노드 제외) — 배너 진행도와 승급시험 열림(100%)이 같이 씀
+function jnyProgressCount() { return JNY_VIEW.progressCount(); }   // 진행도 = 클리어한 노드 수 / 전체(피크상자 노드 제외) — 배너 진행도와 승급시험 열림(100%)이 같이 씀
 function renderJourneyProgress(done, total) {
   const c = jnyProgressCount();
-  const d = done ?? c.open, t = total ?? c.all;
+  const d = done ?? c.done, t = total ?? c.all;
   // 퍼센트 + 게이지(2026-11-25 — 노드가 늘어 '81' 같은 전체 수는 학습자에게 부담이라 비율로만). 내림 — 다 열기 전엔 100%가 안 나오게
   const pct = t > 0 ? Math.floor(d / t * 100) : 0;
   const elPct = document.getElementById('jhs-pct');

@@ -931,24 +931,11 @@ I18N.add('es', {
       "악보 의존자 여정": "Camino Amante de las Tabs",
       "방구석 기타마스터 여정": "Camino Guitarrista de Cuarto",
       "기타마스터 여정": "Camino Guitar Master",
-      // ── 1.5.3 공통 노드 도착 안내 모달(journey-lesson.js "다음 강의 듣기") ──
-      "이미 배운 레슨이에요": "Ya aprendiste esta lección",
-      "이어서 풀어요": "Sigue donde lo dejaste",
-      "지도로": "Ir al mapa",
-      "다음 학습": "Continuar",
-      "다시 보고 싶으면 지도에서 다시 들을 수 있어요.": "Si quieres repasarla, puedes volver a verla desde el mapa.",
     },
     mixed: {
       "마우스는 <span>Shift를 누른 채 첫 음을 클릭하면 그 음을 짚고 있어요": "Con mouse, mantén <1>Shift</1> y haz clic en la primera nota para dejarla presionada",
     },
     patterns: [
-      // 1.5.3 공통 노드 도착 안내 모달 설명(노드 이름·외 N개·퀴즈 번호가 들어감, <br> 앞뒤 줄이 따로 번역됨)
-      [/^'(.+)' 외 (\d+)개 레슨은 다른 여정에서 배워서 완료로 넘어갔어요\.$/, "'{1}' y {2} lecciones más ya las aprendiste en tu otro camino, así que quedan completadas."],
-      [/^'(.+)' 레슨은 다른 여정에서 배워서 완료로 넘어갔어요\.$/, "'{1}' ya la aprendiste en tu otro camino, así que queda completada."],
-      [/^'(.+)' 레슨은 다른 여정에서 퀴즈 (\d+-\d+)까지 풀었어요\.$/, "En tu otro camino resolviste '{1}' hasta el quiz {2}."],
-      [/^(\d+-\d+)부터 이어서 풀게요\.$/, "Seguirás desde {1}."],
-      [/^'(.+)' 레슨은 다른 여정에서 설명을 들었어요\.$/, "En tu otro camino terminaste la lección de '{1}'."],
-      [/^퀴즈 (\d+-1)부터 풀게요\.$/, "Empezarás desde el quiz {1}."],
       // 잠긴 설명 노드 말풍선의 해금 조건(journey.js jnyLockCond, 2026-12-02)
       [/^(\d+-3) 퀴즈 클리어 시 열려요$/, 'Se abre al superar el quiz {1}'],
       [/^(\d+)번 설명을 들으면 열려요$/, 'Se abre al terminar la lección {1}'],
