@@ -280,8 +280,7 @@
   function balanced(n) { const a = []; for (let k = 0; k < n; k++) a.push(k % 2 ? 'E' : 'A'); return shuffle(a); }   // E·A가 반반(홀수면 한쪽이 1개 더)
   function makeQuestions(star) {
     const cfg = QZ_STAR_CFG[star], qs = [];
-    const pc = balanced(cfg.pick), pv = shuffle(Array.from({ length: cfg.pick }, function (_, k) { return k % 2 ? 'd2n' : 'n2d'; }));
-    for (let k = 0; k < cfg.pick; k++) qs.push({ type: 'pick', variant: pv[k], chord: pc[k], choices: shuffle(['E', 'A']), answer: pc[k] });
+    qs.push.apply(qs, QP.mk(balanced(cfg.pick), function () { return ['E', 'A']; }));
     const fc = balanced(cfg.fill);
     //  채울 노트 수(사용자 지정 2026-11-20): 별 1 = 2개 / 별 2 = 3~4개 / 별 3 = 5~6개(A는 5노트라 최대 5). 개방현 O도 채울 노트에 포함
     //  별 3(2026-11-27 사용자 지정 — A·E를 고르게 학습): E = 5~6개, A = 4~5개. A는 5노트라 E와 같은 5~6개로는 서로 다른 문제가 '전부 비우기' 하나뿐이어서
@@ -368,36 +367,19 @@
       choices.map(function (c) { return '<button type="button" class="ms-quiz-choice-card ms-quiz-choice-card--text" data-v="' + c + '">' + c + '</button>'; }).join('') +
       '</div></div>';
   }
-  function bindChoices() {
-    $('jq-content').querySelector('.jq-cq-choices').addEventListener('click', function (e) { const b = e.target.closest('.ms-quiz-choice-card'); if (b) cardJudge(b); });
-  }
 
   // ── 코드 소리 — 코드 맞추기(chord-name-quiz.js _playQuizEntrySound·_quizStopEntrySound·자동 재생)와 같은 방식 ──
-  //  pick 문제가 나오면 정답 코드 소리를 1회 자동 재생(0.18초 뒤, 그 사이 답했거나 다음 문제로 넘어갔으면 재생 안 함), 문제 카드를 누르면 다시 재생,
-  //  보기를 고르는 순간 문제 소리는 바로 끊음. 줄 사이 0.008초 스트럼(전 줄 6번줄 → 1번줄)
-  const TOUCH_HINT = '터치해서 소리도 들어보세요!';   // 코드 맞추기(chord-name-quiz.js QUESTION_TOUCH_HINT)와 같은 안내 — 문제 카드 안 설명 자리(.jq-qask)
-  let autoTimer = null;
-  async function playChord(name) {
-    if (typeof GuitarAudio === 'undefined') return;
-    const midis = midisOf(chords()[name]);
-    if (!midis.length) return;
-    if (GuitarAudio.resume) { try { await GuitarAudio.resume(); } catch (e) {} }
-    GuitarAudio.strumNotes(midis, 0.008);
-  }
+  // ── 소리 — 코드 소리·자동 재생은 공용(journey-quiz-types.js). 하드컷 = SND.stop()(CLAUDE.md 0-7)
+  const SND = window.JQuizTypes.sound({
+    chords: function () { return chords(); }, midis: function (c) { return midisOf(c); },
+  });
+  const playChord = SND.playChord, autoPlay = SND.autoPlay;
+  const QP = window.JQuizTypes.pick({
+    chords: function () { return chords(); }, paint: function () { return paint.apply(null, arguments); },
+    paintQ: function () { return paintQ.apply(null, arguments); }, autoPlay: autoPlay, plain: true,
+  });
   function stopSound() {
-    clearTimeout(autoTimer);
-    autoTimer = null;
-    if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();   // 맥락 전환 → 하드컷(CLAUDE.md 0-7)
-  }
-  function autoPlay(it) {
-    clearTimeout(autoTimer);
-    autoTimer = setTimeout(function () {
-      autoTimer = null;
-      if (!qz || qz.judged || qz.quit || qz.over || cur() !== it) return;
-      playChord(it.chord);
-    }, 180);
-    const card = $('jq-content').querySelector('.ms-quiz-question-card');
-    if (card) card.addEventListener('pointerup', function () { if (qz && !qz.over && cur() === it) playChord(it.chord); });
+    SND.stop();
   }
 
   function render() {
@@ -405,23 +387,8 @@
     fillSel = {};
     $('jq-title').textContent = QZ_TITLES[it.type];
     $('jq-review-badge').hidden = qz.phase !== 'review';
-    if (it.type === 'pick' && it.variant === 'd2n') {   // 다이어그램을 보고 이름 고르기
-      box.innerHTML = '<div class="ms-quiz-question-card jq-qcard jq-qcard--diag">' + diagCard(it.chord) + '<span class="jq-qask">' + TOUCH_HINT + '</span></div>' +
-        '<div class="jq-cq-answer"><div class="jq-bubble">알맞은 코드 이름을 고르세요</div><div class="ms-quiz-choices jq-cq-choices">' +
-        it.choices.map(function (c) { return '<button type="button" class="ms-quiz-choice-card ms-quiz-choice-card--text" data-v="' + c + '">' + c + '</button>'; }).join('') + '</div></div>';
-      paintQ(box.querySelector('.n3q-cv'), chords()[it.chord], chords()[it.chord].order, Math.min(box.clientWidth - 64, 240));
-      bindChoices();
-      autoPlay(it);
-    } else if (it.type === 'pick') {   // 이름을 보고 다이어그램 고르기
-      box.innerHTML = '<div class="ms-quiz-question-card jq-qcard"><span class="jq-qsub">코드 이름</span><span class="ms-quiz-question-name">' + it.chord + '</span><span class="jq-qask">' + TOUCH_HINT + '</span></div>' +
-        '<div class="jq-cq-answer"><div class="jq-bubble">알맞은 코드 다이어그램을 고르세요</div><div class="ms-quiz-choices jq-cq-choices jq-cq-choices--diag">' +
-        it.choices.map(function (c) { return '<div class="ms-quiz-choice-card" data-v="' + c + '"><div class="ms-quiz-choice-canvas-slot">' + diagCard(c) + '</div></div>'; }).join('') + '</div></div>';
-      box.querySelectorAll('.n3q-cv').forEach(function (cv) {
-        const c = chords()[cv.dataset.chord];
-        paintQ(cv, c, c.order, Math.max(60, Math.floor(cv.parentNode.clientWidth)));
-      });
-      bindChoices();
-      autoPlay(it);
+    if (it.type === 'pick') {   // 코드 맞추기 — 공용 유형(journey-quiz-types.js)
+      QP.render(it, box);
     } else {   // 점 찍기
       box.innerHTML = infoCard(it.chord + '코드의', '빠진 점을', '찍어주세요') +
         '<div class="jq-board"><div class="n3q-wrap" id="n3q-wrap">' + diagCard(it.chord) + '<div class="n3q-dots" id="n3q-dots"></div></div></div>';
@@ -438,18 +405,6 @@
   // 피크 1개 소모 후 문제를 보여 줌. 부족하면(앱 공용 완충 모달이 뜸) 이 문제에서 멈추고 "이어서 풀기"로 다시 시도
   // ── 피크 — 답할 때 1개 차감(사용자 지정 2026-11-12: 문제가 나올 때가 아니라 답을 낼 때. 진입만으로는 빠지지 않음) ──
 
-  // pick 보기를 누르면 바로 채점 — 코드 맞추기와 같은 정답(초록)·오답(빨강) 링, 보기는 잠김
-  function cardJudge(b) {
-    if (!qz || qz.judged) return;
-    stopSound();   // 보기를 고르면 문제 소리는 바로 끊음
-    const it = cur(), ok = b.dataset.v === it.answer;
-    $('jq-content').querySelectorAll('.ms-quiz-choice-card').forEach(function (c) {
-      if (c.dataset.v === it.answer) c.classList.add('ms-quiz-choice-card--correct');
-      else if (c === b) c.classList.add('ms-quiz-choice-card--wrong');
-    });
-    $('jq-content').querySelector('.jq-cq-choices').classList.add('is-locked');
-    verdict(ok);
-  }
   // ── 점 찍기 — 다이어그램의 칸(1~4프렛 × 6줄)을 누르면 점 + 그 자리 소리, 같은 자리를 다시 누르면 지움. 한 줄에는 점 하나(다른 프렛을 누르면 옮겨 감).
   //  이미 찍혀 있는 줄은 건드릴 수 없음. 칸 위치는 voicing-canvas.js 기준 치수(기준 폭 440×352): 프렛 칸 폭 60·시작 x 105 / 줄 간격 38.4·1번줄 y 80 / 점 지름 36.48(= 폭의 8.29%)
   let fillSel = {};   // 줄(1~6) → 찍은 프렛
