@@ -146,7 +146,7 @@ function jnyTickTimers() {   // 1초마다 + 앱에 돌아온 순간
     const left = Number(el.dataset.openAt) - now;
     if (left <= 0) ended = true; else el.textContent = jnyFmtLeft(left);
   });
-  if (ended) jnyRedraw();
+  if (ended && !_jnyLaterTimer) jnyRedraw();   // 이미 미뤄 둔 다시 그리기가 있으면 거기서 함께 반영
 }
 function jnyTickStart() {
   clearInterval(_jnyTick);
@@ -238,7 +238,7 @@ function jnyRedraw() {
 function jnyRedrawIfChanged() {
   const nodesEl = document.getElementById('journey-nodes');
   if (!nodesEl || !nodesEl.parentElement.clientWidth) return;   // 다른 탭 — 홈 탭을 열 때 다시 그림(home.js switchTab)
-  if (jnyMapSig() === _jnyDrawnSig) { jnyRenderPromoBtn(); return; }
+  if (jnyMapSig() === _jnyDrawnSig) { clearInterval(_jnyLaterTimer); _jnyLaterTimer = null; jnyRenderPromoBtn(); return; }
   if (jnyMapCovered()) {   // 누르려던 버튼이 사라지거나, 창 뒤에서 연출이 지나가거나, 창 위에 완료 화면이 뜨지 않게
     if (!_jnyLaterTimer) _jnyLaterTimer = setInterval(function () { if (!jnyMapCovered()) jnyRedrawIfChanged(); }, 500);
     return;
