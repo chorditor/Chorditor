@@ -24893,6 +24893,8 @@ html[lang="en"] .combo-v2-sort-sub { display: none; }
   margin-inline: auto;
 }
 .combo-v2-clear-next[hidden] { display: none; }
+/* 차례가 오기 전(투명한) 완주 버튼은 터치를 받지 않음 — [완료]를 두 번 톡톡 누르면 안 보이는 [돌아가기]에 닿아 완주 화면이 지나감. 터치는 오버레이(등장 건너뛰기)로 감 */
+.combo-v2-clear-btn:not(.is-in), .combo-v2-clear-next:not(.is-in) { pointer-events: none; }
 #combo-v2-clear-refund { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }   /* 피크 아이콘 + 문구 */
 #combo-v2-clear-refund[hidden] { display: none; }   /* id 규칙이 hidden(Pro)을 이기지 않게 */
 .combo-v2-clear-refund-icon { height: 20px; width: auto; }
