@@ -49,7 +49,12 @@
 
   // ── 주법 — 이 노드 전용 목록. 소리·칸 마크업은 D11(money-calypso.js)과 같음. s = 칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸, g = 굵은 구분선 간격, cell = 한 칸 길이(ms) ──
   //  ⚠ ca(칼립소, 강세 없음)·s12(6/8 D-DUD-D-DUD-)는 D10·D11의 같은 이름 주법과 별개의 주법(사용자 확정 2026-12-22) — 옛 버전이 아니니 D10·D11에 맞추지 말 것
-  const PATS = window.JnyStrum.PATS;   // 주법 표 = 공용(journey-strum.js)
+  //  ⚠ ca(칼립소, 강세 없음)·s6·s12(6/8 D-DUD-D-DUD-)는 D10·D11의 같은 이름 주법과 별개의 주법(사용자 확정 2026-12-22) — 옛 버전이 아니니 공용 표에 맞추지 말 것
+  const PATS = Object.assign({}, window.JnyStrum.PATS, {   // 나머지 주법 = 공용 표(journey-strum.js)
+    ca: { s: 'D-DU-UDU', acc: [], g: 2, cell: 60000 / 70 / 2, tr: true },
+    s6: { s: 'DDDDDD', acc: [0, 3], g: 3, cell: 60000 / 50 / 3 },
+    s12: { s: 'D-DUD-D-DUD-', acc: [0, 6], g: 6, cell: 60000 / 50 / 6 },
+  });
   const PAT_IDS = ['d8', 'du', 'gh', 'ca', 'w3', 'w6', 's6', 's12'];   // 여정에서 배운 주법 8개(D9 3 · D11 칼립소 · D10 4) — 복습 칸 순서 = 퀴즈 주법 듣기 풀
   const SVG_OPEN = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
   const ICON_DOWN = SVG_OPEN + '><line x1="18.75" y1="5.25" x2="5.25" y2="5.25" stroke-width="6"/><line x1="3.75" y1="5.25" x2="3.75" y2="20.25" stroke-width="3"/><line x1="20.25" y1="5.25" x2="20.25" y2="20.25" stroke-width="3"/></svg>';
