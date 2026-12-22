@@ -84,7 +84,7 @@ function jnyBuildFlat() {
   if (!(jnyMainDone() || jnyDevOpen())) return main;
   return main.concat(JNY_XVIEW.flat.map(function (it) { return Object.assign({ x: true }, it); }));
 }
-function jnyFinalOpen() { return jnyMainDone(); }
+function jnyFinalOpen() { return jnyMainDone() || jnyDevOpen(); }   // DEV: 챌린지 노드 시험용으로 여정을 안 마쳐도 열림(2026-12-22 사용자 지정) — 출시 빌드는 여정 완료 뒤
 let JNY_FLAT = jnyBuildFlat();   // 지도에 그리는 순서(설명·퀴즈·상자 노드 + 추가 노드) — 그릴 때마다 다시(그 사이 메인 여정을 마칠 수 있음)
 function jnyViewOf(it) { return it && it.x ? JNY_XVIEW : JNY_VIEW; }
 // 지도에 보이는 노드 번호 — 추가 노드는 정식 노드 다음 번호부터 이어서(사용자 지정 2026-12-17: 21개면 22부터)
@@ -1042,7 +1042,7 @@ function jnyFocusIfExpired() {
   jnyHomeTouch();
   if (!expired) return;
   let last = -1;
-  JNY_FLAT.forEach(function (it, p) { if (it.type !== 'box' && jnyItemState(it, p) !== 'locked') last = p; });
+  JNY_FLAT.forEach(function (it, p) { if (it.type !== 'box' && !(it.type === 'final' && !jnyMainDone()) && jnyItemState(it, p) !== 'locked') last = p; });   // DEV로만 열린 완결 노드는 들어올 때 스크롤 대상에서 뺌(지금 진행 위치로 가게)
   const node = last >= 0 && nodesEl.querySelector('.journey-node[data-idx="' + last + '"]');
   if (node) jnyScrollToNode(node, true);
 }
