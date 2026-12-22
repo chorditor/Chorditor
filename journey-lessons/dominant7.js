@@ -10,12 +10,12 @@
 // ───────────────────────────────────────────────────────────
 (function () {
   'use strict';
-  const J = window.JourneyLesson;
+  const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
   const FADE_MS = J.FADE_MS, SPREAD_MS = 500;
 
   // ── 코드 데이터 — 기초 9가지(앞 노드와 같은 운지) + 도미넌트7 여섯 코드. 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
-  const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄
+  const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
   function pick(name) {   // 사전은 근음별 목록. 같은 이름의 static·2프렛 운지 중 첫째(B7은 패턴형 x2120x가 먼저라 static으로 거름)
     const root = name.charAt(0);
     return window.chordsLibrary[root].filter(function (e) { return e.name === name && e.source === 'static' && e.slotFret === 2; })[0];
@@ -57,8 +57,8 @@
   }
 
   // ── 소리 ──
-  function strokeMidis(c) { return [5, 4, 3, 2, 1, 0].filter(function (s) { return c.frets[s] !== null; }).map(function (s) { return OPEN_MIDI[s] + c.frets[s]; }); }   // 6→1번줄, X 뺌
-  function ring(id) { J.strum(strokeMidis(chords()[id]), J.audioT0(), 2.2, 1.0); }
+  const strokeMidis = S.midis;
+  function ring(id) { S.ring(chords()[id]); }
   // 다이어토닉 격자·퀴즈 ③ 진행 소리 — 오픈 보이싱(줄 6→1, -1 = 안 침). 열쇠 = C key 이름(5도는 G7). D key는 같은 도수 자리(A7 등)
   const OPEN_STRINGS = [40, 45, 50, 55, 59, 64];
   function fretsToMidis(frets) { const out = []; frets.forEach(function (f, i) { if (f >= 0) out.push(OPEN_STRINGS[i] + f); }); return out; }
@@ -108,9 +108,9 @@
   // 다이어토닉 소리 — C Dm Em F G(7) Am Bdim + 첫 코드 한 번 더(D13과 같은 빠르기). five = 5도 자리 보이싱
   function playDia(five) {
     const t0 = J.audioT0(), lead = J.leadMs(), SLOT = 750, seq = C_NAMES.map(function (c, i) { return i === 4 ? five : c; });
+    S.sequence(seq.concat(seq[0]).map(function (c, k) { return { m: fretsToMidis(VOICINGS[c]), at: k * SLOT / 1000, dur: k === 7 ? 1.7 : 0.72, rel: k === 7 ? 1.0 : 0.4 }; }), t0, S.lectureOut);
     for (let k = 0; k < 8; k++) {
       const i = k % 7;
-      J.strum(fretsToMidis(VOICINGS[seq[i]]), t0 + k * SLOT / 1000, k === 7 ? 1.7 : 0.72, k === 7 ? 1.0 : 0.4, null, null, k === 7 ? null : SLOT / 1000);
       later(function () { hot(i); }, lead + k * SLOT);
     }
     later(function () { hot(-1); }, lead + 8 * SLOT + 400);
@@ -829,7 +829,7 @@
     Promise.resolve().then(function () { return GuitarAudio.resume && GuitarAudio.resume(); }).then(function () { return GuitarAudio.ready && GuitarAudio.ready(); }).catch(function () {}).then(function () {
       if (gen !== play.gen || !qz || qz.quit || qz.over || cur() !== it) return;   // 기다리는 사이 정리·이탈·문제 전환
       const t0 = Tone.now() + 0.08, V = it.key === 'D' ? VOICINGS_D : VOICINGS;
-      names.forEach(function (c, i) { const d = J.chordCut(PLAY_STEP_SEC * 0.92, 0.35, i < names.length - 1 ? PLAY_STEP_SEC : null); GuitarAudio.strumAt(fretsToMidis(V[c]), 0.012, t0 + i * PLAY_STEP_SEC, d[0], d[1]); });
+      S.sequence(names.map(function (c, i) { return { m: fretsToMidis(V[c]), at: i * PLAY_STEP_SEC, dur: PLAY_STEP_SEC * 0.92, rel: 0.35 }; }), t0, S.quizOut);
       play.on = true;
       const btn = $('jq-content').querySelector('.combo-v2-speaker');
       if (btn) btn.classList.add('is-playing');

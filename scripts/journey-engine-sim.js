@@ -92,6 +92,7 @@ run(fs.readFileSync(ROOT + 'chords-library.js', 'utf8'), 'lib');
 ctx.window.chordsLibrary = ctx.window.chordsLibrary || ctx.chordsLibrary;
 ['tab-render.js', 'fret-gesture.js', 'journey-quiz-kit.js', 'journey-lesson-durs.js'].forEach((p) => run(fs.readFileSync(ROOT + p, 'utf8'), p));
 run('var window=this.window; ' + fs.readFileSync(path.resolve(ENGINE), 'utf8'), 'engine');
+if (fs.existsSync(ROOT + 'journey-strum.js')) run('var window=this.window; ' + fs.readFileSync(ROOT + 'journey-strum.js', 'utf8'), 'strum');   // 주법·코드진행 재생 공용
 run('var window=this.window; ' + fs.readFileSync(ROOT + 'journey-lessons/' + name + '.js', 'utf8'), 'node');
 
 // ── 시드 고정 난수(같은 시드 = 같은 동작 순서 → 두 엔진을 똑같이 누름) ──

@@ -9,11 +9,11 @@
 // ───────────────────────────────────────────────────────────
 (function () {
   'use strict';
-  const J = window.JourneyLesson;
+  const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
 
   // ── 코드 데이터 — D5와 같음(E·A·D) + C·G(코드 사전 기본 운지 = 사용자 지정 운지 그대로). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
-  const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄
+  const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
   function pick(root) {
     return window.chordsLibrary[root].filter(function (e) { return e.name === root && e.source === 'static' && e.slotFret === 2; })[0];
   }
@@ -35,14 +35,8 @@
   }
 
   // ── 소리 — 줄 선택: 'all' 6→1번줄 / 'w4' 1~4번줄(D4와 같음: 다운 강세 = 모든 줄, 약세 = 1~4번줄). 안 울리는 줄(X)은 뺌 ──
-  function strokeMidis(c, kind) {
-    const order = kind === 'all' ? [5, 4, 3, 2, 1, 0] : [3, 2, 1, 0];
-    return order.filter(function (s) { return c.frets[s] !== null; }).map(function (s) { return OPEN_MIDI[s] + c.frets[s]; });
-  }
-  // beats: 강박이 다음 강박까지 울릴 박 수(강약 패턴). 약박에서 안 치는 줄(5·6번줄 저음)이 1초 고정 길이로 둘째 박 중간에 사라져 강박이 '뚝' 끊기던 문제(사용자 지적 2026-11-15).
-  //  약박이 다시 치는 줄은 같은 음 재타격 때 엔진(guitar-audio.js _doStrum)이 앞 음을 풀어 줌 — 길게 잡아도 겹쳐 쌓이지 않음
-  function hit(c, kind, mode, beats, cut) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode, null, cut); }   // cut: 코드가 바뀔 때까지 남은 시간(초) — 바뀌는 순간 앞 코드를 끊음(엔진 chordCut)
-  function ring(id) { J.strum(strokeMidis(chords()[id], 'all'), J.audioT0(), 2.2, 1.0); }   // 코드 소리 한 번(길게)
+  const strokeMidis = S.midis;
+  function ring(id) { S.ring(chords()[id]); }   // 코드 소리 한 번(길게)
 
   // ── 다이어그램 — 't' 전환 층(큰 것, 점 4개는 DOM으로 캔버스 위에 겹침 — D4와 같음). 작은 별 층은 A·D·E 세 개를 전환 없이 나란히(점까지 캔버스에 그림, 사용자 지정) ──
   const QD = { x0: 105, fw: 60, y0: 80, sh: 38.4, dot: 36.48 };   // voicing-canvas.js 기준 치수(440×352)
@@ -291,29 +285,18 @@
     const gen = ++songGen, alive = function () { return gen === songGen; };
     if (typeof J.songMix === 'function') J.songMix(SONG_GUITAR_TRIM, SONG_PIANO_GAIN);
     songClear();
-    let n = 0, t0 = J.now(), done;
-    const p = new Promise(function (r) { done = r; });
-    (function tick() {
-      if (!alive() || J.skipping()) { done(); return; }   // 끊긴 재생(건너뛰기·마디 터치로 새로 시작·칸 이동)도 칸을 끝낸 것으로 — 안 그러면 '다음'이 엔진 안전 시간(20초) 뒤에야 켜짐(2026-11-15 점검)
-      const now = J.now();
-      if (now - (t0 + n * BEAT_MS) > BEAT_MS) t0 = now - n * BEAT_MS;   // 일시정지 뒤 복귀처럼 크게 밀렸으면 지금부터 다시 맞춤
-      const b = (startBar * 4 + n) % SONG_BEATS, id = chordAt(b);
+    const start = startBar * 4, at = function (n) { return chords()[chordAt((start + n) % SONG_BEATS)]; };
+    return S.loop(BEAT_MS, function (n) {
+      const b = (start + n) % SONG_BEATS, id = chordAt(b);
       // 강박 = 마디 첫 박 + 코드가 바뀌는 박(마디 안에서 3박째에 코드가 바뀌면 강약강약, 한 마디가 한 코드면 강약약약 — 사용자 지정 2026-11-15).
-      //  법칙이 아니라 이 반주의 선택: 일반적으로 코드가 바뀔 때 강박으로 전환을 확실히 하지만 때에 따라 약박·업 스트로크도 씀(D5 강의 7번 칸에서 그렇게 설명)
+      //  법칙이 아니라 이 반주의 선택: 일반적으로 코드가 바뀔 때 강박으로 전환을 확실히 하지만 때에 따라 약박·업 스트로크도 씀(D5 강의 7번 칸에서 안내)
       const strong = b % 4 === 0 || chordAt(b) !== chordAt(b - 1);
-      const toNext = b % 4 === 0 && chordAt(b + 2) !== id ? 2 : 4 - b % 4;   // 다음 강박까지 박 수(코드가 바뀌는 3박째 강박 또는 다음 마디 첫 박)
-      let toChange = 1;   // 코드가 바뀔 때까지 박 수
-      while (toChange < 8 && chordAt((b + toChange) % SONG_BEATS) === id) toChange++;
-      const cut = toChange * BEAT_MS / 1000;
-      if (strong) hit(chords()[id], 'all', 'acc', toNext, cut); else hit(chords()[id], 'w4', 'weak', 0, cut);
+      const toNext = b % 4 === 0 && chordAt(b + 2) !== id ? 2 : 4 - b % 4;   // 다음 강박까지 박 수(코드가 바뀌는 3박째 강박 또는 다음 마디 첫 박) — 그때까지 울림
+      S.play(strong ? ['all', 'acc', toNext * BEAT_MS] : ['w4', 'weak', 0], at, n, BEAT_MS);
       NOTES.forEach(function (nt) { if (nt.beat === b) J.piano(nt.midi, J.audioT0(), nt.len * BEAT_MS / 1000 * 0.95); });
       later(function () { if (alive()) songMark(b); }, J.leadMs());
-      songTickAt = now;
-      n++;
-      if (n === ready) done();
-      later(tick, Math.max(0, t0 + n * BEAT_MS - J.now()));
-    })();
-    return p;
+      songTickAt = J.now();
+    }, ready, null, alive);
   }
   // 재생을 멈춤(이후 예약 무시)
   function songStop() {

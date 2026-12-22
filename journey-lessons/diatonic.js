@@ -11,7 +11,7 @@
 // ───────────────────────────────────────────────────────────
 (function () {
   'use strict';
-  const J = window.JourneyLesson;
+  const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
   const FADE_MS = J.FADE_MS, SPREAD_MS = 500;   // 음이 줄어들며 열이 벌어지는 전환(엔진 --lec-spread와 같은 값)
 
@@ -198,9 +198,9 @@
     // 7 핵심: 이름 ↔ 번호 ↔ 소리(울리는 열만 파랑), 마지막에 I 한 번 더
     { text: '7개의 다이어토닉 코드를 들어봅시다!', ms: 7020, run: function () {
       const t0 = J.audioT0(), lead = J.leadMs(), SLOT = 750;
+      S.sequence(C_NAMES.concat(C_NAMES[0]).map(function (c, k) { return { m: fretsToMidis(VOICINGS[c]), at: k * SLOT / 1000, dur: k === 7 ? 1.7 : 0.72, rel: k === 7 ? 1.0 : 0.4 }; }), t0, S.lectureOut);
       for (let k = 0; k < 8; k++) {
         const i = k % 7;
-        J.strum(fretsToMidis(VOICINGS[C_NAMES[i]]), t0 + k * SLOT / 1000, k === 7 ? 1.7 : 0.72, k === 7 ? 1.0 : 0.4, null, null, k === 7 ? null : SLOT / 1000);
         later(function () { hot(i); }, lead + k * SLOT);
       }
       later(function () { hot(-1); }, lead + 8 * SLOT + 400);
@@ -223,8 +223,8 @@
         J.songMix(SONG_GUITAR_TRIM, SONG_PIANO_GAIN);
         const t0 = J.audioT0(), lead = J.leadMs(), BEAT_MS = SONG_BEAT * 1000;
         const syl = Array.prototype.slice.call(ly.querySelectorAll('.lec-syl'));
+        S.sequence(SONG_CHORDS.map(function (ch) { return { m: fretsToMidis(VOICINGS[ch[0]]), at: ch[1] * SONG_BEAT, dur: ch[2] * SONG_BEAT * 0.95, rel: 0.6, mode: 'weak' }; }), t0, S.lectureOut);
         SONG_CHORDS.forEach(function (ch) {
-          J.strum(fretsToMidis(VOICINGS[ch[0]]), t0 + ch[1] * SONG_BEAT, ch[2] * SONG_BEAT * 0.95, 0.6, 'weak', null, ch[2] * SONG_BEAT);
           later(function () { hot(SONG_COL[ch[0]]); }, lead + ch[1] * BEAT_MS);
         });
         SONG_MELODY.forEach(function (m, i) {
@@ -496,7 +496,7 @@
     Promise.resolve().then(function () { return GuitarAudio.resume && GuitarAudio.resume(); }).then(function () { return GuitarAudio.ready && GuitarAudio.ready(); }).catch(function () {}).then(function () {
       if (gen !== play.gen || !qz || qz.quit || qz.over || cur() !== it) return;   // 기다리는 사이 정리·이탈·문제 전환
       const t0 = Tone.now() + 0.08;
-      names.forEach(function (c, i) { const d = J.chordCut(PLAY_STEP_SEC * 0.92, 0.35, i < names.length - 1 ? PLAY_STEP_SEC : null); GuitarAudio.strumAt(fretsToMidis((it.key === 'D' ? VOICINGS_D : VOICINGS)[c]), 0.012, t0 + i * PLAY_STEP_SEC, d[0], d[1]); });
+      S.sequence(names.map(function (c, i) { return { m: fretsToMidis((it.key === 'D' ? VOICINGS_D : VOICINGS)[c]), at: i * PLAY_STEP_SEC, dur: PLAY_STEP_SEC * 0.92, rel: 0.35 }; }), t0, S.quizOut);
       play.on = true;
       const btn = $('jq-content').querySelector('.combo-v2-speaker');
       if (btn) btn.classList.add('is-playing');

@@ -157,6 +157,7 @@ vm.runInContext('function jnyCourseKind() { var m = /[?&]course=(comping|soloing
 vm.runInContext(lib, ctx);
 win.chordsLibrary = ctx.window.chordsLibrary || ctx.chordsLibrary;
 ['tab-render.js', 'fret-gesture.js', 'journey-quiz-kit.js'].forEach((p) => vm.runInContext(fs.readFileSync(ROOT + p, 'utf8'), ctx));   // 노드20(guitar-techniques)이 쓰는 공용 부품 — 타브악보·지판 주법 감지
+if (fs.existsSync(ROOT + 'journey-strum.js')) vm.runInContext('var window=this.window; ' + fs.readFileSync(ROOT + 'journey-strum.js', 'utf8'), ctx);   // 주법·코드진행 재생 공용
 vm.runInContext('var window=this.window; ' + src, ctx);
 const def = J.def;
 

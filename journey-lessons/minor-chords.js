@@ -10,11 +10,11 @@
 // ───────────────────────────────────────────────────────────
 (function () {
   'use strict';
-  const J = window.JourneyLesson;
+  const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
 
   // ── 코드 데이터 — D5와 같음(E·A·D) + Am·Dm·Em(코드 사전 기본 운지 = 사용자 지정 운지 그대로). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
-  const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄
+  const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
   function pick(name) {   // 사전은 근음(A·D·E)별 목록 — 마이너도 같은 근음 목록 안에 이름(Am 등)으로 들어 있음
     return window.chordsLibrary[name.charAt(0)].filter(function (e) { return e.name === name && e.source === 'static' && e.slotFret === 2; })[0];
   }
@@ -37,11 +37,8 @@
   }
 
   // ── 소리 — 줄 선택: 'all' 6→1번줄 / 'w4' 1~4번줄(D4와 같음: 다운 강세 = 모든 줄, 약세 = 1~4번줄). 안 울리는 줄(X)은 뺌 ──
-  function strokeMidis(c, kind) {
-    const order = kind === 'all' ? [5, 4, 3, 2, 1, 0] : [3, 2, 1, 0];
-    return order.filter(function (s) { return c.frets[s] !== null; }).map(function (s) { return OPEN_MIDI[s] + c.frets[s]; });
-  }
-  function ring(id) { J.strum(strokeMidis(chords()[id], 'all'), J.audioT0(), 2.2, 1.0); }   // 코드 소리 한 번(길게)
+  const strokeMidis = S.midis;
+  function ring(id) { S.ring(chords()[id]); }   // 코드 소리 한 번(길게)
 
   // ── 다이어그램 — 't' 전환 층(큰 것, 점 4개는 DOM으로 캔버스 위에 겹침 — D4와 같음). 정리 층은 Am·Dm·Em 세 개를 나란히(점까지 캔버스에 그림 — D5 작은 별 층과 같은 배치) ──
   const QD = { x0: 105, fw: 60, y0: 80, sh: 38.4, dot: 36.48 };   // voicing-canvas.js 기준 치수(440×352)

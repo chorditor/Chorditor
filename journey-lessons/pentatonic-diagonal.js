@@ -12,12 +12,12 @@
 // ───────────────────────────────────────────────────────────
 (function () {
   'use strict';
-  const J = window.JourneyLesson;
+  const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
   const FADE_MS = J.FADE_MS;
 
   // ── 코드 데이터 — 기초 9가지 + 도미넌트7 여섯 코드(D14와 같은 운지). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
-  const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄
+  const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
   function pick(name) {   // 사전은 근음별 목록. 같은 이름의 static·2프렛 운지 중 첫째(B7은 패턴형 x2120x가 먼저라 static으로 거름)
     const root = name.charAt(0);
     return window.chordsLibrary[root].filter(function (e) { return e.name === name && e.source === 'static' && e.slotFret === 2; })[0];
@@ -48,11 +48,7 @@
     return [a, b];
   }
   // 줄 선택(D11과 같음): 'all'(기본) 6→1번줄 / 'w4' 1~4번줄 / 'l3' 6~4번줄 / 'u3' 1~3번줄(업). 안 울리는 줄(X)은 뺌
-  function strokeMidis(c, kind) {
-    kind = kind || 'all';
-    const order = kind === 'all' ? [5, 4, 3, 2, 1, 0] : kind === 'w4' ? [3, 2, 1, 0] : kind === 'l3' ? [5, 4, 3] : [0, 1, 2];
-    return order.filter(function (s) { return c.frets[s] !== null; }).map(function (s) { return OPEN_MIDI[s] + c.frets[s]; });
-  }
+  const strokeMidis = S.midis;
   // 다이어토닉 소리 — 오픈 보이싱(줄 6→1, -1 = 안 침). 열쇠 = C key 이름(5도는 G7) — D14와 같음
   const OPEN_STRINGS = [40, 45, 50, 55, 59, 64];
   function fretsToMidis(frets) { const out = []; frets.forEach(function (f, i) { if (f >= 0) out.push(OPEN_STRINGS[i] + f); }); return out; }
@@ -65,8 +61,9 @@
     G7: [-1, 0, 2, 0, 2, 0], Am: [-1, 2, 4, 4, 3, 2], Bdim: [-1, 4, 5, 6, 5, -1],
   };
 
-  // ── 주법 — D11(money-calypso.js)과 같은 데이터·소리·칸 마크업. s = 칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸, g = 굵은 구분선 간격, cell = 한 칸 길이(ms) ──
+  // ── 주법 — 이 노드 전용 목록. 소리·칸 마크업은 D11(money-calypso.js)과 같음. s = 칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸, g = 굵은 구분선 간격, cell = 한 칸 길이(ms) ──
   const Q70 = 60000 / 70, DQ50 = 60000 / 50;
+  //  ⚠ ca(칼립소, 강세 없음)·s12(6/8 D-DUD-D-DUD-)는 D10·D11의 같은 이름 주법과 별개의 주법(사용자 확정 2026-12-22) — 옛 버전이 아니니 D10·D11에 맞추지 말 것
   const PATS = {
     ca: { s: 'D-DU-UDU', acc: [], g: 2, cell: Q70 / 2, tr: true },
     w3: { s: 'DDD', acc: [0], g: 0, cell: Q70 },
@@ -78,16 +75,6 @@
     gh: { s: 'D-DUD-DU', acc: [0, 4], g: 2, cell: Q70 / 2 },
   };
   const PAT_IDS = ['d8', 'du', 'gh', 'ca', 'w3', 'w6', 's6', 's12'];   // 여정에서 배운 주법 8개(D9 3 · D11 칼립소 · D10 4) — 복습 칸 순서 = 퀴즈 주법 듣기 풀
-  const TR_IV = 0.005, TR_REL = 0.1;   // 칼립소 소리 = 코드반주 훈련 값(D11과 같음)
-  function strokeOf(p, i, accOn) {
-    const ch = p.s.charAt(i), k = p.acc.indexOf(i), n = p.s.length;
-    if (ch === '-') return null;
-    if (p.tr) return [ch === 'U' ? 'u3' : 'all', undefined, (n - i) * p.cell, true];
-    if (!p.acc.length) accOn = false;
-    if (accOn && k >= 0) { const nx = k + 1 < p.acc.length ? p.acc[k + 1] : p.acc[0] + n; return ['all', 'acc', (nx - i) * p.cell]; }
-    if (ch === 'U') return ['u3', 'weak', 0];
-    return accOn ? [p.weak || 'w4', 'weak', 0] : ['all', undefined, 0];
-  }
   // 빠르기(D11 퀴즈와 같음) — 4/4 90bpm / 3/4 100bpm / 6/8 50bpm
   const EAR_Q44 = 60000 / 90, EAR_Q34 = 60000 / 100;
   function earPat(p) {
@@ -973,7 +960,7 @@
     Promise.resolve().then(function () { return GuitarAudio.resume && GuitarAudio.resume(); }).then(function () { return GuitarAudio.ready && GuitarAudio.ready(); }).catch(function () {}).then(function () {
       if (gen !== play.gen || !qz || qz.quit || qz.over || cur() !== it) return;   // 기다리는 사이 정리·이탈·문제 전환
       const t0 = Tone.now() + 0.08, V = it.key === 'D' ? VOICINGS_D : VOICINGS;
-      names.forEach(function (c, i) { const d = J.chordCut(PLAY_STEP_SEC * 0.92, 0.35, i < names.length - 1 ? PLAY_STEP_SEC : null); GuitarAudio.strumAt(fretsToMidis(V[c]), 0.012, t0 + i * PLAY_STEP_SEC, d[0], d[1]); });
+      S.sequence(names.map(function (c, i) { return { m: fretsToMidis(V[c]), at: i * PLAY_STEP_SEC, dur: PLAY_STEP_SEC * 0.92, rel: 0.35 }; }), t0, S.quizOut);
       play.on = true;
       const btn = $('jq-content').querySelector('.combo-v2-speaker');
       if (btn) btn.classList.add('is-playing');
@@ -989,11 +976,7 @@
     Promise.resolve(GuitarAudio.resume ? GuitarAudio.resume() : null).catch(function () {}).then(function () { return GuitarAudio.ready(); }).then(function () {
       if (gen !== chordGen || !qz || qz.quit || qz.over || cur() !== it) return;   // 기다리는 사이 하드컷·문제 전환·이탈
       const t0 = Tone.now() + 0.1;
-      for (let b = 0; b < EAR_BARS * p.s.length; b++) {
-        const s = strokeOf(p, b % p.s.length, true);
-        if (s && s[3]) GuitarAudio.strumAt(strokeMidis(c, s[0]), TR_IV, t0 + b * p.cell / 1000, s[2] / 1000, TR_REL, s[1]);
-        else if (s) GuitarAudio.strumAt(strokeMidis(c, s[0]), 0.012, t0 + b * p.cell / 1000, s[2] ? s[2] / 1000 + 0.05 : 1.0, 0.3, s[1]);
-      }
+      S.patternAt(p, c, t0, EAR_BARS);   // 강의와 같은 소리
     });
   }
   // 하드컷(CLAUDE.md 0-7) — 문제 전환·보기 고르기·제출·다시 풀기·오답풀이 진입·완주·이탈. 코드 소리 자동 재생·진행 소리 예약도 함께

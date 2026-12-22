@@ -214,18 +214,10 @@
 
   // ── 소리 ──
   function audioT0() { return Tone.now() + AUDIO_LEAD_S; }
-  // 코드가 바뀌는 순간 앞 코드를 끊음(2026-12-22 사용자 지정) — 실제 기타도 코드를 바꾸는 찰나에 줄이 뮤트됨. 다음 코드까지 cut초 남은 음의 [길이, 릴리스]를 돌려줌.
-  //  예약한 음은 나중에 골라 끊을 수 없어(cutAt은 새 코드까지 막음) 칠 때 길이를 미리 줄임. 줄마다 조금씩 늦게 울리는 만큼(CHORD_CUT_LEAD) 일찍 놓아 마지막 줄도 다음 코드 전에 끝나게
-  const CHORD_CUT_LEAD = 0.06, CHORD_CUT_REL = 0.04;
-  function chordCut(dur, rel, cut) {
-    if (cut == null || dur + (rel || 0) + CHORD_CUT_LEAD <= cut) return [dur, rel];
-    return [Math.min(dur, Math.max(0.05, cut - CHORD_CUT_LEAD)), CHORD_CUT_REL];
-  }
-  function strum(midis, t, dur, rel, mode, iv, cut) {   // mode: 'weak'이면 약한 세기(벨로시티 0.4~0.72, 기본은 0.45~1.0) / iv: 줄 사이 간격(초, 없으면 0.012 — D11 칼립소는 코드반주 훈련 값 0.005) cut: 다음 코드로 바뀔 때까지 남은 시간(초, 없으면 안 끊음 — chordCut)
+  function strum(midis, t, dur, rel, mode, iv) {   // mode: 'weak'이면 약한 세기(벨로시티 0.4~0.72, 기본은 0.45~1.0) / iv: 줄 사이 간격(초, 없으면 0.012 — D11 칼립소는 코드반주 훈련 값 0.005)
     if (fast()) return;
-    const d = chordCut(dur, rel, cut);
     L.sounded = true;
-    GuitarAudio.strumAt(midis, iv == null ? 0.012 : iv, t, d[0], d[1], mode);
+    GuitarAudio.strumAt(midis, iv == null ? 0.012 : iv, t, dur, rel, mode);
   }
   function note(midi, t, dur, rel) {
     if (fast()) return;
@@ -1256,7 +1248,7 @@
     setQuizBack: function (fn) { quizBack = fn || null; },
     $: $, em: em, an: an, wait: wait, later: later, anim: anim, fx: fx, swap: swap, spin: spin, chainSteps: chainSteps,
     zoomable: zoomable,
-    strum: strum, chordCut: chordCut, note: note, piano: piano, audioT0: audioT0,
+    strum: strum, note: note, piano: piano, audioT0: audioT0,
     // 동요 소리 균형(기타 출력 줄임 + 피아노 게인) — 칸이 끝나거나 이탈·건너뛰기에서 엔진이 기타 출력을 되돌림(releaseTrim). 피아노 게인은 샘플러가 새로 만들어질 때 기본값으로
     songMix: function (trim, gain) { if (fast() || typeof GuitarAudio === 'undefined') return; GuitarAudio.setOutputTrim(trim); GuitarAudio.setPianoGain(gain); L.trimmed = true; },
     leadMs: function () { return LEAD_MS; },

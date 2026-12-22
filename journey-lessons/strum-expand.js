@@ -11,12 +11,12 @@
 // ───────────────────────────────────────────────────────────
 (function () {
   'use strict';
-  const J = window.JourneyLesson;
+  const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
   const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(솔로 메인 유저 — 2연음은 솔로 '기초 리듬 훈련'에서 배움, 퀴즈 없음. 사용자 지정 2026-12-18)
 
   // ── 코드 데이터 — 강의 = E, 퀴즈 코드진행 = 작은 별 A키(A·D·E)·G키(G·C·D)·C키(C·F·G). 운지는 앞 노드와 같음. 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
-  const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄
+  const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
   function pick(name) {   // 사전은 근음별 목록 — 마이너도 같은 근음 목록 안에 이름(Am 등)으로 들어 있음
     return window.chordsLibrary[name.charAt(0)].filter(function (e) { return e.name === name && e.source === 'static' && e.slotFret === 2; })[0];
   }
@@ -34,31 +34,16 @@
   }
 
   // ── 소리 — 줄 선택(D4와 같음): 'all' 6→1번줄 / 'w4' 1~4번줄(4→1) / 'l3' 6~4번줄(6→4, 8비트 다운의 약박 — 사용자 지정) / 'u3' 1~3번줄(1→3, 업 스트로크). 안 울리는 줄(X)은 뺌 ──
-  function strokeMidis(c, kind) {
-    const order = kind === 'all' ? [5, 4, 3, 2, 1, 0] : kind === 'w4' ? [3, 2, 1, 0] : kind === 'l3' ? [5, 4, 3] : [0, 1, 2];
-    return order.filter(function (s) { return c.frets[s] !== null; }).map(function (s) { return OPEN_MIDI[s] + c.frets[s]; });
-  }
+  const strokeMidis = S.midis;
   const BEAT_MS = 60000 / 70;   // 70bpm(D4와 같음). 박 = 4분음표, 8비트 한 칸 = 반 박
   const HALF_MS = BEAT_MS / 2;
-  // beats: 강박이 다음 강박까지 울릴 박 수(D4·D5와 같은 이유 — 약박에서 안 치는 5·6번줄 저음이 중간에 '뚝' 끊기지 않게)
-  function hit(c, kind, mode, beats, iv, cut) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode, iv, cut); }   // cut: 코드가 바뀔 때까지 남은 시간(초) — 바뀌는 순간 앞 코드를 끊음(엔진 chordCut)   // iv: 줄 사이 간격(초) — 생략 시 엔진 기본
-  const SLOW_IV = 0.04;   // 줄이 하나씩 들리는 느린 시범(D4와 같은 값)
 
   // ── 주법 — s = 8칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸(0부터, 박의 첫 칸) ──
   //  d8 = 8비트 다운(2·4번째 박 강세 = 3·7번째 칸) / du = 8비트 다운업(1·3번째 박 = 1·5번째 칸) / gh = D-DUD-DU(1·3번째 박) — 사용자 지정
   //  weak = 강세 아닌 다운의 줄 선택(없으면 1~4번줄). 8비트 다운은 낮은 6~4번줄(사용자 지정 2026-11-15)
-  const PATS = { d8: { s: 'DDDDDDDD', acc: [2, 6], weak: 'l3' }, du: { s: 'DUDUDUDU', acc: [0, 4] }, gh: { s: 'D-DUD-DU', acc: [0, 4] } };
+  const PATS = { d8: { s: 'DDDDDDDD', acc: [2, 6], weak: 'l3', cell: HALF_MS }, du: { s: 'DUDUDUDU', acc: [0, 4], cell: HALF_MS }, gh: { s: 'D-DUD-DU', acc: [0, 4], cell: HALF_MS } };
   const PAT_IDS = ['d8', 'du', 'gh'];
-  // 칸 i의 스트로크 → [줄 선택, 세기, 울릴 박 수] 또는 null(헛 스트로크 — 소리 없음). accOn = 강세를 넣어 칠 때
-  //  강세 = 모든 줄('acc', 다음 강세까지 울림) / 강세 아닌 다운 = 1~4번줄 약하게(8비트 다운만 6~4번줄 — PATS weak) / 업 = 1~3번줄 약하게(D4 '업은 대부분 약한 박자') / 강세 없이 칠 땐 다운 = 모든 줄 보통 세기(D4 4비트 다운과 같음)
-  function strokeOf(p, i, accOn) {
-    const ch = p.s.charAt(i), k = p.acc.indexOf(i);
-    if (ch === '-') return null;
-    if (accOn && k >= 0) { const nx = k + 1 < p.acc.length ? p.acc[k + 1] : p.acc[0] + 8; return ['all', 'acc', (nx - i) / 2]; }
-    if (ch === 'U') return ['u3', 'weak', 0];
-    return accOn ? [p.weak || 'w4', 'weak', 0] : ['all', undefined, 0];
-  }
-  function play(p, i, accOn) { const s = strokeOf(p, i, accOn); if (s) hit(chords().E, s[0], s[1], s[2]); }
+  function play(p, i, accOn) { S.play(S.strokeOf(p, i, accOn), chords().E, i, p.cell); }   // E코드 하나로 칸 i
 
   // ── 스트로크 기호 — D4(strum-play.js STRUM_ICON_DOWN/UP)와 같은 도형 ──
   const SVG_OPEN = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
@@ -146,19 +131,7 @@
   }
   function none() { return Promise.resolve(); }
   // 재생 위치 세로선 — D4 sweep과 같음(한 마디에 한 번 왼쪽 → 오른쪽)
-  function sweep(gridId) {
-    const g = $(gridId), ph = g.querySelector('.strum-playhead'), row = g.querySelector('.strum-beat-grid');
-    const a = row.firstElementChild, b = row.lastElementChild;
-    ph.style.transition = 'none';
-    ph.style.top = a.offsetTop + 'px';
-    ph.style.height = a.offsetHeight + 'px';
-    ph.style.left = a.offsetLeft + 'px';
-    ph.style.opacity = '1';
-    void ph.offsetWidth;
-    ph.style.transition = 'left ' + 4 * BEAT_MS + 'ms linear, opacity 0.12s';
-    ph.style.left = (b.offsetLeft + b.offsetWidth) + 'px';
-  }
-  function sweepLater(gridId) { later(function () { sweep(gridId); }, J.leadMs()); }   // 소리와 맞춰 시작
+  function sweepLater(gridId) { S.sweepLater(gridId, 4 * BEAT_MS); }   // 재생 위치 세로선(소리와 맞춰 시작)
   function clearHit() { q('.strum-playhead').forEach(function (ph) { ph.style.transition = 'none'; ph.style.opacity = '0'; }); }
   // 층 준비 — 주법 pid, 강세 기호 켤지
   function prep(pid, accOn) { return function () { paintDiag(); setPat(grid(), PATS[pid], accOn); clearHit(); }; }
@@ -176,22 +149,7 @@
       .then(function () { return wait(HALF_MS + J.leadMs()); }).then(clearHit);
   }
   // 다음으로 넘어갈 때까지 계속 재생(D4 loopTicks 그대로). fn(n) = n번째 틱 / ready = 이만큼 재생하면 "다음" 켜짐(그 뒤로도 계속) / stop = 이만큼 재생하면 멈춤(없으면 계속)
-  function loopTicks(ms, fn, ready, stop) {
-    if (J.skipping()) return Promise.resolve();
-    let n = 0, t0 = J.now(), done;
-    const p = new Promise(function (r) { done = r; });
-    (function tick() {
-      if (J.skipping()) { done(); return; }   // 건너뛰기로 끊긴 재생도 칸을 끝낸 것으로(D4 2026-11-15 점검과 같음)
-      const now = J.now();
-      if (now - (t0 + n * ms) > ms) t0 = now - n * ms;   // 일시정지 뒤 복귀처럼 크게 밀렸으면 지금부터 다시 맞춤
-      fn(n);
-      n++;
-      if (n === ready) done();
-      if (n === stop) return;
-      later(tick, Math.max(0, t0 + n * ms - J.now()));
-    })();
-    return p;
-  }
+  const loopTicks = S.loop;   // 다음으로 넘어갈 때까지 계속 재생
   function loopPat(pid, accOn) {   // 한 마디(8칸) 뒤 "다음" 켜짐
     const p = PATS[pid];
     return loopTicks(HALF_MS, function (n) { const i = n % 8; play(p, i, accOn); if (i === 0) sweepLater('n9-sg'); }, 8);
@@ -231,11 +189,7 @@
     songClear();
     return loopTicks(HALF_MS, function (n) {
       const i = n % 8, m = Math.floor(n / 8) % 4, b = m * 4 + i / 2;   // i = 마디 안 칸(반 박), b = 줄 처음부터 박(칸이 짝수일 때 정수)
-      const st = strokeOf(PATS.gh, i, true);
-      const chAt = function (x) { return SONG_CH_A[Math.floor(x / 8) % 4][x % 8 < 4 ? 0 : 1]; };
-      let toChange = 1;   // 코드가 바뀔 때까지 칸 수
-      while (toChange < 16 && chAt(n + toChange) === chAt(n)) toChange++;
-      if (st) hit(chords()[chAt(n)], st[0], st[1], st[2], null, toChange * HALF_MS / 1000);
+      S.play(S.strokeOf(PATS.gh, i, true), function (x) { return chords()[SONG_CH_A[Math.floor(x / 8) % 4][x % 8 < 4 ? 0 : 1]]; }, n, HALF_MS);
       if (i % 2 === 0) {
         SONG1_NOTES.forEach(function (nt) { if (nt.beat === b) J.piano(nt.midi, J.audioT0(), nt.len * BEAT_MS / 1000 * 0.95); });
         later(function () { songMark(b); }, J.leadMs());
@@ -277,8 +231,8 @@
       { text: '이번엔 ' + em('다운과 업') + '을\n반복해볼 거예요', scene: 'n9-beats:du', run: function () { return show('n9-beats', prep('du', false)); } },
       { text: '다운업을 반복하는 이 동작이\n대부분 주법의 ' + em('기본기') + '가 돼요!', run: function () { return barsPat('du', false, 2); } },
       { text: '기본적으로 다운은 ' + em('줄 전체') + '를,\n업은 ' + em('1~3번줄') + '만 치는 게 정석이에요', run: function () {
-        hotCells([0, 2, 4, 6]); hit(chords().E, 'all', null, null, SLOW_IV);
-        return wait(J.leadMs() + 1200).then(function () { hotCells([1, 3, 5, 7]); hit(chords().E, 'u3', null, null, SLOW_IV); return wait(J.leadMs() + 1200); })
+        hotCells([0, 2, 4, 6]); S.play(['all'], chords().E, 0, HALF_MS, S.SLOW_IV);
+        return wait(J.leadMs() + 1200).then(function () { hotCells([1, 3, 5, 7]); S.play(['u3'], chords().E, 0, HALF_MS, S.SLOW_IV); return wait(J.leadMs() + 1200); })
           .then(function () { hotCells([]); });
       } },
     ]),
@@ -510,10 +464,7 @@
     Promise.resolve(GuitarAudio.resume ? GuitarAudio.resume() : null).catch(function () {}).then(function () { return GuitarAudio.ready(); }).then(function () {
       if (gen !== chordGen || !qz || qz.quit || qz.over || cur() !== it) return;   // 기다리는 사이 하드컷·문제 전환·이탈
       const t0 = Tone.now() + 0.1;
-      for (let b = 0; b < EAR_BARS * 8; b++) {
-        const s = strokeOf(p, b % 8, true);   // 강의와 같은 소리(강세·줄 선택), 헛 스트로크 칸은 소리 없음
-        if (s) GuitarAudio.strumAt(strokeMidis(c, s[0]), 0.012, t0 + b * EAR_HALF / 1000, s[2] ? s[2] * EAR_BEAT / 1000 + 0.05 : 1.0, 0.3, s[1]);
-      }
+      S.patternAt(Object.assign({}, p, { cell: EAR_HALF }), c, t0, EAR_BARS);   // 강의와 같은 소리
     });
   }
   function playQ(it) { playEar(it); }

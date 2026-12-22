@@ -15,12 +15,12 @@
 // ───────────────────────────────────────────────────────────
 (function () {
   'use strict';
-  const J = window.JourneyLesson;
+  const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(솔로 메인 유저의 첫 추가 학습, 여정 구조 개편 2026-12-17) — 도입만 '이번 시간에는 ~을 배워볼게요' 형태로
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
 
   // ── 코드 데이터 — D3와 같음(코드 사전 E·A, A는 사용자 지정 운지 xx234x). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
-  const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄
+  const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
   function pick(root) {
     return window.chordsLibrary[root].filter(function (e) { return e.name === root && e.source === 'static' && e.slotFret === 2; })[0];
   }
@@ -49,17 +49,15 @@
   const ICON_ACC = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="12" viewBox="0 0 18 12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2 2 16 6 2 10"/></svg>';
 
   // ── 소리 — 줄 선택: 'all' 6→1번줄 / 'up6' 1→6번줄(업 스트로크 6줄 전부) / 'w4' 1~4번줄(4→1) / 'u3' 1~3번줄(1→3, 업 스트로크) — 안 울리는 줄(X)은 뺌 ──
-  function strokeMidis(c, kind) {
-    const order = kind === 'all' ? [5, 4, 3, 2, 1, 0] : kind === 'up6' ? [0, 1, 2, 3, 4, 5] : kind === 'w4' ? [3, 2, 1, 0] : [0, 1, 2];
-    return order.filter(function (s) { return c.frets[s] !== null; }).map(function (s) { return OPEN_MIDI[s] + c.frets[s]; });
-  }
+  const strokeMidis = S.midis;
   // mode: 'acc' 강세 / 'weak' 약세 / 없음 = 원래 세기
   // beats: 강박이 다음 강박까지 울릴 박 수(강약 패턴). 약박에서 안 치는 줄(5·6번줄 저음)이 1초 고정 길이로 둘째 박 중간에 사라져 강박이 '뚝' 끊기던 문제(사용자 지적 2026-11-15).
   //  약박이 다시 치는 줄은 같은 음 재타격 때 엔진(guitar-audio.js _doStrum)이 앞 음을 풀어 줌 — 길게 잡아도 겹쳐 쌓이지 않음
-  function hit(c, kind, mode, beats, iv, cut) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode, iv, cut); }   // cut: 코드가 바뀔 때까지 남은 시간(초) — 바뀌는 순간 앞 코드를 끊음(엔진 chordCut)   // iv: 줄 사이 간격(초) — 생략 시 엔진 기본
+  //  kind·beats는 공용 스트로크 형식 그대로. c가 함수면(칸 번호 → 코드) n번째 박부터 앞을 보고 코드가 바뀔 때 앞 코드를 끊음
+  function hit(c, kind, mode, beats, iv, n) { S.play([kind, mode, (beats || 0) * BEAT_MS], c, n || 0, BEAT_MS, iv); }
   //  기호 설명용 느린 스트로크(2026-11-20 사용자 지정: 다운·업 방향의 느낌을 알 수 있게 6줄 전부, 속도만 느리게). 재생 경로는 코드반주 훈련(chordplay-practice.js)·4비트 연습과 같은 strumAt —
   //  줄 사이 간격(STRUM_STROKE_SEC 0.005초)만 키움. 엔진이 줄 간격을 ±50% 흔들므로 너무 크게 잡으면 들쭉날쭉(0.1초에서 그랬음)해서 0.04초
-  const SLOW_IV = 0.04;
+  const SLOW_IV = S.SLOW_IV;
 
   // ── 다이어그램 — 'b' 박자 층, 't' 전환 층, 'f' 마무리 층(셋 다 같은 크기·같은 자리). 점 4개(손가락 1~4번)는 DOM으로 캔버스 위에 겹침 ──
   const QD = { x0: 105, fw: 60, y0: 80, sh: 38.4, dot: 36.48 };   // voicing-canvas.js 기준 치수(440×352) — D3 퀴즈와 같음
@@ -262,19 +260,7 @@
   function none() { return Promise.resolve(); }
   // 재생 위치 세로선 — 코드반주 훈련(_strumTickPlayhead)과 같은 .strum-playhead가 칸 위를 왼쪽→오른쪽으로 한 마디에 한 번 지나감(박이 시작할 때 그 칸의 왼쪽 끝).
   //  훈련 화면은 매 프레임 계산하지만 여기는 마디 시작에 왼쪽 끝으로 놓고 한 마디 길이 선형 전환 하나로 보냄(엔진이 일시정지·건너뛰기에서 CSS 전환을 같이 다룸). r = 칸 줄 번호
-  function sweep(gridId, r) {
-    const g = $(gridId), ph = g.querySelector('.strum-playhead'), rows = g.querySelectorAll('.strum-beat-grid'), row = rows[r || 0];
-    const a = row.firstElementChild, b = row.lastElementChild;
-    ph.style.transition = 'none';
-    ph.style.top = a.offsetTop + 'px';
-    ph.style.height = a.offsetHeight + 'px';
-    ph.style.left = a.offsetLeft + 'px';
-    ph.style.opacity = '1';
-    void ph.offsetWidth;
-    ph.style.transition = 'left ' + 4 * BEAT_MS + 'ms linear, opacity 0.12s';
-    ph.style.left = (b.offsetLeft + b.offsetWidth) + 'px';
-  }
-  function sweepLater(gridId, r) { later(function () { sweep(gridId, r); }, J.leadMs()); }   // 소리와 맞춰 시작
+  function sweepLater(gridId, r) { S.sweepLater(gridId, 4 * BEAT_MS, r); }   // 재생 위치 세로선(소리와 맞춰 시작)
   function clearHit() { q('.strum-playhead').forEach(function (ph) { ph.style.transition = 'none'; ph.style.opacity = '0'; }); }
 
   // 박자 층 준비 — kind 'D' | 'U'(칸 기호), 강세 V는 꺼 둠. 다이어그램은 E(손가락 번호 포함)
@@ -306,21 +292,7 @@
   }
   // 다음으로 넘어갈 때까지 계속 재생. fn(n) = n번째 틱 / ready = 이만큼 재생하면 "다음" 켜짐(그 뒤로도 계속). 시계(performance.now)로 다음 틱을 보정해 밀리지 않음.
   //  "다음"(advance)이 타이머를 전부 지워 멈춤 / 빨리 돌리는 중(J.skipping)이면 재생하지 않고 끝냄(끝없이 예약되는 것 방지)
-  function loopTicks(ms, fn, ready) {
-    if (J.skipping()) return Promise.resolve();
-    let n = 0, t0 = J.now(), done;
-    const p = new Promise(function (r) { done = r; });
-    (function tick() {
-      if (J.skipping()) { done(); return; }   // 건너뛰기로 끊긴 재생도 칸을 끝낸 것으로 — 안 그러면 '다음'이 엔진 안전 시간(20초) 뒤에야 켜짐(2026-11-15 점검)
-      const now = J.now();
-      if (now - (t0 + n * ms) > ms) t0 = now - n * ms;   // 일시정지 뒤 복귀처럼 크게 밀렸으면 지금부터 다시 맞춤
-      fn(n);
-      n++;
-      if (n === ready) done();
-      later(tick, Math.max(0, t0 + n * ms - J.now()));
-    })();
-    return p;
-  }
+  const loopTicks = S.loop;   // 다음으로 넘어갈 때까지 계속 재생
 
   // ── 8비트 드럼(2026-11-20 사용자 지정, 페이즈 2 다운 스트로크 연습) — 코드반주 훈련(chordplay-practice.js)과 같은 드럼 세트 1 '기본 8비트'(킥 1·3박 / 스네어 2·4박 / 하이햇 8분음표 8칸)를 같은 DrumAudio.hit으로 ──
   //  스트로크 틱(70bpm 한 박)마다 그 박의 8분음표 두 칸을 같은 시각에 예약. 스크립트는 이 노드에서만 필요해 강의 페이지 공용 목록에 없음 → 처음 쓸 때 불러옴(D15 pentatonic-forms.js loadBacking과 같은 방식).
@@ -364,9 +336,9 @@
     const first = DIAG.f.id || 'A', seq = [first, first === 'A' ? 'E' : 'A'];
     return loadDrums().then(function () {   // 8비트 드럼(2026-11-20 사용자 지정 — 페이즈 5 다운·업 연습 둘 다)
       return loopTicks(BEAT_MS, function (n) {
-        const b = Math.floor(n / 4) % 2, i = n % 4, id = seq[b], c = chords()[id];
-        const cut = (4 - i) * BEAT_MS / 1000;   // 마디마다 코드가 바뀜
-        if (kind === 'U') hit(c, 'u3', 'weak', 0, null, cut); else if (i === 0) hit(c, 'all', 'acc', 4, null, cut); else hit(c, 'w4', 'weak', 0, null, cut);
+        const b = Math.floor(n / 4) % 2, i = n % 4;
+        const at = function (x) { return chords()[seq[Math.floor(x / 4) % 2]]; };   // 마디마다 코드가 바뀜
+        if (kind === 'U') hit(at, 'u3', 'weak', 0, null, n); else if (i === 0) hit(at, 'all', 'acc', 4, null, n); else hit(at, 'w4', 'weak', 0, null, n);
         drumBeat(i);
         if (i === 0) sweepLater('n4-sgf');
         if (i === 3) later(function () { seqMove('f', seq[(b + 1) % 2], 0.4); }, BEAT_MS * 0.1);

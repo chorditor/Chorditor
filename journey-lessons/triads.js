@@ -8,12 +8,12 @@
 // ───────────────────────────────────────────────────────────
 (function () {
   'use strict';
-  const J = window.JourneyLesson;
+  const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
   const SOLO = /[?&]course=soloing/.test(location.search);   // 솔로연주 비기너 D19 — 도입 둘째 문구만 다름(사용자 지정 2026-11-24)
 
   // ── 코드 데이터 — D7과 같은 여섯 코드(사전 기본 운지). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
-  const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄
+  const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
   const ROOT_PC = { A: 9, D: 2, E: 4 };          // 근음 피치 클래스(0 = C)
   function pick(name) {   // 사전은 근음(A·D·E)별 목록 — 마이너도 같은 근음 목록 안에 이름(Am 등)으로 들어 있음
     return window.chordsLibrary[name.charAt(0)].filter(function (e) { return e.name === name && e.source === 'static' && e.slotFret === 2; })[0];
@@ -30,8 +30,7 @@
   function thirdStr(c) { for (let s = 0; s < 6; s++) { const d = degOf(c, s); if (d === '3' || d === 'b3') return s; } return -1; }   // 3음이 있는 줄(0 = 1번줄) — 여섯 코드 모두 한 줄뿐
 
   // ── 소리 ──
-  function strokeMidis(c) { return [5, 4, 3, 2, 1, 0].filter(function (s) { return c.frets[s] !== null; }).map(function (s) { return OPEN_MIDI[s] + c.frets[s]; }); }   // 6→1번줄, 안 울리는 줄(X) 뺌
-  function ring(id) { J.strum(strokeMidis(chords()[id]), J.audioT0(), 2.2, 1.0); }   // 코드 소리 한 번(길게)
+  function ring(id) { S.ring(chords()[id]); }   // 코드 소리 한 번(길게)
 
   // ── 피아노 건반 C4~D5(흰 건반 9개) — D2(note-names.js)와 같은 부품. 위 = 순번·도수, 아래 = 코드 이름(D2의 온/반 자리) ──
   const KB_LO = 60, KB_HI = 74, KW = 32, KH = 112, BW = 20, KB_W = KW * 9;
