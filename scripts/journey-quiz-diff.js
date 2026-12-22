@@ -50,6 +50,12 @@ function driver(seed) {
     const c = $('jq-content');
     return c.querySelector('#n3q-wrap canvas') || c.querySelector('#n18q-wrap canvas') || c.querySelector('[id$="-neck"]') || c.querySelector('.fb-full-neck') || c.querySelector('#n3q-wrap, .n2-sfb');
   }
+  // 헤드리스 가상 시간에서는 CSS 애니메이션 끝 신호가 안 올 때가 있어 직접 보냄(오버레이 등장·사라짐)
+  function endAnims() {
+    const ov = $('combo-v2-overlay'), list = Array.prototype.slice.call(ov.querySelectorAll('.combo-v2-seq.is-in'));
+    if (ov.classList.contains('is-out')) list.push(ov);
+    list.forEach(function (el) { el.dispatchEvent(new AnimationEvent('animationend')); });
+  }
   function answer() {
     const c = $('jq-content'), key = lastKey = qkey();
     if (window.__gest && window.__gest.enabled()) return gesture();
@@ -57,13 +63,14 @@ function driver(seed) {
     if (cards.length) {
       const fresh = cards.filter(function (x) { return !/(^| )is-/.test(x.className); });   // 이미 고른 짝은 다시 누르면 풀림
       if (fresh.length) cards.splice.apply(cards, [0, cards.length].concat(fresh));
-      const k = known[key] && cards.find(function (x) { return x.dataset.v === known[key]; });
+      const k = known[key] && R() < 0.5 && cards.find   // 알아도 절반은 다시 틀림 — 오답풀이의 다시 풀기 경로를 밟게
+      (function (x) { return x.dataset.v === known[key]; });
       return click(k || cards[Math.floor(R() * cards.length)]);
     }
     const board = findBoard();
     if (!board) return;
     const r = board.getBoundingClientRect();
-    if (known[key] && known[key].length) { known[key].forEach(function (p) { click(board, r.left + p[0] * r.width, r.top + p[1] * r.height); }); return; }
+    if (known[key] && known[key].length && R() < 0.5) { known[key].forEach(function (p) { click(board, r.left + p[0] * r.width, r.top + p[1] * r.height); }); return; }
     const n = 1 + Math.floor(R() * 3);
     for (let i = 0; i < n; i++) click(board, r.left + R() * r.width, r.top + R() * r.height);
   }
@@ -97,10 +104,11 @@ function driver(seed) {
   }
   (async function () {
     await sleep(600);
-    for (let step = 0; step < 260; step++) {
+    let ovn = 0;
+    for (let step = 0; step < 600; step++) {
       if (seed === 3 && step === 7 && !sessionStorage.getItem('__re')) { sessionStorage.setItem('__re', JSON.stringify(log)); location.reload(); return; }
-      if ($('combo-v2-clear-title').textContent === '완주!' && !$('combo-v2-overlay').hidden) { snap('CLEAR:' + $('combo-v2-clear-level').textContent); break; }
-      if (!$('combo-v2-overlay').hidden) { click($('combo-v2-overlay')); await sleep(400); continue; }
+      if (!$('combo-v2-overlay').hidden && !$('combo-v2-clear').hidden) { snap('CLEAR:' + $('combo-v2-clear-level').textContent); break; }
+      if (!$('combo-v2-overlay').hidden) { endAnims(); await sleep(1500); if (++ovn % 40 === 0) log.push('OVERLAY ' + $('combo-v2-overlay').className + ' clear.hidden=' + $('combo-v2-clear').hidden + ' step=' + step); continue; }
       const b = $('jq-btn');
       if (b.textContent === '제출하기') { answer(); await sleep(120); if (!b.disabled) click(b); await sleep(700); learn(); snap('a'); }
       else if (!b.disabled) { click(b); await sleep(400); snap('n'); }

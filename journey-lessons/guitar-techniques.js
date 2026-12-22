@@ -682,7 +682,6 @@
 
   let qGest = null, qMatch = null, techSt = null;
   function render() {
-    if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();   // 문제가 바뀜 → 앞 문제에서 누른 음 하드컷(CLAUDE.md 0-7)
     if (qGest) { qGest.detach(); qGest = null; }
     const it = cur(), box = $('jq-content');
     findSel = {};

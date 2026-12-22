@@ -492,7 +492,6 @@
 
   const PROG_FRET_PX = 10;   // 코드진행 보기 다이어그램의 프렛 번호 글자 크기(실제 화면 px, 사용자 지정 2026-11-15 — 다이어그램 폭과 상관없이 같은 크기)
   function render() {
-    stopSound();   // 앞 문제 소리·예약을 하드컷 — 새 문제는 무음에서 시작(CLAUDE.md 0-7)
     const it = cur(), box = $('jq-content');
     QT.reset();
     $('jq-title').textContent = QZ_TITLES[it.type];
@@ -603,7 +602,7 @@
       render: function () { render(); },
       title: function (it) { return QZ_TITLES[it.type]; },
       submit: function () { if (cur().type === 'fill' && QT.count()) fillJudge(); },
-      stop: stopSound,
+      stop: stopSound, stopCuts: true,
     });
   }
 

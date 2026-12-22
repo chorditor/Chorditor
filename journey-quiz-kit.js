@@ -164,6 +164,7 @@
   // 소리 하드컷 — 문제 전환·보기 선택·오답풀이 진입·완주·이탈(CLAUDE.md 0-7)
   function stopSound() {
     if (D && typeof D.stop === 'function') { try { D.stop(); } catch (e) {} }
+    if (D && D.stopCuts) return;   // 노드의 stop이 이미 하드컷까지 함 — 두 번 끊지 않음(panic은 샘플러를 새로 만듦)
     if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();
   }
 

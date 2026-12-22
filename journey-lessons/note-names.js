@@ -440,7 +440,6 @@
   }
 
   function render() {
-    if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();   // 문제가 바뀜 → 앞 문제에서 누른 음 하드컷(CLAUDE.md 0-7)
     const it = cur(), box = $('jq-content');
     findSel = {};
     $('jq-title').textContent = QZ_TITLES[it.type];

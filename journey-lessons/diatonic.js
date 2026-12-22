@@ -443,7 +443,6 @@
 
   let pairSel = null, pairs = [], fillSel = null;
   function render() {
-    stopSound();   // 앞 문제 소리·예약을 하드컷 — 새 문제는 무음에서 시작(CLAUDE.md 0-7)
     pairSel = null; pairs = []; fillSel = null;
     const it = cur(), box = $('jq-content');
     $('jq-review-badge').hidden = qz.phase !== 'review';
@@ -538,7 +537,7 @@
   function retry() {
     stopSound();
     const it = cur();
-    if (!$('jq-content').querySelector(it.type === 'pair' ? '.jq-pairs' : '#jq-blanks')) { render(); return; }   // 이어 풀기로 막 들어옴(화면이 없음) — 같은 문제를 새로 그림
+    if (!$('jq-content').querySelector(it.type === 'pair' ? '.jq-pairs' : '#jq-blanks')) { K.api.render(); return; }   // 이어 풀기로 막 들어옴(화면이 없음) — 같은 문제를 새로 그림
     qz.judged = false;
     qz.canRetry = false;
     if (it.type === 'pair') {
@@ -572,7 +571,7 @@
       submit: function () { const it = cur(); stopSound(); if (it.type === 'pair') pairJudge();
       else if (fillSel != null) fillJudge(); },
       retry: function () { retry(); },
-      stop: stopSound,
+      stop: stopSound, stopCuts: true,
     });
   }
 

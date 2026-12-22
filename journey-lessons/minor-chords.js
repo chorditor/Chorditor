@@ -457,7 +457,6 @@
   }
 
   function render() {
-    stopSound();   // 앞 문제 소리·예약을 하드컷 — 새 문제는 무음에서 시작(CLAUDE.md 0-7)
     const it = cur(), box = $('jq-content');
     QT.reset();
     $('jq-title').textContent = QZ_TITLES[it.type];
@@ -522,7 +521,7 @@
       render: function () { render(); },
       title: function (it) { return QZ_TITLES[it.type]; },
       submit: function () { if (cur().type === 'fill' && QT.count()) fillJudge(); },
-      stop: stopSound,
+      stop: stopSound, stopCuts: true,
     });
   }
 

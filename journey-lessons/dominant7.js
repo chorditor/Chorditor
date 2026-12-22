@@ -740,7 +740,6 @@
 
   let pairSel = null, pairs = [], dfSel = null, b7Miss = [];
   function render() {
-    stopSound();   // 앞 문제 소리·예약을 하드컷 — 새 문제는 무음에서 시작(CLAUDE.md 0-7)
     const it = cur(), box = $('jq-content');
     QT.reset(); pairSel = null; pairs = []; dfSel = null; b7Miss = [];
     $('jq-title').textContent = it.type === 'dfill' && it.reverse ? QZ_TITLES.dfillRev : QZ_TITLES[it.type];
@@ -908,7 +907,7 @@
   function retry() {
     stopSound();
     const it = cur();
-    if (!$('jq-content').querySelector(it.type === 'pair' ? '.jq-pairs' : '#jq-blanks')) { render(); return; }   // 이어 풀기로 막 들어옴(화면이 없음)
+    if (!$('jq-content').querySelector(it.type === 'pair' ? '.jq-pairs' : '#jq-blanks')) { K.api.render(); return; }   // 이어 풀기로 막 들어옴(화면이 없음)
     qz.judged = false;
     qz.canRetry = false;
     if (it.type === 'pair') {
@@ -946,8 +945,8 @@
       submit: function () { const it = cur(); if (it.type === 'fill' && QT.count()) fillJudge();
       else if (it.type === 'pair') { stopSound(); pairJudge(); }
       else if (it.type === 'dfill' && dfSel != null) { stopSound(); dfJudge(); } },
-      retry: function () { const t = cur().type; if (t === 'pair' || t === 'dfill') retry(); else render(); },
-      stop: stopSound,
+      retry: function () { const t = cur().type; if (t === 'pair' || t === 'dfill') retry(); else K.api.render(); },
+      stop: stopSound, stopCuts: true,
       accept: acceptSaved,
       extra: { course: SOLO ? 'soloing' : 'comping' },
     });
