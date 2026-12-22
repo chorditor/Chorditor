@@ -681,7 +681,9 @@
     if (typeof GuitarAudio === 'undefined') return;
     const down = strokeMidis(chords()[name], 'all');
     const midis = dir === 'U' ? down.slice().reverse() : down;
+    const gen = patGen;
     if (GuitarAudio.resume) { try { await GuitarAudio.resume(); } catch (e) {} }
+    if (gen !== patGen) return;   // 기다리는 사이 하드컷됨(문제 전환·보기 선택·이탈) → 앞 문제 소리라 내지 않음(CLAUDE.md 0-7)
     GuitarAudio.strumNotes(midis, EAR_GAP);
   }
   // 주법 듣기 — 강의와 같은 소리(강의 hit와 같은 줄 선택·세기·strumAt 경로, 노드 9 주법 듣기 playEar와 같은 방식), 두 마디. 빠르기는 이 노드 강의와 같은 70bpm(BEAT_MS)
