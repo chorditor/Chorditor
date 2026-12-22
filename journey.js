@@ -492,7 +492,6 @@ function _jnyBoostAcct() { return (typeof getStoredAuth === 'function' && getSto
 function _jnyBoostSeen(prefix) { try { return !!localStorage.getItem(prefix + _jnyBoostAcct()); } catch (e) { return false; } }
 function _jnyBoostMarkSeen(prefix) { try { localStorage.setItem(prefix + _jnyBoostAcct(), String(Date.now())); } catch (e) {} }
 function _jnyIsPro() { return typeof getPlan === 'function' && getPlan() === 'pro'; }
-function _jnyBoostGroup() { try { return localStorage.getItem(JNY_BOOST_GROUP_LS) || null; } catch (e) { return null; } }   // 2×2 실험 그룹(shared.js가 저장)
 // 시작 안내 대상 = 이번 버전(부스트 무료화, 1.5.1~)에서 부스트를 처음 받은 신규 가입자. 두 조건 모두:
 //  ① 부스트 시작 시각 ≥ 이 기기에서 1.5.1을 처음 연 시각(서버 시각으로 환산, 여유 10분) — 1.5.0 때 이미 부스트를 받은 유저 제외
 //  ② 부스트 시작 − 가입 < 24시간 — 1.5.0을 건너뛰고 1.5.1에서 처음 부스트를 받는 기존 가입자 제외
@@ -617,7 +616,7 @@ function jnyShowBoostIntro(o) {
   const force = !!(o && o.force);
   const days = jnyBoostDays();
   if (!force) _jnyBoostMarkSeen(JNY_BOOST_INTRO_SEEN);   // 띄우는 순간 기록(중간에 앱이 꺼져도 다시 뜨지 않게)
-  jnyTrack('journey_boost_intro_viewed', { boost_days: days, group: _jnyBoostGroup(), forced: force });
+  jnyTrack('journey_boost_intro_viewed', { boost_days: days, forced: force });
   const html =
     '<div class="combo-v2-skip-main"><div class="combo-v2-welcome-body">'
     + '<img src="image/boost_fire.png" alt="" class="boost-screen-fire">'
@@ -643,7 +642,7 @@ function jnyShowBoostEnd(o) {
   const days = jnyBoostDays();
   if (!force) _jnyBoostMarkSeen(JNY_BOOST_END_SEEN);
   jnyRenderBoost();   // 종료 안내가 뜨는 즉시 홈의 0:00:00:00 불꽃을 지움
-  jnyTrack('journey_boost_end_viewed', { boost_days: days, group: _jnyBoostGroup(), trigger: trigger, forced: force });
+  jnyTrack('journey_boost_end_viewed', { boost_days: days, trigger: trigger, forced: force });
   const html =
     '<div class="combo-v2-skip-main"><div class="combo-v2-welcome-body">'
     + '<img src="image/boost_fire.png" alt="" class="boost-screen-fire boost-screen-fire--out">'   // 꺼지는 불꽃 — 같은 불꽃 이미지가 팝 → 흔들림 → 작아지며 회색(CSS, 2026-12-01). 로티를 받으면 이 자리만 교체
@@ -658,14 +657,14 @@ function jnyShowBoostEnd(o) {
     + '</div>';
   const st = _jnyBoostScreenOpen(html, {
     cls: 'boost-screen--end', seqMs: JNY_BOOST_END_SEQ_MS,
-    onClose: function (how) { jnyTrack('journey_boost_end_action', { boost_days: days, group: _jnyBoostGroup(), action: how, forced: force }); },
+    onClose: function (how) { jnyTrack('journey_boost_end_action', { boost_days: days, action: how, forced: force }); },
     onTap: function (e) {
       const b = e.target.closest('[data-act]');
       if (!b) { st.skip(); return; }
       if (b.dataset.act === 'pro') {
         if (typeof _playConfirmSfx === 'function') _playConfirmSfx();
         st.close('pro');
-        st.done.then(function () { if (typeof openPlanSheet === 'function') openPlanSheet('boost_end', { boost_days: days, group: _jnyBoostGroup() }); });
+        st.done.then(function () { if (typeof openPlanSheet === 'function') openPlanSheet('boost_end', { boost_days: days }); });
       } else {
         if (typeof _playSfx === 'function') _playSfx('cancel.mp3');   // 건너뛰기 테스트 [취소]와 같은 소리
         st.close('dismiss');

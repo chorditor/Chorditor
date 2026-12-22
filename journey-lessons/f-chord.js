@@ -411,16 +411,17 @@
   // ═══════════════════════════════════════════════════════════════
   const QZ_STAR_CFG = { 1: { n: 15, pick: 8, prog: 7 }, 2: { n: 20, pick: 10, prog: 10 }, 3: { n: 20, pick: 10, prog: 10 } };   // 별 → 문제 수 / 유형별 문제 수
   const QZ_REFUND_EVERY = 5;      // 정답 이만큼마다
-  function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 3; }   // 정답 5개마다 돌려주는 수 — 기본 3(2026-12-02, 이전 4), 서버 배정 +3 75% / +4 25%(shared.js jnyQuizRefund)
-  function netCost() { return Math.max(0, qz.qs.length - qzRefundAmount() * Math.floor(qz.qs.length / QZ_REFUND_EVERY)); }   // 퀴즈 1회 최종 순소모 = 5문제당 (5 − 환급량) — +4면 1, +3이면 2
+  function qzRefundAmount() { return jnyQuizRefundAt(qz, qz.correct / QZ_REFUND_EVERY - 1); }   // 이번에 돌려줄 수 — 환급할 때마다 80% 4개 / 20% 3개(shared.js jnyQuizRefunds)
+  function netCost() { return jnyQuizNetCost(qz); }   // 퀴즈 1회 최종 순소모 = 문제 수 − 뽑힌 환급 합계
   const STARS_KEY = jnyKey('jnyStars');   // 1.5.3: 과정별 진행 기록(shared.js jnyKey — 주소의 course)
   const NODE_ID = 'f-chord';
   let qz = null;   // 세션 { star, qs, idx, wrong[], phase: 'main'|'review', rvPos, done, judged, canRetry, paid{}, correct, refunded, short }
   // ── 이어 풀기 — 새로고침·앱 종료·백그라운드 뒤에도 하던 퀴즈를 그 문제부터. 문제(순서·보기·짝)·진행·틀린 목록·피크 지불 기록을 이 기기에 저장 ──
   //  X로 나가도 저장(2026-11-27). 완주하면 지움. 마지막으로 답한 지 24시간이 지났거나 저장분의 별이 지금 풀 별과 다르면 버림
-  const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'at', 'boost'];   // boost = 이 퀴즈를 부스트 중에 시작했는지(끝까지 유지)
+  const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'refunds', 'at', 'boost'];   // boost = 이 퀴즈를 부스트 중에 시작했는지(끝까지 유지)
   function sessSave() {
     if (!qz || qz.over || qz.quit) return;
+    jnyQuizRefunds(qz);   // 환급 값을 저장 전에 확정
     const o = { node: NODE_ID };
     SESS_FIELDS.forEach(function (k) { o[k] = qz[k]; });
     jnyQuizSessWrite(NODE_ID, o);

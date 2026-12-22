@@ -122,9 +122,9 @@
 
   // ═══════════════════════════ 퀴즈 엔진 ═══════════════════════════
   const QZ_REFUND_EVERY = 5;      // 정답 이만큼마다
-  function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 3; }   // 정답 5개마다 돌려주는 수 — 기본 3(2026-12-02, 이전 4), 서버 배정 +3 75% / +4 25%(shared.js jnyQuizRefund)
+  function qzRefundAmount() { return jnyQuizRefundAt(qz, qz.correct / QZ_REFUND_EVERY - 1); }   // 이번에 돌려줄 수 — 환급할 때마다 80% 4개 / 20% 3개(shared.js jnyQuizRefunds)
   const STARS_KEY = jnyKey('jnyStars');   // 1.5.3: 과정별 진행 기록(shared.js jnyKey — 주소의 course)
-  const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'at', 'boost'];   // boost = 이 퀴즈를 부스트 중에 시작했는지(끝까지 유지)
+  const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'refunds', 'at', 'boost'];   // boost = 이 퀴즈를 부스트 중에 시작했는지(끝까지 유지)
   const DEFAULT_TITLE = '알맞은 답을 고르세요';
   let D = null, qz = null, submitFn = null, bound = false;
 
@@ -138,6 +138,7 @@
   }
   function sessSave() {
     if (!qz || qz.over || qz.quit) return;
+    jnyQuizRefunds(qz);   // 환급 값을 저장 전에 확정
     const o = { node: D.nodeId };
     SESS_FIELDS.forEach(function (k) { o[k] = qz[k]; });
     jnyQuizSessWrite(D.nodeId, o);
@@ -156,7 +157,7 @@
   }
   function sessClear() { jnyQuizSessRemove(D.nodeId); }
   function isPro() { return (typeof getPlan === 'function' && getPlan() === 'pro') || (typeof jnyQuizBoost === 'function' && jnyQuizBoost(qz)); }   // Pro 또는 부스트 중에 시작한 퀴즈 — 피크 소모·환급 없음(shared.js jnyQuizBoost, 2026-12-01)
-  function netCost() { return Math.max(0, qz.qs.length - qzRefundAmount() * Math.floor(qz.qs.length / QZ_REFUND_EVERY)); }   // 퀴즈 1회 순소모 = 5문제당 (5 − 환급량) — +4면 1, +3이면 2
+  function netCost() { return jnyQuizNetCost(qz); }   // 퀴즈 1회 최종 순소모 = 문제 수 − 뽑힌 환급 합계
 
   // 소리 하드컷 — 문제 전환·보기 선택·오답풀이 진입·완주·이탈(CLAUDE.md 0-7)
   function stopSound() {

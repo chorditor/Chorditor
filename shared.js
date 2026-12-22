@@ -1749,60 +1749,39 @@ async function consumePeakInQuiz(cost, source) {
   return local.balance >= cost;
 }
 
-// ── 2×2 관찰 실험(2026-11-27, supabase/experiment_refund_boost.sql) — 퀴즈 환급(+4/+3) × 부스트(7일/1일) ──
-// 서버 get_or_start_boost가 부스트를 처음 시작할 때 그룹을 배정하고 refund를 돌려줌 → 이 기기에 저장해 퀴즈가 읽음.
-// 홈(journey.js jnyFetchBoost)과 퀴즈 화면(journey-lesson.js)에서 부름. 값이 없으면(비로그인·첫 응답 전) 3
-// 2026-12-02: 환급은 별도 실험 refund_2026_12로 다시 배정 — +3 75% / +4 25%(supabase/experiment_refund_75_25_20261202.sql). 부스트 길이는 2×2 배정 그대로
-const JNY_QUIZ_REFUND_KEY = 'chorditor_quiz_refund';
-function jnyQuizRefund() {
-  let n = 3;
-  try { n = parseInt(localStorage.getItem(JNY_QUIZ_REFUND_KEY), 10); } catch (_) {}
-  return n >= 1 && n <= 4 ? n : 3;
+// ── 여정 퀴즈 피크 환급(2026-12-22 사용자 확정 — 환급·부스트 실험 종료) ──
+//  문제를 풀 때 1개 소모(전 유저 같음). 정답 5개마다 돌려주는 수는 환급할 때마다 뽑음: 80% = 4개, 20% = 3개.
+//  퀴즈 1회 분량을 한 번에 뽑아 qz.refunds에 두고 이어 풀기 기록(SESS_FIELDS)에 저장 — 껐다 켜도 같은 값
+const JNY_REFUND_EVERY = 5;          // 정답 이만큼마다 환급(노드·키트의 QZ_REFUND_EVERY와 같은 값)
+const JNY_REFUND_HIGH_RATE = 0.8;    // 4개를 돌려받을 확률
+function jnyQuizRefunds(qz) {
+  if (!Array.isArray(qz.refunds)) qz.refunds = Array.from({ length: Math.floor(qz.qs.length / JNY_REFUND_EVERY) }, () => (Math.random() < JNY_REFUND_HIGH_RATE ? 4 : 3));
+  return qz.refunds;
 }
-// 서버 응답 처리 — 환급량·부스트 시각 저장 + 처음 배정된 순간 experiment_assigned 한 번
-//  부스트 시각(종료·시작·가입·길이·시계 차)도 여기서 저장 — 홈(jnyFetchBoost)을 거치지 않고 퀴즈 화면에서 먼저 받은 경우에도
-//  퀴즈가 부스트 여부를 알 수 있게(2026-12-01 학습 부스트 무료화). 신규 가입 판단(시작 − 가입 < 24시간)에 가입 시각을 씀(없으면 '0' = 기존 배정 없음)
+function jnyQuizRefundAt(qz, k) { return jnyQuizRefunds(qz)[k] || 0; }   // k번째(0부터) 환급 개수
+function jnyQuizNetCost(qz) { return Math.max(0, qz.qs.length - jnyQuizRefunds(qz).reduce((a, b) => a + b, 0)); }   // 퀴즈 1회 최종 순소모
+// 서버 get_or_start_boost 응답 처리 — 학습 부스트 시각 저장. 홈(journey.js jnyFetchBoost)과 퀴즈 화면(journey-lesson.js)에서 부름
+//  홈을 거치지 않고 퀴즈 화면에서 먼저 받은 경우에도 퀴즈가 부스트 여부를 알 수 있게(2026-12-01 학습 부스트 무료화).
+//  신규 가입 판단(시작 − 가입 < 24시간)에 가입 시각을 씀(없으면 '0')
 function jnyApplyBoostResult(r) {
   if (!r || !r.ok) return;
-  if (typeof r.refund === 'number') { try { localStorage.setItem(JNY_QUIZ_REFUND_KEY, String(r.refund)); } catch (_) {} }
   try {
     if (r.end) localStorage.setItem(JNY_BOOST_END_LS, String(r.end));
     if (typeof r.start === 'number') localStorage.setItem(JNY_BOOST_SRV_START_LS, String(r.start));
-    if (typeof r.start === 'number' && r.end) localStorage.setItem('chorditor_boost_days', String(Math.max(1, Math.round((r.end - r.start) / 86400000))));   // 부스트 길이(2×2 실험: 1일·7일)
+    if (typeof r.start === 'number' && r.end) localStorage.setItem('chorditor_boost_days', String(Math.max(1, Math.round((r.end - r.start) / 86400000))));   // 부스트 길이(일)
     if (typeof r.now === 'number') localStorage.setItem(JNY_SKEW_LS, String(r.now - Date.now()));
     localStorage.setItem(JNY_BOOST_SIGNUP_LS, String(typeof r.signup_at === 'number' ? r.signup_at : 0));
-    localStorage.setItem(JNY_BOOST_GROUP_LS, r.group || '');   // 2×2 실험 그룹(A~D, 미배정이면 빈 값) — 안내 화면 이벤트에 같이 남김
     const uid = getStoredAuth().userId;
     if (uid) localStorage.setItem(JNY_BOOST_UID_LS, uid);       // 위 값들의 주인 계정 — 한 기기에서 계정을 바꾸면 새 응답 전까지 쓰지 않음(jnyBoostMine)
   } catch (_) {}
-  // 환급 실험(refund_2026_12)에 처음 배정된 순간 한 번
-  if (r.refund_assigned && r.refund_experiment && typeof analytics !== 'undefined') {
-    analytics.track('refund_assigned', {
-      experiment: r.refund_experiment, group: r.refund_group, refund: r.refund,
-      boost_group: r.group || null, boost_days: r.boost_days || null,
-      peak_visible: (_peakState.balance || 0) + _peakRefundPending(),
-      plan: getPlan(),
-    });
-  }
-  if (r.assigned && r.experiment && typeof analytics !== 'undefined') {
-    let cleared = 0;
-    try { JNY_KINDS.forEach(k => { const st = _jnyMap(jnyKey('jnyStars', k)); cleared += Object.keys(st).filter(id => st[id] >= 3).length; }); } catch (_) {}   // 1.5.3: 과정별 기록 합계
-    analytics.track('experiment_assigned', {
-      experiment: r.experiment, group: r.group, refund: r.refund, boost_days: r.boost_days,
-      signup_at: r.signup_at ? new Date(r.signup_at).toISOString() : null,
-      peak_visible: (_peakState.balance || 0) + _peakRefundPending(),   // 배정 순간 화면 피크 수(잔액 + 환급 대기분)
-      nodes_cleared: cleared,                                          // 퀴즈 3까지 끝낸 노드 수(이 기기 기록)
-      plan: getPlan(),
-    });
-  }
 }
-// 여정 퀴즈 시작·이탈 이벤트(2026-11-27 실험 분석 — 이어 풀기율·중도 포기율). 공용 퀴즈 코드와 노드 파일이 같은 속성으로 남김
+// 여정 퀴즈 시작·이탈 이벤트(이어 풀기율·중도 포기율). 공용 퀴즈 코드와 노드 파일이 같은 속성으로 남김
 function jnyQuizTrack(name, nodeId, qz, extra) {
   if (typeof analytics === 'undefined' || !qz) return;
   analytics.track(name, Object.assign({
     node_id: nodeId, quiz_k: qz.star, phase: qz.phase, idx: qz.idx, done: qz.done,
-    total: qz.qs ? qz.qs.length : null, wrong: qz.wrong ? qz.wrong.length : 0, refund: jnyQuizRefund(),
-    boost: jnyQuizBoost(qz),   // 이 퀴즈가 부스트(무료) 퀴즈인가 — 시작 때 정한 값(2026-12-01). 실험 분석에서 무료·유료 퀴즈를 나눔
+    total: qz.qs ? qz.qs.length : null, wrong: qz.wrong ? qz.wrong.length : 0, refund_total: qz.qs ? jnyQuizRefunds(qz).reduce((a, b) => a + b, 0) : null,
+    boost: jnyQuizBoost(qz),   // 이 퀴즈가 부스트(무료) 퀴즈인가 — 시작 때 정한 값(2026-12-01). 분석에서 무료·유료 퀴즈를 나눔
     course_kind: new URLSearchParams(location.search).get('course'),
     extra: jnyExtraPage(),   // 추가 노드(다른 여정 내용)에서 푼 퀴즈인가 — 여정 구조 개편 2026-12-17
   }, extra || {}));
@@ -1819,11 +1798,10 @@ async function jnyRefreshQuizRefund() {
 //  홈(journey.js)과 퀴즈 화면(journey-quiz-kit.js·노드 파일)이 같이 쓰므로 여기 둔다.
 const JNY_BOOST_END_LS = 'chorditor_boost_end';           // 서버 종료 시각(ms)
 const JNY_BOOST_SRV_START_LS = 'chorditor_boost_srv_start'; // 서버 시작 시각(ms)
-const JNY_BOOST_SIGNUP_LS = 'chorditor_boost_signup';      // 가입 시각(ms, 실험 배정 기록) — '0' = 알 수 없음/기존 배정 없음
+const JNY_BOOST_SIGNUP_LS = 'chorditor_boost_signup';      // 가입 시각(ms) — '0' = 알 수 없음/기존 배정 없음
 const JNY_BOOST_DEV_START_LS = 'chorditor_boost_start';    // dev 전용: 기기 기준 시작 시각
 const JNY_SKEW_LS = 'jnyClockSkew';                         // 서버 시각 − 기기 시각(ms) — journey.js JNY_SKEW_KEY와 같은 키
 const JNY_BOOST_UID_LS = 'chorditor_boost_uid';           // 위 값들을 받은 계정 id(1.5.0이 저장한 옛 값엔 없음)
-const JNY_BOOST_GROUP_LS = 'chorditor_boost_group';       // 2×2 실험 그룹(A~D)
 const JNY_BOOST_FREE_SINCE_LS = 'chorditor_boost_free_since';   // 이 기기에서 부스트 무료화 버전(1.5.1~)을 처음 연 시각 — 시작 안내 대상 판정(journey.js jnyBoostIntroDue)
 const JNY_BOOST_DEV_MS = 7 * 24 * 60 * 60 * 1000;
 try { if (!localStorage.getItem(JNY_BOOST_FREE_SINCE_LS)) localStorage.setItem(JNY_BOOST_FREE_SINCE_LS, String(Date.now())); } catch (_) {}   // 모든 페이지가 shared.js를 먼저 불러오므로 첫 실행 때 한 번 찍힘(가입·부스트 시작보다 먼저)
