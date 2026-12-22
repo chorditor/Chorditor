@@ -45,18 +45,11 @@
   //  D9 주법(퀴즈 주법 듣기에 같이 나옴): d8 = 8비트 다운(2·4박 강세, 약박 6~4번줄) / du = 8비트 다운업 / gh = D-DUD-DU
   const Q70 = 60000 / 70, DQ50 = 60000 / 50;   // 3/4·4/4의 박(4분음표, 70bpm) / 6/8의 박(점4분음표 = 세 칸, 50bpm)
   const E30 = 60000 / 30 / 3;   // 고요한 밤 빠르기 — 6/8 점4분음표 30bpm의 8분음표(약 667ms, 2026-11-21 40 → 30bpm). 헛 스트로크 주법 시연(s12L)도 이 빠르기(사용자 지정 2026-11-21)
-  const PATS = {
-    w3: { s: 'DDD', acc: [0], g: 0, cell: Q70 },
-    w6: { s: 'D-DUDU', acc: [0], g: 2, cell: Q70 / 2 },
-    s6: { s: 'DDDDDD', acc: [0, 3], mid: [3], g: 3, cell: DQ50 / 3 },   // 강약약중약약(사용자 지정 2026-11-21) — mid = 중간 강세 칸
-    s12: { s: 'D--UDUD--UDU', acc: [0, 6], mid: [6], g: 6, cell: DQ50 / 6 },   // 2026-11-21 사용자 지정 D - - UDU | D - - UDU(이전 D-DUD-D-DUD- → D--UDUD--UDU)
+  const PATS = Object.assign({   // 주법 표 = 공용(journey-strum.js) + 이 노드 강의에서만 쓰는 셋
     s12L: { s: 'D--UDUD--UDU', acc: [0, 6], mid: [6], g: 6, cell: E30 / 2 },   // 강의 시연·고요한 밤 — s12와 같은 주법, 노래 빠르기(퀴즈는 s12 그대로)
     e6: { s: 'DDDDDD', acc: [], g: 0, cell: DQ50 / 3 },   // 6/8 첫 소개 — 8분음표 6개(묶음 없이)
     e6g2: { s: 'DDDDDD', acc: [], g: 2, cell: DQ50 / 3 },   // 묶음 비교 — 3/4처럼 2개씩
-    d8: { s: 'DDDDDDDD', acc: [2, 6], g: 2, cell: Q70 / 2, weak: 'l3' },
-    du: { s: 'DUDUDUDU', acc: [0, 4], g: 2, cell: Q70 / 2 },
-    gh: { s: 'D-DUD-DU', acc: [0, 4], g: 2, cell: Q70 / 2 },
-  };
+  }, window.JnyStrum.PATS);
   const PAT_IDS = ['w3', 'w6', 's6', 's12'];   // 퀴즈 주법 듣기 풀 = 이 노드 3/4·6/8 주법 4개만(2026-11-21 사용자 지정 — 4/4 D9 주법은 뺌. d8·du·gh 정의는 이어 풀기 옛 기록용으로 남김)
   function barMs(p) { return p.s.length * p.cell; }
   function play(p, i, accOn) { S.play(S.strokeOf(p, i, accOn), chords().E, i, p.cell); }   // E코드 하나로 칸 i

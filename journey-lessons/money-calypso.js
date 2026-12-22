@@ -43,17 +43,7 @@
   // ── 주법 — s = 칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸(0부터), g = 굵은 구분선 간격(코드반주 훈련 strumGroupSize와 같은 값, 0 = 없음), cell = 한 칸 길이(ms) ──
   //  이 노드(사용자 지정 2026-11-16): w3 = 3/4 DDD / w6 = 3/4 D-DUDU / s6 = 6/8 DDD DDD / s12 = 6/8 D--UDUD--UDU(2026-11-21 D10에 맞춤)
   //  D9 주법(퀴즈 주법 듣기에 같이 나옴): d8 = 8비트 다운(2·4박 강세, 약박 6~4번줄) / du = 8비트 다운업 / gh = D-DUD-DU
-  const Q70 = 60000 / 70, DQ50 = 60000 / 50;   // 3/4·4/4의 박(4분음표, 70bpm) / 6/8의 박(점4분음표 = 세 칸, 50bpm)
-  const PATS = {
-    ca: { s: 'D-DU-UDU', acc: [2, 6], g: 2, cell: 60000 / 80 / 2, tr: true },   // 80bpm(2026-11-21 사용자 지정, 70에서 올림)   // 2026-11-21 사용자 지정: 2·4번째 박(3·7번째 칸) 강세, 첫 박은 모든 줄(아래 strokeOf)   // 칼립소(사용자 지정 2026-11-16) — 강세 없음, tr = 코드반주 훈련 소리(hit 위 주석). 2번째 칸 = 업 헛 스트로크(D9), 5번째 칸 = 다운 헛 스트로크(이 노드에서 처음)
-    w3: { s: 'DDD', acc: [0], g: 0, cell: Q70 },
-    w6: { s: 'D-DUDU', acc: [0], g: 2, cell: Q70 / 2 },
-    s6: { s: 'DDDDDD', acc: [0, 3], mid: [3], g: 3, cell: DQ50 / 3 },   // 강약약중약약(D10과 같음) — mid = 중간 강세 칸
-    s12: { s: 'D--UDUD--UDU', acc: [0, 6], mid: [6], g: 6, cell: DQ50 / 6 },   // 2026-11-21 D10과 같게 D - - UDU | D - - UDU(이전 D-DUD-D-DUD-)
-    d8: { s: 'DDDDDDDD', acc: [2, 6], g: 2, cell: Q70 / 2, weak: 'l3' },
-    du: { s: 'DUDUDUDU', acc: [0, 4], g: 2, cell: Q70 / 2 },
-    gh: { s: 'D-DUD-DU', acc: [0, 4], g: 2, cell: Q70 / 2 },
-  };
+  const PATS = window.JnyStrum.PATS;   // 주법 표 = 공용(journey-strum.js)
   const PAT_IDS = ['d8', 'du', 'gh', 'w3', 'w6', 's6', 's12'];   // 칼립소 말고 퀴즈 주법 듣기에 나오는 주법(D9 3개 + D10 4개 — 사용자 지정)
   function barMs(p) { return p.s.length * p.cell; }
 

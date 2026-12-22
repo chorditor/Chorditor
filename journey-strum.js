@@ -19,6 +19,20 @@ window.JnyStrum = (function () {
   // 주법 p: s = 칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸(0부터), mid = 중간 강세 칸, weak = 약한 다운의 줄 선택(없으면 w4), cell = 한 칸 길이(ms), tr = 칼립소 소리
   //  강세 = 모든 줄, 다음 강세까지 울림(약박에서 안 치는 저음이 중간에 '뚝' 끊기지 않게) / 중간 강세 = 모든 줄 보통 세기 / 약한 다운 = w4 / 업 = u3 약하게 / 강세 없이 칠 땐 다운 = 모든 줄 보통 세기
   //  칼립소 = 마디 끝까지 울림(코드반주 훈련과 같은 소리)
+  // ── 여정에서 배우는 주법 표 — 강의와 퀴즈가 같이 씀. 여기 한 곳만 고침(2026-12-22: 노드 파일 복사본 4벌 중 1벌이 옛 값으로 남아 있었음) ──
+  //  s = 칸(D·U·헛 '-'), acc = 강세 칸, g = 몇 칸씩 묶는지, cell = 한 칸 ms
+  const Q70 = 60000 / 70, DQ50 = 60000 / 50;   // 3/4·4/4의 박(4분음표, 70bpm) / 6/8의 박(점4분음표 = 세 칸, 50bpm)
+  const PATS = {
+    ca: { s: 'D-DU-UDU', acc: [2, 6], g: 2, cell: 60000 / 80 / 2, tr: true },   // 칼립소 — 80bpm, 2·4번째 박 강세(사용자 지정 2026-11-21). tr = 코드반주 훈련 소리
+    w3: { s: 'DDD', acc: [0], g: 0, cell: Q70 },   // 3/4
+    w6: { s: 'D-DUDU', acc: [0], g: 2, cell: Q70 / 2 },   // 3/4 쪼갠 박자
+    s6: { s: 'DDDDDD', acc: [0, 3], mid: [3], g: 3, cell: DQ50 / 3 },   // 6/8 강약약중약약 — mid = 중간 강세 칸
+    s12: { s: 'D--UDUD--UDU', acc: [0, 6], mid: [6], g: 6, cell: DQ50 / 6 },   // 6/8 D - - UDU | D - - UDU(사용자 지정 2026-11-21)
+    d8: { s: 'DDDDDDDD', acc: [2, 6], g: 2, cell: Q70 / 2, weak: 'l3' },   // 8비트 다운
+    du: { s: 'DUDUDUDU', acc: [0, 4], g: 2, cell: Q70 / 2 },   // 8비트 다운업
+    gh: { s: 'D-DUD-DU', acc: [0, 4], g: 2, cell: Q70 / 2 },   // 헛 스트로크
+  };
+
   function strokeOf(p, i, accOn) {   // 칸 i의 스트로크. 헛 스트로크면 null
     const ch = p.s.charAt(i), k = p.acc.indexOf(i), n = p.s.length;
     if (ch === '-') return null;
@@ -116,5 +130,5 @@ window.JnyStrum = (function () {
     }
   }
 
-  return { OPEN_MIDI: OPEN_MIDI, SLOW_IV: SLOW_IV, midis: midis, strokeOf: strokeOf, play: play, ring: ring, loop: loop, sweepLater: sweepLater, sequence: sequence, lectureOut: lectureOut, quizOut: quizOut, patternAt: patternAt };
+  return { PATS: PATS, OPEN_MIDI: OPEN_MIDI, SLOW_IV: SLOW_IV, midis: midis, strokeOf: strokeOf, play: play, ring: ring, loop: loop, sweepLater: sweepLater, sequence: sequence, lectureOut: lectureOut, quizOut: quizOut, patternAt: patternAt };
 })();

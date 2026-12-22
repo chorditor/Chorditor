@@ -43,7 +43,7 @@
   // ── 주법 — s = 8칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸(0부터, 박의 첫 칸) ──
   //  d8 = 8비트 다운(2·4번째 박 강세 = 3·7번째 칸) / du = 8비트 다운업(1·3번째 박 = 1·5번째 칸) / gh = D-DUD-DU(1·3번째 박) — 사용자 지정
   //  weak = 강세 아닌 다운의 줄 선택(없으면 1~4번줄). 8비트 다운은 낮은 6~4번줄(사용자 지정 2026-11-15)
-  const PATS = { d8: { s: 'DDDDDDDD', acc: [2, 6], weak: 'l3', cell: HALF_MS }, du: { s: 'DUDUDUDU', acc: [0, 4], cell: HALF_MS }, gh: { s: 'D-DUD-DU', acc: [0, 4], cell: HALF_MS } };
+  const PATS = window.JnyStrum.PATS;   // 주법 표 = 공용(journey-strum.js)
   const PAT_IDS = ['d8', 'du', 'gh'];
   function play(p, i, accOn) { S.play(S.strokeOf(p, i, accOn), chords().E, i, p.cell); }   // E코드 하나로 칸 i
 
