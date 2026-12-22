@@ -25574,6 +25574,13 @@ html[lang="en"] .combo-v2-sort-sub { display: none; }
 .lec-pbar { display: none; }
 .combo-v2-lec.is-pbar #combo-v2-lec-next { display: none; }
 .combo-v2-lec.is-pbar .lec-pbar { display: flex; flex-direction: column; width: 100%; }
+/* 일시정지·재생 버튼(속도감 개선 2026-12-18) — 진행 바 위 가운데. 크기는 아이콘 버튼 토큰(style-guide §8-1): 원 = 터치 영역 44px, 아이콘 24px(2026-12-22 사용자 지적 "작다" — 원 36·아이콘 16에서 키움). 아웃라인 모양은 원형 아이콘 버튼 §8. 멈추면 재생 아이콘 */
+.lec-pbar-play { align-self: center; position: relative; width: var(--cd-icon-btn-size); height: var(--cd-icon-btn-size); padding: 0; border: 0; background: none; display: flex; align-items: center; justify-content: center; -webkit-tap-highlight-color: transparent; }
+.lec-pbar-play::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.08); }
+.lec-pbar-play svg { position: relative; width: var(--cd-icon-btn-icon); height: var(--cd-icon-btn-icon); fill: var(--text-primary); }
+.lec-pbar-play .lec-ic-play, .lec-pbar-play.is-paused .lec-ic-pause { display: none; }
+.lec-pbar-play.is-paused .lec-ic-play { display: block; }
+.lec-pbar-play:disabled { opacity: 0.4; }
 .lec-pbar-nav { display: flex; gap: var(--space-2); margin-top: var(--space-4); }   /* 게이지와 버튼 줄 16px = 같은 묶음. 이전·다음은 줄 폭을 반반(사이 8px) */
 .lec-pbar-nav .lec-pbar-btn { flex: 1 1 0; width: auto; min-width: 0; }   /* .cd-btn의 고정 폭 토큰을 풀고 반씩 */
 /* 이전·다음 버튼 — .cd-btn(gray/blue) 그대로. 호버 반투명(터치 뒤 남음)·전환은 "다음" 버튼과 같은 방식으로 정리: 켜질 때만 빠르게, 꺼질 때는 즉시 */

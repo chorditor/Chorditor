@@ -179,17 +179,17 @@
   // 다음으로 넘어갈 때까지 계속 재생(D4 loopTicks 그대로). fn(n) = n번째 틱 / ready = 이만큼 재생하면 "다음" 켜짐(그 뒤로도 계속) / stop = 이만큼 재생하면 멈춤(없으면 계속)
   function loopTicks(ms, fn, ready, stop) {
     if (J.skipping()) return Promise.resolve();
-    let n = 0, t0 = performance.now(), done;
+    let n = 0, t0 = J.now(), done;
     const p = new Promise(function (r) { done = r; });
     (function tick() {
       if (J.skipping()) { done(); return; }   // 건너뛰기로 끊긴 재생도 칸을 끝낸 것으로(D4 2026-11-15 점검과 같음)
-      const now = performance.now();
+      const now = J.now();
       if (now - (t0 + n * ms) > ms) t0 = now - n * ms;   // 일시정지 뒤 복귀처럼 크게 밀렸으면 지금부터 다시 맞춤
       fn(n);
       n++;
       if (n === ready) done();
       if (n === stop) return;
-      later(tick, Math.max(0, t0 + n * ms - performance.now()));
+      later(tick, Math.max(0, t0 + n * ms - J.now()));
     })();
     return p;
   }

@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8">
+<style>
+  body { margin: 0; background: #fff; font-family: 'Malgun Gothic', sans-serif; color: #242729; }
+  .wrap { width: 1000px; padding: 32px 40px; box-sizing: border-box; }
+  h1 { font-size: 30px; margin: 0 0 6px; }
+  .sub { color: #6b6560; font-size: 17px; margin-bottom: 28px; }
+  h2 { font-size: 22px; margin: 28px 0 14px; padding-left: 10px; border-left: 5px solid #4f7cff; }
+  .row { display: flex; align-items: center; gap: 14px; }
+  .box { border: 2px solid #d9d4cc; border-radius: 14px; padding: 12px 16px; font-size: 17px; line-height: 1.45; background: #fff; }
+  .box b { display: block; font-size: 19px; margin-bottom: 4px; }
+  .arrow { font-size: 30px; color: #a09b95; }
+  .blue { border-color: #4f7cff; background: #E9F1FD; }
+  .green { border-color: #2E9E72; background: #EBF5EC; }
+  .yellow { border-color: #E8C000; background: #FDF8E3; }
+  .red { border-color: #E0332A; background: #FCE9E7; }
+  .purple { border-color: #7B52CC; background: #EFEAFA; }
+  .gray { background: #f5f5f3; }
+  .engine { border: 3px solid #4f7cff; border-radius: 18px; padding: 16px; flex: 1; }
+  .engine-title { font-weight: 700; font-size: 20px; margin-bottom: 10px; color: #4f7cff; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .fsm { position: relative; height: 330px; }
+  .st { position: absolute; width: 170px; text-align: center; }
+  .fsm svg { position: absolute; inset: 0; }
+  .note { font-size: 15px; color: #6b6560; margin-top: 8px; }
+  .stop { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .tag { display: inline-block; font-size: 14px; padding: 2px 8px; border-radius: 999px; background: #242729; color: #fff; margin-top: 6px; }
+</style></head>
+<body><div class="wrap">
+  <h1>강의 엔진 2차 설계 — 한눈에 보기</h1>
+  <div class="sub">대본(노드) · 감독(엔진) · 무대(화면) — 시계는 하나, 상태는 하나</div>
+
+  <h2>① 전체 구조</h2>
+  <div class="row">
+    <div class="box gray" style="width:110px"><b>대본</b>노드 파일<br>문구·연출</div>
+    <div class="arrow">→</div>
+    <div class="engine">
+      <div class="engine-title">감독 = journey-lesson.js</div>
+      <div class="grid3">
+        <div class="box blue"><b>알람표 = 힙</b>가장 이른 알람이 맨 위<br>넣기·꺼내기 O(log n)</div>
+        <div class="box green"><b>상태 하나</b>재생 · 당기기 · 이동 · 칸 끝<br>+ 멈춤 이유 모음</div>
+        <div class="box yellow"><b>시계 하나</b>문구 줄 간격도<br>엔진 알람으로</div>
+      </div>
+    </div>
+    <div class="arrow">→</div>
+    <div class="box gray" style="width:110px"><b>무대</b>문구·지판<br>소리·진행 바</div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <div class="box purple" style="flex:1"><b>서버 연결</b>강의 중엔 서버 호출 없음 → 끝까지 들으면 기기에 기록(jnyLecDone) → 여정 진행 동기화가 서버로. <u>DB·서버 변경 없음</u>, 옛 앱 버전 영향 없음</div>
+  </div>
+
+  <h2>② 상태 기계 — 한 번에 하나만 켜지는 신호등</h2>
+  <svg width="920" height="385" viewBox="0 -45 920 385" font-family="Malgun Gothic" font-size="17">
+    <defs><marker id="a" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0,0 L12,6 L0,12 z" fill="#6b6560"/></marker></defs>
+    <g stroke-width="2.5">
+      <rect x="20" y="40" width="200" height="80" rx="14" fill="#EBF5EC" stroke="#2E9E72"/>
+      <rect x="360" y="40" width="200" height="80" rx="14" fill="#E9F1FD" stroke="#4f7cff"/>
+      <rect x="700" y="40" width="200" height="80" rx="14" fill="#FDF8E3" stroke="#E8C000"/>
+      <rect x="20" y="250" width="200" height="80" rx="14" fill="#FCE9E7" stroke="#E0332A"/>
+      <rect x="360" y="250" width="540" height="80" rx="14" fill="#f5f5f3" stroke="#d9d4cc" stroke-dasharray="6 5"/>
+    </g>
+    <g text-anchor="middle" fill="#242729">
+      <text x="120" y="75" font-weight="700" font-size="20">재생</text><text x="120" y="102">평소 속도</text>
+      <text x="460" y="75" font-weight="700" font-size="20">당기기</text><text x="460" y="102">문구 하나만 빨리</text>
+      <text x="800" y="75" font-weight="700" font-size="20">칸 끝</text><text x="800" y="102">'다음' 켜짐</text>
+      <text x="120" y="285" font-weight="700" font-size="20">이동</text><text x="120" y="312">앞 칸 순식간 재현</text>
+      <text x="630" y="282" font-weight="700" font-size="19">멈춤 이유 모음 { 유저 정지, 앱 전환 }</text><text x="630" y="310">하나라도 있으면 어느 상태든 그 자리에 얼림 · 모두 빠지면 이어서</text>
+    </g>
+    <g stroke="#6b6560" stroke-width="2.5" fill="none" marker-end="url(#a)">
+      <path d="M120,38 Q120,-18 460,-18 Q800,-18 800,36"/>
+      <path d="M222,62 L356,62"/>
+      <path d="M358,100 L224,100"/>
+      <path d="M562,80 L696,80"/>
+      <path d="M800,122 Q800,200 470,200 Q130,200 122,124"/>
+      <path d="M100,124 L100,246"/>
+      <path d="M150,246 L150,124"/>
+      <path d="M760,122 L760,246" stroke-dasharray="1 0" opacity="0"/>
+    </g>
+    <g fill="#242729" font-size="16">
+      <text x="380" y="-26">연출이 끝남(그냥 기다림)</text>
+      <text x="240" y="52">화면 터치</text>
+      <text x="236" y="122">다음 문구 뜸</text>
+      <text x="580" y="70">마지막 문구 끝</text>
+      <text x="400" y="192">'다음' 누름 → 다음 칸 재생</text>
+      <text x="30" y="190" text-anchor="start">이전·칸 터치</text>
+      <text x="160" y="235" text-anchor="start">재현 끝</text>
+    </g>
+  </svg>
+  <div class="note">상태가 하나라서 "이동하면서 당기는 중" 같은 말이 안 되는 조합(64가지 중 59가지)이 생길 수 없다.</div>
+
+  <h2 style="margin-top:8px">③ 당기기는 언제 멈추나 — 종료 조건 4개</h2>
+  <div class="stop">
+    <div class="box blue"><b>1. 다음 문구</b>엔진 문구든 노드가 덧붙이는 줄이든 <span class="tag">브레이크</span></div>
+    <div class="box yellow"><b>2. 칸 끝</b>연출이 다 끝남<br>→ '다음' 켜짐</div>
+    <div class="box red"><b>3. 시간 상한</b>한 번에 30초치까지만<br>→ 무한 반복 방어</div>
+    <div class="box green"><b>4. 알람 없음</b>입력 대기 등<br>→ 평소 속도로 복귀</div>
+  </div>
+  <div class="note">기다림은 "8번 세기" 대신 브라우저가 보장하는 경계(작업 한 바퀴)까지 — 이어지는 약속이 모두 끝난 뒤 판단.</div>
+</div></body></html>

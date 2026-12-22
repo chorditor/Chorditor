@@ -287,7 +287,7 @@
   const BEAT_MS = 60000 / 70;
   const SONG_GUITAR_TRIM = 0.3, SONG_PIANO_GAIN = 1.4;   // 리하모니 강의 작은별과 같은 값(멜로디가 기타에 묻히지 않게)
   let songGen = 0, songTickAt = 0;
-  function songLive() { return songTickAt && performance.now() - songTickAt < 2 * BEAT_MS; }   // 재생이 돌고 있는 칸에서만 마디 터치가 먹음("다음"이 타이머를 지우면 멈춤)
+  function songLive() { return songTickAt && J.now() - songTickAt < 2 * BEAT_MS; }   // 재생이 돌고 있는 칸에서만 마디 터치가 먹음("다음"이 타이머를 지우면 멈춤)
   function songMark(b) {   // 지금 박 b의 코드 칸 파랑 + 가사(부른 글자 진하게, 지금 글자 파랑)
     const slot = Math.floor(b / 2);
     q('.n5-ch').forEach(function (el) { el.classList.toggle('is-hot', +el.dataset.s === slot); });
@@ -307,11 +307,11 @@
     const gen = ++songGen, alive = function () { return gen === songGen; };
     if (typeof J.songMix === 'function') J.songMix(SONG_GUITAR_TRIM, SONG_PIANO_GAIN);
     songClear();
-    let n = 0, t0 = performance.now(), done;
+    let n = 0, t0 = J.now(), done;
     const p = new Promise(function (r) { done = r; });
     (function tick() {
       if (!alive() || J.skipping()) { done(); return; }   // 끊긴 재생(건너뛰기·마디 터치로 새로 시작·칸 이동)도 칸을 끝낸 것으로 — 안 그러면 '다음'이 엔진 안전 시간(20초) 뒤에야 켜짐(2026-11-15 점검)
-      const now = performance.now();
+      const now = J.now();
       if (now - (t0 + n * BEAT_MS) > BEAT_MS) t0 = now - n * BEAT_MS;   // 일시정지 뒤 복귀처럼 크게 밀렸으면 지금부터 다시 맞춤
       const b = (startBar * 4 + n) % SONG_BEATS, id = chordAt(b);
       // 강박 = 마디 첫 박 + 코드가 바뀌는 박(마디 안에서 3박째에 코드가 바뀌면 강약강약, 한 마디가 한 코드면 강약약약 — 사용자 지정 2026-11-15).
@@ -324,7 +324,7 @@
       songTickAt = now;
       n++;
       if (n === ready) done();
-      later(tick, Math.max(0, t0 + n * BEAT_MS - performance.now()));
+      later(tick, Math.max(0, t0 + n * BEAT_MS - J.now()));
     })();
     return p;
   }

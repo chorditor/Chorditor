@@ -356,11 +356,7 @@
     return wait(lead + (kind === 'pick' ? 900 : RING_S * 1000 + 300)).then(function () { if (kind !== 'pick') demoBusy = false; });
   }
   // 지금 문구 아래에 줄 하나 덧붙임(윗줄은 그대로, 새 줄만 페이드 — 엔진 seq 문구의 .lec-ln과 같은 등장)
-  function capLine(text) {
-    if (J.skipping()) return;
-    const cap = document.querySelector('#combo-v2-lec-text .lec-cap');
-    if (cap) cap.insertAdjacentHTML('beforeend', '\n<span class="lec-ln">' + text + '</span>');
-  }
+  function capLine(text) { J.capLine(text); }   // 엔진이 붙임 — 터치 당기기의 브레이크 지점(2026-12-21)
   // 해머링 칸(스텝2~4) 시작 화면 — 악보(기호 보임) + 지판이 떠 있는 상태
   function hamBase(id) { reset(); setTab([id || 1]); layerOn(); setCls([$('n20-tab'), $('n20-fbw')], 'is-in', true); }
   function techBase(ids) { reset(); setTab(ids); layerOn(); setCls([$('n20-tab'), $('n20-fbw')], 'is-in', true); }   // 풀링오프·슬라이드 칸 시작 화면(악보 기호 보임)

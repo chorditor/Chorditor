@@ -308,16 +308,16 @@
   //  "다음"(advance)이 타이머를 전부 지워 멈춤 / 빨리 돌리는 중(J.skipping)이면 재생하지 않고 끝냄(끝없이 예약되는 것 방지)
   function loopTicks(ms, fn, ready) {
     if (J.skipping()) return Promise.resolve();
-    let n = 0, t0 = performance.now(), done;
+    let n = 0, t0 = J.now(), done;
     const p = new Promise(function (r) { done = r; });
     (function tick() {
       if (J.skipping()) { done(); return; }   // 건너뛰기로 끊긴 재생도 칸을 끝낸 것으로 — 안 그러면 '다음'이 엔진 안전 시간(20초) 뒤에야 켜짐(2026-11-15 점검)
-      const now = performance.now();
+      const now = J.now();
       if (now - (t0 + n * ms) > ms) t0 = now - n * ms;   // 일시정지 뒤 복귀처럼 크게 밀렸으면 지금부터 다시 맞춤
       fn(n);
       n++;
       if (n === ready) done();
-      later(tick, Math.max(0, t0 + n * ms - performance.now()));
+      later(tick, Math.max(0, t0 + n * ms - J.now()));
     })();
     return p;
   }

@@ -205,17 +205,17 @@
   // 다음으로 넘어갈 때까지 계속 재생(D4 loopTicks 그대로). fn(n) = n번째 틱 / ready = 이만큼 재생하면 "다음" 켜짐(그 뒤로도 계속) / stop = 이만큼 재생하면 멈춤(없으면 계속 — D9와 같음)
   function loopTicks(ms, fn, ready, stop) {
     if (J.skipping()) return Promise.resolve();
-    let n = 0, t0 = performance.now(), done;
+    let n = 0, t0 = J.now(), done;
     const p = new Promise(function (r) { done = r; });
     (function tick() {
       if (J.skipping()) { done(); return; }   // 건너뛰기로 끊긴 재생도 칸을 끝낸 것으로(D4 2026-11-15 점검과 같음)
-      const now = performance.now();
+      const now = J.now();
       if (now - (t0 + n * ms) > ms) t0 = now - n * ms;   // 일시정지 뒤 복귀처럼 크게 밀렸으면 지금부터 다시 맞춤
       fn(n);
       n++;
       if (n === ready) done();
       if (n === stop) return;
-      later(tick, Math.max(0, t0 + n * ms - performance.now()));
+      later(tick, Math.max(0, t0 + n * ms - J.now()));
     })();
     return p;
   }
@@ -275,18 +275,18 @@
     function pianoAt(b, wrap) { cfg.notes.forEach(function (nt) { nt.parts.forEach(function (pt) { if ((wrap ? (pt[1] + TOTAL) % TOTAL : pt[1]) === b) J.piano(pt[0], J.audioT0(), pt[2] * cfg.unit / 1000 * 0.95); }); }); }
     // 재생 — D5 songLoop와 같은 구조(시계 보정·세대 번호·J.later). startBar부터, ready = 이만큼 칸을 치면 다음 문구로(재생은 계속)
     let gen = 0, tickAt = 0;
-    function live() { return tickAt && performance.now() - tickAt < 4 * cell; }   // 재생이 돌고 있는 칸에서만 마디 터치가 먹음
+    function live() { return tickAt && J.now() - tickAt < 4 * cell; }   // 재생이 돌고 있는 칸에서만 마디 터치가 먹음
     function loop(startBar, ready) {
       if (J.skipping()) return Promise.resolve();
       const g = ++gen, alive = function () { return g === gen; };
       const lead = startBar === 0 ? -minBeat * CPU : 0;   // 1마디부터면 못갖춘마디 칸 먼저
       if (typeof J.songMix === 'function') J.songMix(SONG_GUITAR_TRIM, SONG_PIANO_GAIN);
       clear();
-      let n = 0, t0 = performance.now(), done;
+      let n = 0, t0 = J.now(), done;
       const pr = new Promise(function (r) { done = r; });
       (function tick() {
         if (!alive() || J.skipping()) { done(); return; }
-        const now = performance.now();
+        const now = J.now();
         if (now - (t0 + n * cell) > cell) t0 = now - n * cell;   // 일시정지 뒤 복귀처럼 크게 밀렸으면 지금부터 다시 맞춤
         const t = n - lead;
         let b;
@@ -304,7 +304,7 @@
         tickAt = now;
         n++;
         if (n === ready) done();
-        later(tick, Math.max(0, t0 + n * cell - performance.now()));
+        later(tick, Math.max(0, t0 + n * cell - J.now()));
       })();
       return pr;
     }
