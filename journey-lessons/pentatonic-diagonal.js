@@ -872,6 +872,7 @@
     }
     return mkFill(pref, miss);
   }
+  const QD = { x0: 105, fw: 60, y0: 80, sh: 38.4, dot: 36.48 };   // voicing-canvas.js 기준 치수(440×352) — 빠져 있어 점 찍기 터치에서 오류가 났음(2026-12-22)
   const QD_W = 300;   // 점 찍기 다이어그램 폭(최대)
   function paintQ(cv, chord, given, w, givenOpen) {   // givenOpen = 이미 보이는 개방현 줄(1~6). 생략하면(보기 그림·옛 저장 세션) 개방현 O는 전부 보임
     const hide = givenOpen ? chord.frets.map(function (f, s) { return f === 0 && givenOpen.indexOf(s + 1) < 0 ? s : -1; }).filter(function (s) { return s >= 0; }) : null;
