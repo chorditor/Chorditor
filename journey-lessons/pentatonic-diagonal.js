@@ -78,13 +78,7 @@
   }
 
   // ── 펜타토닉 다섯 폼(C key) — pentatonic-forms.js FORMS의 block과 같은 값. [줄, 프렛, 음이름, 도수, 손가락] 낮은 음부터 ──
-  const FORMS = {
-    G: [[6, 5, 'A', 6, 1], [6, 8, 'C', 1, 4], [5, 5, 'D', 2, 1], [5, 7, 'E', 3, 3], [4, 5, 'G', 5, 1], [4, 7, 'A', 6, 3], [3, 5, 'C', 1, 1], [3, 7, 'D', 2, 3], [2, 5, 'E', 3, 1], [2, 8, 'G', 5, 4], [1, 5, 'A', 6, 1], [1, 8, 'C', 1, 4]],
-    C: [[6, 12, 'E', 3, 1], [6, 15, 'G', 5, 4], [5, 12, 'A', 6, 1], [5, 15, 'C', 1, 4], [4, 12, 'D', 2, 1], [4, 14, 'E', 3, 3], [3, 12, 'G', 5, 1], [3, 14, 'A', 6, 3], [2, 13, 'C', 1, 2], [2, 15, 'D', 2, 4], [1, 12, 'E', 3, 1], [1, 15, 'G', 5, 4]],
-    A: [[6, 3, 'G', 5, 1], [6, 5, 'A', 6, 3], [5, 3, 'C', 1, 1], [5, 5, 'D', 2, 3], [4, 2, 'E', 3, 1], [4, 5, 'G', 5, 4], [3, 2, 'A', 6, 1], [3, 5, 'C', 1, 4], [2, 3, 'D', 2, 1], [2, 5, 'E', 3, 3], [1, 3, 'G', 5, 1], [1, 5, 'A', 6, 3]],
-    E: [[6, 8, 'C', 1, 2], [6, 10, 'D', 2, 4], [5, 7, 'E', 3, 1], [5, 10, 'G', 5, 4], [4, 7, 'A', 6, 1], [4, 10, 'C', 1, 4], [3, 7, 'D', 2, 1], [3, 9, 'E', 3, 3], [2, 8, 'G', 5, 1], [2, 10, 'A', 6, 3], [1, 8, 'C', 1, 1], [1, 10, 'D', 2, 3]],
-    D: [[6, 10, 'D', 2, 1], [6, 12, 'E', 3, 3], [5, 10, 'G', 5, 1], [5, 12, 'A', 6, 3], [4, 10, 'C', 1, 1], [4, 12, 'D', 2, 3], [3, 9, 'E', 3, 1], [3, 12, 'G', 5, 4], [2, 10, 'A', 6, 1], [2, 13, 'C', 1, 4], [1, 10, 'D', 2, 1], [1, 12, 'E', 3, 3]],
-  };
+  const FORMS = window.JQuizTypes.scales.penta;   // 표 = 공용(journey-quiz-types.js)
   const FORM_KEYS = ['G', 'C', 'A', 'E', 'D'];
   function keyOf(n) { return n[0] + '-' + n[1]; }
   function midiOf(s, f) { return OPEN_MIDI[s - 1] + f; }
@@ -108,8 +102,8 @@
   }
   //  win = 지판 창 = 패턴이 있는 프렛만(사용자 지정 2026-11-20 — 양 끝 여유 칸·흐림 없이 무대 좌우를 꽉 채움)
   const PATTERNS = {
-    1: { notes: patNotes([[6, [3, 5]], [5, [3, 5, 7]], [4, [5, 7]], [3, [5, 7, 9]], [2, [8, 10]], [1, [8, 10, 12]]]), win: { lo: 3, cols: 10, minF: 3, maxF: 12, fade: false } },
-    2: { notes: patNotes([[6, [8, 10, 12]], [5, [10, 12]], [4, [10, 12, 14]], [3, [12, 14]], [2, [13, 15, 17]], [1, [15, 17]]]), win: { lo: 8, cols: 10, minF: 8, maxF: 17, fade: false } },
+    1: { notes: patNotes(window.JQuizTypes.scales.diagonal[1]), win: { lo: 3, cols: 10, minF: 3, maxF: 12, fade: false } },
+    2: { notes: patNotes(window.JQuizTypes.scales.diagonal[2]), win: { lo: 8, cols: 10, minF: 8, maxF: 17, fade: false } },
   };
   const WIN_GAP = { lo: 5, cols: 11, minF: 5, maxF: 15, fade: false };   // 두 패턴을 같이 — 줄마다 패턴1 끝 ~ 패턴2 시작(5~15프렛)만
   function patOf(id) { return PATTERNS[id]; }
@@ -721,7 +715,7 @@
     return out;
   }
   // ② 펜타 블럭 빈자리(솔로) — 폼 F의 블럭에서 m자리를 비움(D20 mkFill과 같음)
-  function mkFFill(F, m) { return { type: 'ffill', form: F, ans: shuffle(FORMS[F].map(function (n) { return n[0] + '-' + n[1]; })).slice(0, m).sort() }; }
+  function mkFFill(F, m) { return { type: 'ffill', form: F, ans: window.JQuizTypes.blanks(FORMS[F], m) }; }
   // ① 대각 패턴 빈자리 — 패턴 하나에서 m자리를 비움. 정답 = 비운 자리 전부
   function mkPFill(id, m) {
     const ans = shuffle(patOf(id).notes.map(function (n) { return n.k; })).slice(0, m).sort();
@@ -731,6 +725,7 @@
   // ── 소리 — 정답(상승)·오답(하강) 벨: 리하모니(chord-combo.js comboPlaySound)와 같은 소리 ──
   // ── 화면 — 리하모니 문제 화면(#combo-view-quiz-v2) 틀 ──
   const H = window.JQuizTypes.diatonic({ keys: 'seventh', blankType: 'dfill' });   // 다이어토닉 짝짓기·빈칸 = 공용 유형(journey-quiz-types.js)
+  const BOARD = window.JQuizTypes.board();   // 지판 고르기 = 공용 유형(journey-quiz-types.js) — 그리기·소리 규칙만 이 파일
   const QZ_TITLES = { pfill: '알맞은 답을 모두 고르세요', ffill: '알맞은 답을 모두 고르세요', pick: '알맞은 답을 고르세요', fill: '알맞은 답을 찍어주세요', pair: '같은 짝끼리 이어주세요', dfill: '빈칸에 알맞은 코드를 배치하세요', dfillRev: '빈칸에 알맞은 도수를 배치하세요', ear: '알맞은 답을 고르세요' };   // 각 유형의 원래 노드와 같은 타이틀(D20·D14·D11)
   // 안내 카드 — 3줄(앞 문구 / 강조 / 뒤 문구, mid가 없으면 2줄). speaker = 좌상단 스피커(③ 빈칸형). 앞 문구의 "C key"만 진하게(D13)
   function infoCard(head, mid, tail, speaker) {
@@ -760,14 +755,21 @@
 
   function render() {
     const it = cur(), box = $('jq-content');
-    QT.reset(); findSel = {};
+    QT.reset();
     $('jq-title').textContent = it.type === 'dfill' && it.reverse ? QZ_TITLES.dfillRev : QZ_TITLES[it.type];
     $('jq-review-badge').hidden = qz.phase !== 'review';
     if (it.type === 'pfill' || it.type === 'ffill') {   // ①② 지판 빈자리 채우기(D15·D20과 같음)
       box.innerHTML = (it.type === 'pfill' ? infoCard('빈자리를 채워서', '패턴' + it.pat + '을', '완성해주세요') : infoCard('빈자리를 채워서', '펜타토닉 ' + it.form + '폼을', '완성해주세요')) +
         '<div class="jq-board" id="n21q-slot"></div>';
       mountQuizBoard(it);   // 빈 자리를 먼저 놓고 실제 남은 공간을 재서 지판 크기를 정함
-      qNeck().addEventListener('click', findTap);
+      const win = qWin(it);
+      BOARD.attach({ neck: qNeck(), keys: qBlock(it).map(function (n) { return n[0] + '-' + n[1]; }), sound: { always: false, dur: 1.4, rel: 0.6 }, dot: null,
+        pos: function (e) {   // 범위 밖(양 끝 흐린 칸)은 안 받음
+          const r = qNeck().getBoundingClientRect();
+          const p = [Math.floor((e.clientY - r.top) / r.height * 6) + 1, Math.floor((e.clientX - r.left) / r.width * win.cols) + win.lo];
+          return p[1] < win.minF || p[1] > win.maxF || p[0] < 1 || p[0] > 6 ? null : p;
+        },
+        note: function (s, f, cls) { return noteEl(win, s, f, cls); } });
     } else if (it.type === 'ear') {   // 주법 듣기 — 공용 유형(journey-quiz-types.js)
       EAR.render(it, box);
     } else if (it.type === 'pick') {   // 코드 맞추기 — 공용 유형(journey-quiz-types.js)
@@ -828,41 +830,6 @@
     }, 120);
   });
   // 지판 누르기(D15 빈자리 채우기와 같음) — 빈 자리를 누르면 점(.fb-note--placed) + 그 음, 다시 누르면 취소. 블럭에 이미 있는 점은 그 음만 울림(고르기 아님)
-  let findSel = {};
-  function findTap(e) {
-    if (!qz || qz.judged) return;
-    const it = cur(), win = qWin(it), r = qNeck().getBoundingClientRect();
-    const p = [Math.floor((e.clientY - r.top) / r.height * 6) + 1, Math.floor((e.clientX - r.left) / r.width * win.cols) + win.lo];
-    if (p[1] < win.minF || p[1] > win.maxF || p[0] < 1 || p[0] > 6) return;   // 범위 밖(양 끝 흐린 칸)은 안 받음
-    const k = p[0] + '-' + p[1], onBlock = qBlock(it).some(function (n) { return n[0] + '-' + n[1] === k; });
-    if (onBlock && it.ans.indexOf(k) < 0) { J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), 1.4, 0.6); return; }   // 이미 찍혀 있는 점 = 소리만(고르기 아님 — D15 사용자 지정)
-    if (findSel[k]) {
-      findSel[k].remove();
-      delete findSel[k];
-    } else {
-      J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), 1.4, 0.6);
-      const d = noteEl(win, p[0], p[1], 'fb-note--placed');
-      qNeck().appendChild(d);
-      findSel[k] = d;
-    }
-    qBtn('제출하기', Object.keys(findSel).length > 0);
-  }
-  // 제출 — 고른 자리 = 정답 자리 전부일 때만 정답. 표시: 맞게 고른 자리 초록(--correct) / 잘못 고른 자리 빨강(--wrong) / 못 찾은 자리 점선 원(--missed)
-  function findJudge() {
-    const it = cur(), picked = Object.keys(findSel);
-    const ok = picked.length === it.ans.length && picked.every(function (k) { return it.ans.indexOf(k) >= 0; });
-    picked.forEach(function (k) {
-      const d = findSel[k];
-      d.classList.remove('fb-note--placed');
-      d.classList.add(it.ans.indexOf(k) >= 0 ? 'fb-note--correct' : 'fb-note--wrong');
-    });
-    it.ans.forEach(function (k) {
-      if (findSel[k]) return;
-      const sf = k.split('-');
-      qNeck().appendChild(noteEl(qWin(it), +sf[0], +sf[1], 'fb-note--missed'));
-    });
-    verdict(ok);
-  }
 
 
   // ── 오버레이 — 리하모니 화성학(chord-combo.js)과 같은 시스템: 오답풀이 안내 / 완주(트로피·칭찬·색종이) ──
@@ -874,7 +841,7 @@
       make: function (star) {  return makeQuestions(star); },
       render: function () { render(); },
       title: function (it) { return QZ_TITLES[it.type]; },
-      submit: function () { const it = cur(); if ((it.type === 'pfill' || it.type === 'ffill') && Object.keys(findSel).length) findJudge();
+      submit: function () { const it = cur(); if (it.type === 'pfill' || it.type === 'ffill') BOARD.submit(it);
       else if (it.type === 'fill' && QT.count()) fillJudge();
       else H.submit(it); },
       retry: function () { if (H.owns(cur())) H.retry(); else K.api.render(); },

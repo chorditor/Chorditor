@@ -10,6 +10,7 @@
 //   음 찾기(tone): JQuizTypes.tone({ chords, strOf, what }) → render(it, box). 3음·b7음
 //   코드 종류↔도수(kind): JQuizTypes.kind({ formula }) → render(it, box)
 //   음이름(notes): JQuizTypes.notes({ id }) → mkName(pc)·mkFind(pc)·render(it, box)·submit(it)
+//   지판 고르기(board): JQuizTypes.board() → attach(view)·submit(it). 문제 = JQuizTypes.blanks(블럭, 수)·degrees(블럭, 도수). 스케일 표 = JQuizTypes.scales
 //   고친 뒤에는 node scripts/journey-quiz-diff.js 로 전후를 비교
 // ───────────────────────────────────────────────────────────
 (function () {
@@ -602,6 +603,79 @@
     return { mkName: mkName, mkFind: mkFind, render: render, submit: submit };
   }
 
+  // ── 스케일 표 — 강의와 퀴즈가 같이 씀 ──
+  //  penta·major = 폼별 블럭 [줄, 프렛, 음이름, 도수, 손가락(펜타만)] 낮은 음부터 / diagonal = 대각 패턴, 줄마다 [줄, [프렛…]]
+  const SCALES = {
+    penta: {
+      G: [[6, 5, 'A', 6, 1], [6, 8, 'C', 1, 4], [5, 5, 'D', 2, 1], [5, 7, 'E', 3, 3], [4, 5, 'G', 5, 1], [4, 7, 'A', 6, 3], [3, 5, 'C', 1, 1], [3, 7, 'D', 2, 3], [2, 5, 'E', 3, 1], [2, 8, 'G', 5, 4], [1, 5, 'A', 6, 1], [1, 8, 'C', 1, 4]],
+      C: [[6, 12, 'E', 3, 1], [6, 15, 'G', 5, 4], [5, 12, 'A', 6, 1], [5, 15, 'C', 1, 4], [4, 12, 'D', 2, 1], [4, 14, 'E', 3, 3], [3, 12, 'G', 5, 1], [3, 14, 'A', 6, 3], [2, 13, 'C', 1, 2], [2, 15, 'D', 2, 4], [1, 12, 'E', 3, 1], [1, 15, 'G', 5, 4]],
+      A: [[6, 3, 'G', 5, 1], [6, 5, 'A', 6, 3], [5, 3, 'C', 1, 1], [5, 5, 'D', 2, 3], [4, 2, 'E', 3, 1], [4, 5, 'G', 5, 4], [3, 2, 'A', 6, 1], [3, 5, 'C', 1, 4], [2, 3, 'D', 2, 1], [2, 5, 'E', 3, 3], [1, 3, 'G', 5, 1], [1, 5, 'A', 6, 3]],
+      E: [[6, 8, 'C', 1, 2], [6, 10, 'D', 2, 4], [5, 7, 'E', 3, 1], [5, 10, 'G', 5, 4], [4, 7, 'A', 6, 1], [4, 10, 'C', 1, 4], [3, 7, 'D', 2, 1], [3, 9, 'E', 3, 3], [2, 8, 'G', 5, 1], [2, 10, 'A', 6, 3], [1, 8, 'C', 1, 1], [1, 10, 'D', 2, 3]],
+      D: [[6, 10, 'D', 2, 1], [6, 12, 'E', 3, 3], [5, 10, 'G', 5, 1], [5, 12, 'A', 6, 3], [4, 10, 'C', 1, 1], [4, 12, 'D', 2, 3], [3, 9, 'E', 3, 1], [3, 12, 'G', 5, 4], [2, 10, 'A', 6, 1], [2, 13, 'C', 1, 4], [1, 10, 'D', 2, 1], [1, 12, 'E', 3, 3]],
+    },
+    major: {
+      C: [[6, 12, 'E', 3], [6, 13, 'F', 4], [6, 15, 'G', 5], [5, 12, 'A', 6], [5, 14, 'B', 7], [5, 15, 'C', 1], [4, 12, 'D', 2], [4, 14, 'E', 3], [4, 15, 'F', 4], [3, 12, 'G', 5], [3, 14, 'A', 6], [2, 12, 'B', 7], [2, 13, 'C', 1], [2, 15, 'D', 2], [1, 12, 'E', 3], [1, 13, 'F', 4], [1, 15, 'G', 5]],
+      A: [[6, 3, 'G', 5], [6, 5, 'A', 6], [5, 2, 'B', 7], [5, 3, 'C', 1], [5, 5, 'D', 2], [4, 2, 'E', 3], [4, 3, 'F', 4], [4, 5, 'G', 5], [3, 2, 'A', 6], [3, 4, 'B', 7], [3, 5, 'C', 1], [2, 3, 'D', 2], [2, 5, 'E', 3], [2, 6, 'F', 4], [1, 3, 'G', 5], [1, 5, 'A', 6]],
+      G: [[6, 5, 'A', 6], [6, 7, 'B', 7], [6, 8, 'C', 1], [5, 5, 'D', 2], [5, 7, 'E', 3], [5, 8, 'F', 4], [4, 5, 'G', 5], [4, 7, 'A', 6], [3, 4, 'B', 7], [3, 5, 'C', 1], [3, 7, 'D', 2], [2, 5, 'E', 3], [2, 6, 'F', 4], [2, 8, 'G', 5], [1, 5, 'A', 6], [1, 7, 'B', 7], [1, 8, 'C', 1]],
+      E: [[6, 7, 'B', 7], [6, 8, 'C', 1], [6, 10, 'D', 2], [5, 7, 'E', 3], [5, 8, 'F', 4], [5, 10, 'G', 5], [4, 7, 'A', 6], [4, 9, 'B', 7], [4, 10, 'C', 1], [3, 7, 'D', 2], [3, 9, 'E', 3], [3, 10, 'F', 4], [2, 8, 'G', 5], [2, 10, 'A', 6], [1, 7, 'B', 7], [1, 8, 'C', 1], [1, 10, 'D', 2]],
+      D: [[6, 10, 'D', 2], [6, 12, 'E', 3], [6, 13, 'F', 4], [5, 10, 'G', 5], [5, 12, 'A', 6], [4, 9, 'B', 7], [4, 10, 'C', 1], [4, 12, 'D', 2], [3, 9, 'E', 3], [3, 10, 'F', 4], [3, 12, 'G', 5], [2, 10, 'A', 6], [2, 12, 'B', 7], [2, 13, 'C', 1], [1, 10, 'D', 2], [1, 12, 'E', 3]],
+    },
+    diagonal: {
+      1: [[6, [3, 5]], [5, [3, 5, 7]], [4, [5, 7]], [3, [5, 7, 9]], [2, [8, 10]], [1, [8, 10, 12]]],
+      2: [[6, [8, 10, 12]], [5, [10, 12]], [4, [10, 12, 14]], [3, [12, 14]], [2, [13, 15, 17]], [1, [15, 17]]],
+    },
+  };
+
+  // ── 지판 고르기 — 빈자리 채우기(fill·pfill·ffill) / 근음·도수 찾기: 자리를 골라 제출 ──
+  //  그리기·크기·소리 규칙은 노드마다 다름(사용자 지정) → 노드가 지판을 그리고 아래 view를 넘김. 여기는 고르기·채점·문제 만들기만
+  //  view = { neck, keys(블럭의 '줄-프렛' 전부), pos(e) → [줄, 프렛] | null, note(줄, 프렛, 클래스) → 점, dot(키) → 이미 그린 점, sound: { always, dur, rel } }
+  //    sound.always = 누를 때마다 소리(지우기·블럭 밖 포함). 아니면 새로 고를 때와 이미 찍힌 점만
+  function keyOf(n) { return n[0] + '-' + n[1]; }
+  function blanks(blk, m) { return shuffle(blk.map(keyOf)).slice(0, m).sort(); }   // 블럭에서 m자리를 비움 = 정답
+  function degrees(blk, d) { return blk.filter(function (n) { return n[3] === d; }).map(keyOf).sort(); }   // 그 도수 자리 전부(1 = 근음)
+  function isFill(it) { return it.type === 'fill' || it.type === 'pfill' || it.type === 'ffill'; }
+  function board() {
+    let sel = {}, view = null;
+    function tap(e) {
+      const K = window.JQuizKit, J = window.JourneyLesson, OPEN_MIDI = K.board.OPEN_MIDI;
+      const qz = K.api.state();
+      if (!qz || qz.judged) return;
+      const p = view.pos(e);
+      if (!p) return;
+      const it = K.api.cur(), k = p[0] + '-' + p[1], fill = isFill(it), inBlock = view.keys.indexOf(k) >= 0;
+      const onBlock = inBlock && !(fill && it.ans.indexOf(k) >= 0), snd = view.sound;   // onBlock = 화면에 이미 찍혀 있는 점
+      const note = function () { J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), snd.dur, snd.rel); };
+      if (snd.always) note();
+      if (fill && onBlock) { if (!snd.always) note(); return; }   // 이미 있는 점 = 소리만(고르기 아님 — 사용자 지정 2026-11-19)
+      if (!fill && !onBlock) return;
+      if (sel[k]) {
+        if (fill) sel[k].remove(); else sel[k].classList.remove('n15-sel');
+        delete sel[k];
+      } else {
+        if (!snd.always) note();
+        if (fill) { sel[k] = view.note(p[0], p[1], 'fb-note--placed'); view.neck.appendChild(sel[k]); }
+        else { sel[k] = view.dot(k); sel[k].classList.add('n15-sel'); }
+      }
+      K.api.qBtn('제출하기', Object.keys(sel).length > 0);
+    }
+    function attach(v) { view = v; sel = {}; view.neck.addEventListener('click', tap); }
+    // 제출 — 고른 자리 = 정답 자리 전부일 때만 정답. 맞게 고름 = 초록, 잘못 고름 = 빨강, 못 찾은 자리 = 점선 원(근음·도수는 원래 점을 점선 원으로)
+    function submit(it) {
+      const picked = Object.keys(sel);
+      if (!picked.length) return;
+      const ok = picked.length === it.ans.length && picked.every(function (k) { return it.ans.indexOf(k) >= 0; });
+      picked.forEach(function (k) { sel[k].classList.remove('fb-note--placed', 'n15-sel'); sel[k].classList.add(it.ans.indexOf(k) >= 0 ? 'fb-note--correct' : 'fb-note--wrong'); });
+      it.ans.forEach(function (k) {
+        if (sel[k]) return;
+        const sf = k.split('-');
+        if (isFill(it)) view.neck.appendChild(view.note(+sf[0], +sf[1], 'fb-note--missed'));
+        else view.dot(k).className = 'fb-note fb-note--missed';
+      });
+      window.JQuizKit.api.verdict(ok);
+    }
+    return { attach: attach, submit: submit };
+  }
+
   function fill(env) {
     const K = window.JQuizKit, J = window.JourneyLesson, OPEN_MIDI = K.board.OPEN_MIDI;
     const chords = env.chords, paint = env.paint, nums = !!env.nums;
@@ -731,5 +805,5 @@
     };
   }
 
-  window.JQuizTypes = { fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind, notes: notes };
+  window.JQuizTypes = { fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind, notes: notes, board: board, blanks: blanks, degrees: degrees, scales: SCALES };
 })();

@@ -20,23 +20,18 @@
   //  idx = 따라 칠 때 검지를 두는 프렛 / fingerNote = 손 위치가 바뀌는 곳 안내(숫자에서 계산 — 검지 기준 칸에서 벗어나는 줄), hot = 그때 짚는 점
   //  C폼은 개방현 자리(-1프렛 시작)가 운지와 안 맞아 한 옥타브 위 12~15프렛
   const FORMS = {
-    G: { day: 15, block: [[6, 5, 'A', 6, 1], [6, 8, 'C', 1, 4], [5, 5, 'D', 2, 1], [5, 7, 'E', 3, 3], [4, 5, 'G', 5, 1], [4, 7, 'A', 6, 3],
-      [3, 5, 'C', 1, 1], [3, 7, 'D', 2, 3], [2, 5, 'E', 3, 1], [2, 8, 'G', 5, 4], [1, 5, 'A', 6, 1], [1, 8, 'C', 1, 4]],
+    G: { day: 15, block: window.JQuizTypes.scales.penta.G,
       shape: ['6-8', '5-7', '4-5', '3-5', '2-5', '1-8'], idx: 5, prog: ['C', 'Am', 'F', 'G'], progKey: 'jny-penta' },
-    C: { day: 16, block: [[6, 12, 'E', 3, 1], [6, 15, 'G', 5, 4], [5, 12, 'A', 6, 1], [5, 15, 'C', 1, 4], [4, 12, 'D', 2, 1], [4, 14, 'E', 3, 3],
-      [3, 12, 'G', 5, 1], [3, 14, 'A', 6, 3], [2, 13, 'C', 1, 2], [2, 15, 'D', 2, 4], [1, 12, 'E', 3, 1], [1, 15, 'G', 5, 4]],
+    C: { day: 16, block: window.JQuizTypes.scales.penta.C,
       shape: ['5-15', '4-14', '3-12', '2-13', '1-12'], idx: 12, prog: ['Dm', 'G', 'C', 'Am'], progKey: 'jny-penta-c',
       fingerNote: '2번줄만 ' + em('2번 손가락') + '부터 시작해요', hot: ['2-13'] },
-    A: { day: 17, block: [[6, 3, 'G', 5, 1], [6, 5, 'A', 6, 3], [5, 3, 'C', 1, 1], [5, 5, 'D', 2, 3], [4, 2, 'E', 3, 1], [4, 5, 'G', 5, 4],
-      [3, 2, 'A', 6, 1], [3, 5, 'C', 1, 4], [2, 3, 'D', 2, 1], [2, 5, 'E', 3, 3], [1, 3, 'G', 5, 1], [1, 5, 'A', 6, 3]],
+    A: { day: 17, block: window.JQuizTypes.scales.penta.A,
       shape: ['5-3', '4-5', '3-5', '2-5', '1-3'], idx: 3, prog: ['F', 'G', 'Em', 'Am'], progKey: 'jny-penta-a',
       fingerNote: '4번줄과 3번줄은 검지를\n' + em('2프렛') + '으로 옮겨서 눌러요', hot: ['4-2', '3-2'] },
-    E: { day: 18, block: [[6, 8, 'C', 1, 2], [6, 10, 'D', 2, 4], [5, 7, 'E', 3, 1], [5, 10, 'G', 5, 4], [4, 7, 'A', 6, 1], [4, 10, 'C', 1, 4],
-      [3, 7, 'D', 2, 1], [3, 9, 'E', 3, 3], [2, 8, 'G', 5, 1], [2, 10, 'A', 6, 3], [1, 8, 'C', 1, 1], [1, 10, 'D', 2, 3]],
+    E: { day: 18, block: window.JQuizTypes.scales.penta.E,
       shape: ['6-8', '5-10', '4-10', '3-9', '2-8', '1-8'], idx: 7, prog: ['C', 'G', 'Am', 'F'], progKey: 'jny-penta-e',
       fingerNote: '6번줄은 ' + em('2번 손가락') + '부터 시작하고\n1·2번줄은 검지를 ' + em('8프렛') + '으로 옮겨요', hot: ['6-8', '2-8', '1-8'] },
-    D: { day: 19, block: [[6, 10, 'D', 2, 1], [6, 12, 'E', 3, 3], [5, 10, 'G', 5, 1], [5, 12, 'A', 6, 3], [4, 10, 'C', 1, 1], [4, 12, 'D', 2, 3],
-      [3, 9, 'E', 3, 1], [3, 12, 'G', 5, 4], [2, 10, 'A', 6, 1], [2, 13, 'C', 1, 4], [1, 10, 'D', 2, 1], [1, 12, 'E', 3, 3]],
+    D: { day: 19, block: window.JQuizTypes.scales.penta.D,
       shape: ['4-10', '3-12', '2-13', '1-12'], idx: 10, prog: ['Am', 'Em', 'F', 'G'], progKey: 'jny-penta-d',
       fingerNote: '3번줄만 검지를\n' + em('9프렛') + '으로 옮겨서 눌러요', hot: ['3-9'] },
   };
@@ -628,19 +623,17 @@
     return J.noRepeat(shuffle(qs));   // 같은 문제가 바로 다음에 나오지 않게(엔진 noRepeat — 전 노드 공통). ② 근음 찾기 두 문제도 떨어뜨림
   }
   // ① 빈자리 채우기 — 블럭에서 m자리를 비움. 정답 = 비운 자리 전부
-  function mkFill(m) {
-    const ans = shuffle(BLOCK.map(keyOf)).slice(0, m).sort();
-    return { type: 'fill', ans: ans };
-  }
+  function mkFill(m) { return { type: 'fill', ans: window.JQuizTypes.blanks(BLOCK, m) }; }
   // ② 근음 찾기 — 정답 = 근음 자리 전부
-  function mkRoot() { return { type: 'root', ans: BLOCK.filter(function (n) { return n[3] === 1; }).map(keyOf).sort() }; }
+  function mkRoot() { return { type: 'root', ans: window.JQuizTypes.degrees(BLOCK, 1) }; }
   // ③ 도수 찾기 — 정답 = 그 도수 자리 전부(2~3자리)
-  function mkDeg(d) { return { type: 'deg', deg: d, ans: BLOCK.filter(function (n) { return n[3] === d; }).map(keyOf).sort() }; }
+  function mkDeg(d) { return { type: 'deg', deg: d, ans: window.JQuizTypes.degrees(BLOCK, d) }; }
 
   // ── 소리 — 정답(상승)·오답(하강) 벨: 리하모니(chord-combo.js comboPlaySound)와 같은 소리 ──
 
   // ── 화면 — 리하모니 문제 화면(#combo-view-quiz-v2) 틀: 헤드(타이틀 + 오답풀기 배지) / 본문 / 하단 버튼 ──
   //  세 유형 모두 안내 카드 + 지판 + 제출하기(D2 ②와 같은 화면)
+  const BOARD = window.JQuizTypes.board();   // 지판 고르기 = 공용 유형(journey-quiz-types.js) — 그리기·소리 규칙만 이 파일
   const QZ_TITLE = '알맞은 답을 모두 고르세요';   // 타이틀은 일반 문구(D2와 같음) — 문제 내용은 카드에
 
   // 안내 카드 — 리하모니 _comboV2BuildInfoCard와 같은 3줄(앞 문구 / 강조 / 뒤 문구). mid가 없으면 2줄
@@ -684,7 +677,6 @@
 
   function render() {
     const it = cur(), box = $('jq-content');
-    findSel = {};
     $('jq-title').textContent = QZ_TITLE;
     $('jq-review-badge').hidden = qz.phase !== 'review';
     const card = it.type === 'fill' ? infoCard('빈자리를 채워서', '펜타토닉 ' + FN + '을', '완성해주세요')
@@ -692,7 +684,8 @@
       : infoCard('근음을 기준으로', it.deg + '도 음을', '모두 찾아주세요');
     box.innerHTML = card + '<div class="jq-board" id="n15q-slot"></div>';
     mountQuizBoard(it);   // 빈 자리를 먼저 놓고 실제 남은 공간을 재서 지판 크기를 정함
-    qNeck().addEventListener('click', findTap);
+    BOARD.attach({ neck: qNeck(), keys: BLOCK.map(keyOf), sound: { always: false, dur: 1.4, rel: 0.6 }, dot: qDot,
+      pos: function (e) { return tapPos(qNeck(), e); }, note: function (s, f, cls) { return sfbNote(s, f, '', cls); } });
     qBtn('제출하기', false);
   }
 
@@ -702,50 +695,6 @@
   // 지판 누르기 — 스케일 훈련 테스트와 같은 조작, 누를 때마다 그 자리 소리, 다시 누르면 취소. 하나라도 고르면 제출하기
   //  fill: 빈 자리(고스트)를 누르면 점(.fb-note--placed). 블럭에 이미 있는 점은 그 음만 울림(고르기 아님)
   //  root·deg: 블럭의 점을 누르면 그 점이 파랑(.n15-sel — 점 자체를 칠함, 가이드 §4-27). 점 없는 자리는 안 받음
-  let findSel = {};
-  function findTap(e) {
-    if (!qz || qz.judged) return;
-    const p = tapPos(qNeck(), e);
-    if (!p) return;
-    const it = cur(), k = p[0] + '-' + p[1], onBlock = !!noteAt(k);
-    if (it.type === 'fill' && onBlock && it.ans.indexOf(k) < 0) { J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), 1.4, 0.6); return; }   // 빈자리 채우기: 이미 찍혀 있는 점 = 소리만(고르기 아님 — 사용자 지정 2026-11-19)
-    if (it.type !== 'fill' && !onBlock) return;
-    if (findSel[k]) {
-      if (it.type === 'fill') findSel[k].remove(); else findSel[k].classList.remove('n15-sel');
-      delete findSel[k];
-    } else {
-      J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), 1.4, 0.6);
-      if (it.type === 'fill') {
-        const d = sfbNote(p[0], p[1], '', 'fb-note--placed');
-        qNeck().appendChild(d);
-        findSel[k] = d;
-      } else {
-        const d = qDot(k);
-        d.classList.add('n15-sel');
-        findSel[k] = d;
-      }
-    }
-    qBtn('제출하기', Object.keys(findSel).length > 0);
-  }
-  // 제출 — 고른 자리 = 정답 자리 전부일 때만 정답. 스케일 훈련 채점과 같은 표시: 맞게 고른 자리 = 초록(--correct), 잘못 고른 자리 = 빨강(--wrong), 못 찾은 자리 = 점선 원(--missed)
-  //  root·deg에서 못 찾은 자리는 원래 점 자체를 점선 원으로 바꿈(근음 표시도 걷음)
-  function findJudge() {
-    const it = cur(), picked = Object.keys(findSel);
-    const ok = picked.length === it.ans.length && picked.every(function (k) { return it.ans.indexOf(k) >= 0; });
-    picked.forEach(function (k) {
-      const d = findSel[k];
-      d.classList.remove('fb-note--placed', 'n15-sel');
-      d.classList.add(it.ans.indexOf(k) >= 0 ? 'fb-note--correct' : 'fb-note--wrong');
-    });
-    it.ans.forEach(function (k) {
-      if (findSel[k]) return;
-      const sf = k.split('-');
-      const d = it.type === 'fill' ? sfbNote(+sf[0], +sf[1], '', '') : qDot(k);
-      d.className = 'fb-note fb-note--missed';
-      if (it.type === 'fill') qNeck().appendChild(d);
-    });
-    verdict(ok);
-  }
 
 
   // ── 오버레이 — 리하모니 화성학(chord-combo.js)과 같은 시스템: 오답풀이 안내 / 완주(트로피·칭찬·색종이) ──
@@ -757,7 +706,7 @@
       make: function (star) {  return makeQuestions(star); },
       render: function () { render(); },
       title: function (it) { return QZ_TITLE; },
-      submit: function () { if (Object.keys(findSel).length) findJudge(); },
+      submit: function () { BOARD.submit(cur()); },
     });
   }
 

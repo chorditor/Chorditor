@@ -14,13 +14,7 @@
   function setCls(els, c, on) { els.forEach(function (el) { el.classList.toggle(c, on); }); }
 
   // [줄, 프렛, 음이름, 도수] 낮은 음부터
-  const MAJOR = {
-    C: [[6, 12, 'E', 3], [6, 13, 'F', 4], [6, 15, 'G', 5], [5, 12, 'A', 6], [5, 14, 'B', 7], [5, 15, 'C', 1], [4, 12, 'D', 2], [4, 14, 'E', 3], [4, 15, 'F', 4], [3, 12, 'G', 5], [3, 14, 'A', 6], [2, 12, 'B', 7], [2, 13, 'C', 1], [2, 15, 'D', 2], [1, 12, 'E', 3], [1, 13, 'F', 4], [1, 15, 'G', 5]],
-    A: [[6, 3, 'G', 5], [6, 5, 'A', 6], [5, 2, 'B', 7], [5, 3, 'C', 1], [5, 5, 'D', 2], [4, 2, 'E', 3], [4, 3, 'F', 4], [4, 5, 'G', 5], [3, 2, 'A', 6], [3, 4, 'B', 7], [3, 5, 'C', 1], [2, 3, 'D', 2], [2, 5, 'E', 3], [2, 6, 'F', 4], [1, 3, 'G', 5], [1, 5, 'A', 6]],
-    G: [[6, 5, 'A', 6], [6, 7, 'B', 7], [6, 8, 'C', 1], [5, 5, 'D', 2], [5, 7, 'E', 3], [5, 8, 'F', 4], [4, 5, 'G', 5], [4, 7, 'A', 6], [3, 4, 'B', 7], [3, 5, 'C', 1], [3, 7, 'D', 2], [2, 5, 'E', 3], [2, 6, 'F', 4], [2, 8, 'G', 5], [1, 5, 'A', 6], [1, 7, 'B', 7], [1, 8, 'C', 1]],
-    E: [[6, 7, 'B', 7], [6, 8, 'C', 1], [6, 10, 'D', 2], [5, 7, 'E', 3], [5, 8, 'F', 4], [5, 10, 'G', 5], [4, 7, 'A', 6], [4, 9, 'B', 7], [4, 10, 'C', 1], [3, 7, 'D', 2], [3, 9, 'E', 3], [3, 10, 'F', 4], [2, 8, 'G', 5], [2, 10, 'A', 6], [1, 7, 'B', 7], [1, 8, 'C', 1], [1, 10, 'D', 2]],
-    D: [[6, 10, 'D', 2], [6, 12, 'E', 3], [6, 13, 'F', 4], [5, 10, 'G', 5], [5, 12, 'A', 6], [4, 9, 'B', 7], [4, 10, 'C', 1], [4, 12, 'D', 2], [3, 9, 'E', 3], [3, 10, 'F', 4], [3, 12, 'G', 5], [2, 10, 'A', 6], [2, 12, 'B', 7], [2, 13, 'C', 1], [1, 10, 'D', 2], [1, 12, 'E', 3]],
-  };
+  const MAJOR = window.JQuizTypes.scales.major;   // 표 = 공용(journey-quiz-types.js)
   function isNew(n) { return n[3] === 4 || n[3] === 7; }   // 펜타토닉에 없던 음(4도·7도) — 나머지는 펜타토닉 폼과 같은 자리(점검 스크립트로 확인)
   function keyOf(n) { return n[0] + '-' + n[1]; }
   function midiOf(n) { return OPEN_MIDI[n[0] - 1] + n[1]; }
@@ -364,13 +358,13 @@
     const ff = cycle(c.fill, NODE.forms);
     for (let k = 0, g = 0; k < c.fill && g < 500; g++) {
       const F = ff[k], m = BLANK[star][0] + K.rnd(BLANK[star][1] - BLANK[star][0] + 1);
-      const ans = K.shuffle(MAJOR[F].map(keyOf)).slice(0, m).sort(), sig = F + ans.join(',');
+      const ans = window.JQuizTypes.blanks(MAJOR[F], m), sig = F + ans.join(',');
       if (seen[sig]) continue;
       seen[sig] = true; fills.push({ type: 'fill', form: F, ans: ans }); k++;
     }
-    cycle(c.root, NODE.forms).forEach(function (F) { roots.push({ type: 'root', form: F, ans: MAJOR[F].filter(function (n) { return n[3] === 1; }).map(keyOf).sort() }); });
+    cycle(c.root, NODE.forms).forEach(function (F) { roots.push({ type: 'root', form: F, ans: window.JQuizTypes.degrees(MAJOR[F], 1) }); });
     const dd = cycle(c.deg, [4, 7, 4, 7, 2, 3, 5, 6]), df = cycle(c.deg, NODE.forms);   // 새로 배운 4·7도가 절반
-    for (let k = 0; k < c.deg; k++) degs.push({ type: 'deg', form: df[k], deg: dd[k], ans: MAJOR[df[k]].filter(function (n) { return n[3] === dd[k]; }).map(keyOf).sort() });
+    for (let k = 0; k < c.deg; k++) degs.push({ type: 'deg', form: df[k], deg: dd[k], ans: window.JQuizTypes.degrees(MAJOR[df[k]], dd[k]) });
     return K.spread([fills, roots, degs]);
   }
   // 퀴즈 지판(직접 누르는 조작) = 화면에 들어가는 최대 크기(사용자 지정 2026-11-24 — 비율은 스케일 훈련 칸 비율 그대로).
@@ -383,6 +377,7 @@
     if (!box.clientWidth) return B.fit(w, B.quizW(), 190);   // 아직 화면에 안 그려진 경우(크기를 잴 수 없음) — 예전 크기
     return B.fit(w, box.clientWidth, Math.max(120, avail / (188 / 160)));   // 넥 + 프렛 번호(--fbu 188) — 아주 낮은 화면에서도 넥 120px은 둠(넘치면 cd-main 스크롤)
   }
+  const BOARD = window.JQuizTypes.board();   // 지판 고르기 = 공용 유형(journey-quiz-types.js) — 그리기·소리 규칙만 이 파일
   function render(it, ui) {
     const F = MAJOR[it.form], w = winOf(it.form);
     const fill = it.type === 'fill';
@@ -394,36 +389,16 @@
     ui.box.innerHTML = card + '<div class="jq-board"><div id="n14q-slot"></div></div>';
     const sz = qs(w);
     $('n14q-slot').innerHTML = B.html('n14q-neck', w, sz.w, sz.h, { ghost: ghost });
-    const nk = $('n14q-neck'), sel = {}, els = {};
+    const nk = $('n14q-neck'), els = {};
     F.forEach(function (n) {
       const k = keyOf(n);
       if (fill && it.ans.indexOf(k) >= 0) return;
       els[k] = B.note(w, n[0], n[1], '', n[3] === 1 && it.type !== 'root' ? 'fb-note--root' : '');
       nk.appendChild(els[k]);
     });
-    nk.addEventListener('click', function (e) {
-      if (ui.judged()) return;
-      const p = B.pos(nk, w, e);
-      if (!p) return;
-      const k = p[0] + '-' + p[1], onBlock = shown.indexOf(k) >= 0;
-      J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), 1.2, 0.5);
-      if (fill && onBlock) return;   // 이미 있는 점 = 소리만
-      if (!fill && !onBlock) return;
-      if (sel[k]) { if (fill) sel[k].remove(); else sel[k].classList.remove('n15-sel'); delete sel[k]; }
-      else if (fill) { sel[k] = B.note(w, p[0], p[1], '', 'fb-note--placed'); nk.appendChild(sel[k]); }
-      else { sel[k] = els[k]; sel[k].classList.add('n15-sel'); }
-      ui.ready(Object.keys(sel).length > 0);
-    });
-    ui.submit(function () {
-      const picked = Object.keys(sel), ok = picked.length === it.ans.length && picked.every(function (k) { return it.ans.indexOf(k) >= 0; });
-      picked.forEach(function (k) { sel[k].classList.remove('fb-note--placed', 'n15-sel'); sel[k].classList.add(it.ans.indexOf(k) >= 0 ? 'fb-note--correct' : 'fb-note--wrong'); });
-      it.ans.forEach(function (k) {
-        if (sel[k]) return;
-        if (fill) { const sf = k.split('-'); nk.appendChild(B.note(w, +sf[0], +sf[1], '', 'fb-note--missed')); }
-        else els[k].className = 'fb-note fb-note--missed';
-      });
-      ui.verdict(ok);
-    });
+    BOARD.attach({ neck: nk, keys: F.map(keyOf), sound: { always: true, dur: 1.2, rel: 0.5 }, dot: function (k) { return els[k]; },
+      pos: function (e) { return B.pos(nk, w, e); }, note: function (s, f, cls) { return B.note(w, s, f, '', cls); } });
+    ui.submit(function () { BOARD.submit(it); });
   }
   function startQuiz() {
     K.start({ nodeId: NODE.id, clearName: NODE.name, make: make, render: render, title: function () { return '알맞은 답을 모두 고르세요'; } });
