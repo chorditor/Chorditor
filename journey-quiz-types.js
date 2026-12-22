@@ -6,6 +6,7 @@
 //   코드 맞추기(pick): JQuizTypes.pick({ chords, paint, paintQ, autoPlay, plain }) → mk(정답 코드들, 보기 풀 또는 함수)·render(it, box). plain = 스피커 없는 앞 노드 모양
 //   코드진행(prog): JQuizTypes.prog({ chords, paint, playChord, fourBars }) → render(it, box). it.seq = 누를 순서, it.choices = 보기 코드. fourBars = 마디 4개·보기 4개 모양
 //   다이어토닉 짝짓기·빈칸: JQuizTypes.diatonic({ keys: 'triad'|'seventh', blankType }) → mkPair·mkBlank·render·submit·retry·stop·owns. 표는 JQuizTypes.keys
+//   주법 듣기(ear): JQuizTypes.ear({ pats, card, paint, chord }) → play(it)·render(it, box). it.pat = 들려줄 주법, it.choices = 보기 주법. 칸 그리기는 노드 강의의 것을 넘김
 //   고친 뒤에는 node scripts/journey-quiz-diff.js 로 전후를 비교
 // ───────────────────────────────────────────────────────────
 (function () {
@@ -389,6 +390,39 @@
     return { mkPair: mkPair, mkBlank: mkBlank, render: render, submit: submit, retry: retry, stop: stop, owns: owns };
   }
 
+  // ── 주법 듣기 — 소리를 듣고 주법 고르기: 문제 카드(스피커 아이콘) + 보기 2개(주법 칸, 한 줄에 하나). 문제가 나오면 1회 자동 재생, 카드를 누르면 다시 ──
+  const EAR_HINT = '터치해서 다시 들어보세요!';
+  const EAR_BARS = 2;   // 주법 소리 = 두 마디
+  const EAR_Q44 = 60000 / 90, EAR_Q34 = 60000 / 100;   // 퀴즈 빠르기: 4/4 90bpm · 3/4 100bpm(사용자 지정 2026-11-16) · 6/8은 주법 표 그대로(50bpm)
+  function earPat(p) {
+    if (p.s.length === 8) return Object.assign({}, p, { cell: EAR_Q44 / 2 });   // 4/4 — 한 칸 = 반 박
+    if (p.s.length === 3 || (p.s.length === 6 && p.g === 2)) return Object.assign({}, p, { cell: EAR_Q34 * 3 / p.s.length });   // 3/4 — DDD 한 칸 = 한 박 / D-DUDU 한 칸 = 반 박
+    return p;
+  }
+  // env = { pats() 주법 표, card() 빈 주법 칸 마크업, paint(칸 요소, 주법) 칸에 주법 그리기, chord() 소리 낼 코드, sound, autoPlay }
+  function ear(env) {
+    const K = window.JQuizKit;
+    // 다시 들을 때는 앞 재생(예약된 칸 포함)을 하드컷하고 처음부터(CLAUDE.md 0-7), 준비(ready)를 기다려 예약
+    function play(it) {
+      K.api.stopSound();
+      if (typeof GuitarAudio === 'undefined') return;
+      const gen = env.sound.gen(), p = earPat(env.pats()[it.pat]), c = env.chord(), qz = K.api.state;
+      Promise.resolve(GuitarAudio.resume ? GuitarAudio.resume() : null).catch(function () {}).then(function () { return GuitarAudio.ready(); }).then(function () {
+        if (gen !== env.sound.gen() || !qz() || qz().quit || qz().over || K.api.cur() !== it) return;   // 기다리는 사이 하드컷·문제 전환·이탈
+        window.JnyStrum.patternAt(p, c, Tone.now() + 0.1, EAR_BARS);   // 강의와 같은 소리
+      });
+    }
+    function render(it, box) {
+      box.innerHTML = '<div class="ms-quiz-question-card jq-qcard"><span class="jq-qsub">주법 소리</span><span class="n4q-ico n4q-ico--q">' + ICON_SOUND + '</span><span class="jq-qask">' + EAR_HINT + '</span></div>' +
+        '<div class="jq-cq-answer"><div class="jq-bubble">들리는 주법을 고르세요</div><div class="ms-quiz-choices jq-cq-choices n9q-choices">' +
+        it.choices.map(function (c) { return '<div class="ms-quiz-choice-card" data-v="' + c + '">' + env.card() + '</div>'; }).join('') + '</div></div>';
+      box.querySelectorAll('.n9q-choices .ms-quiz-choice-card').forEach(function (card) { env.paint(card.querySelector('.n9-sg'), env.pats()[card.dataset.v]); });
+      K.api.bindChoices(it.answer);
+      env.autoPlay(it);
+    }
+    return { play: play, render: render };
+  }
+
   function fill(env) {
     const K = window.JQuizKit, J = window.JourneyLesson, OPEN_MIDI = K.board.OPEN_MIDI;
     const chords = env.chords, paint = env.paint, nums = !!env.nums;
@@ -520,5 +554,5 @@
     };
   }
 
-  window.JQuizTypes = { fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS };
+  window.JQuizTypes = { fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat };
 })();
