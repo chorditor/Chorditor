@@ -9,6 +9,7 @@
 //   주법 듣기(ear): JQuizTypes.ear({ pats, card, paint, chord }) → play(it)·render(it, box). it.pat = 들려줄 주법, it.choices = 보기 주법. 칸 그리기는 노드 강의의 것을 넘김
 //   음 찾기(tone): JQuizTypes.tone({ chords, strOf, what }) → render(it, box). 3음·b7음
 //   코드 종류↔도수(kind): JQuizTypes.kind({ formula }) → render(it, box)
+//   음이름(notes): JQuizTypes.notes({ id }) → mkName(pc)·mkFind(pc)·render(it, box)·submit(it)
 //   고친 뒤에는 node scripts/journey-quiz-diff.js 로 전후를 비교
 // ───────────────────────────────────────────────────────────
 (function () {
@@ -499,6 +500,108 @@
     return { render: render };
   }
 
+  // ── 음이름 — name: 음이름 ↔ 계이름 4지선다 / find: 0~3프렛 지판에서 그 음(자연음)이 있는 자리를 전부 골라 제출 ──
+  //  지판 = 스케일 훈련 퀴즈 지판(.fb-*): 개방현 = 빈 동그라미 + 왼쪽 튜닝 음, 1~3프렛 고스트, 4프렛 칸 흐림
+  // env = { id: 지판 요소 id 앞글자 }
+  const PC_NAT = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'B' };
+  const SYL = { C: '도', D: '레', E: '미', F: '파', G: '솔', A: '라', B: '시' };
+  const NOTE_FRETS = 3, NOTE_COLS = NOTE_FRETS + 2;   // 개방현 칸 + 1~3프렛 + 흐려지는 4프렛 칸
+  const NOTE_REF_W = 360, NOTE_REF_COLS = 7, NOTE_MAX_W = 520, NOTE_NECK_H = (NOTE_REF_W / 2.3 - 2.25) * 6 / 5;   // 스케일 훈련 칸 비율
+  const NOTE_STRING_W = [1, 1.5, 2, 2.5, 3, 3.5], NOTE_OPEN = ['E', 'B', 'G', 'D', 'A', 'E'];   // 1→6번줄
+  function isBlackPc(pc) { return PC_NAT[pc] === undefined; }
+  function spell(pc, acc) { return !isBlackPc(pc) ? PC_NAT[pc] : acc === 'b' ? PC_NAT[(pc + 1) % 12] + 'b' : PC_NAT[(pc + 11) % 12] + '#'; }
+  function sylOf(name) { return SYL[name[0]] + name.slice(1); }   // C# → 도#, Db → 레b
+  function noteX(f) { return (f + 0.5) / NOTE_COLS * 100; }
+  function noteY(s) { return (s - 0.5) / 6 * 100; }
+  function noteBoard(id, availW) {
+    const scale = Math.min(availW || NOTE_REF_W, NOTE_MAX_W) / NOTE_REF_W, colW = NOTE_REF_W * scale / NOTE_REF_COLS, nut = 100 / NOTE_COLS;
+    let h = '';
+    for (let s = 1; s <= 6; s++) h += '<div class="fb-string" data-s="' + s + '" style="top:' + noteY(s) + '%;height:' + NOTE_STRING_W[s - 1] + 'px;left:calc(' + nut + '% + 2 * var(--fbu))"></div>';
+    h += '<div class="fb-nut-line" style="left:' + nut + '%"></div>';
+    for (let c = 2; c < NOTE_COLS; c++) h += '<div class="fb-fret-line" style="left:' + (c / NOTE_COLS * 100) + '%"></div>';
+    h += '<div class="fb-dot" style="left:' + noteX(3) + '%;top:50%"></div>';
+    for (let s = 1; s <= 6; s++) {
+      h += '<div class="fb-open-hint" data-s="' + s + '" style="left:' + noteX(0) + '%;top:' + noteY(s) + '%"></div>';
+      h += '<span class="n2-tune" style="left:' + noteX(0) + '%;top:' + noteY(s) + '%">' + NOTE_OPEN[s - 1] + '</span>';
+      for (let f = 1; f < NOTE_COLS - 1; f++) h += '<div class="fb-note fb-note--ghost" style="left:' + noteX(f) + '%;top:' + noteY(s) + '%"></div>';
+    }
+    return '<div class="fb-full-wrapper n2-sfb n2-fbfade degrees-on" style="width:' + (colW * NOTE_COLS) + 'px;--fbu:' + (NOTE_NECK_H / 160 * scale) + 'px;--fbs:' + scale + ';--n2-fade:' + colW + 'px">' +
+      '<div class="fb-full-neck" id="' + id + '">' + h + '</div>' +
+      '<div class="fb-full-nums"><div class="fb-fret-num" style="left:' + noteX(3) + '%">3</div></div></div>';
+  }
+  function noteDot(s, f, cls) {
+    const el = document.createElement('div');
+    el.className = 'fb-note ' + cls;   // 개방현 자리도 같은 점
+    el.style.left = noteX(f) + '%';
+    el.style.top = noteY(s) + '%';
+    return el;
+  }
+  function notes(env) {
+    const K = window.JQuizKit, J = window.JourneyLesson, OPEN_MIDI = K.board.OPEN_MIDI;
+    let sel = {}, nk = null;   // 고른 자리 '줄-프렛' → 점
+    // 보기 4개는 서로 다른 음(같은 음의 #/b 표기가 같이 나오지 않게), 문제 음의 #/b 표기를 정답도 그대로
+    function mkName(pc) {
+      const toSyl = rnd(2) === 0;   // true = 음이름을 보고 계이름 고르기
+      const set = [pc];
+      while (set.length < 4) { const p = rnd(12); if (set.indexOf(p) < 0) set.push(p); }
+      const names = set.map(function (p) { return spell(p, rnd(2) ? '#' : 'b'); });
+      const show = function (nm) { return toSyl ? sylOf(nm) : nm; };
+      return { type: 'name', toSyl: toSyl, q: toSyl ? names[0] : sylOf(names[0]), answer: show(names[0]), choices: shuffle(names.map(show)) };
+    }
+    // 0~3프렛에서 그 음이 있는 자리 전부가 정답
+    function mkFind(pc) {
+      const ans = [];
+      for (let s = 1; s <= 6; s++) for (let f = 0; f <= NOTE_FRETS; f++) if ((OPEN_MIDI[s - 1] + f) % 12 === pc) ans.push(s + '-' + f);
+      return { type: 'find', name: PC_NAT[pc], ans: ans };
+    }
+    function hint(s, show) { const h = nk.querySelector('.fb-open-hint[data-s="' + s + '"]'); if (h) h.style.display = show ? '' : 'none'; }
+    // 칸을 누르면 점 + 그 자리 소리, 다시 누르면 지움(개방현은 빈 동그라미를 가리고 점). 하나라도 고르면 제출하기
+    function tap(e) {
+      const qz = K.api.state();
+      if (!qz || qz.judged) return;
+      const r = nk.getBoundingClientRect();
+      const f = Math.floor((e.clientX - r.left) / r.width * NOTE_COLS), s = Math.floor((e.clientY - r.top) / r.height * 6) + 1;
+      if (f < 0 || f > NOTE_FRETS || s < 1 || s > 6) return;   // 흐려지는 마지막 칸은 무시
+      const k = s + '-' + f;
+      if (sel[k]) { sel[k].remove(); delete sel[k]; if (!f) hint(s, true); }
+      else {
+        J.note(OPEN_MIDI[s - 1] + f, J.audioT0(), 1.4, 0.6);
+        if (!f) hint(s, false);
+        sel[k] = noteDot(s, f, 'fb-note--placed');
+        nk.appendChild(sel[k]);
+      }
+      K.api.qBtn('제출하기', Object.keys(sel).length > 0);
+    }
+    function render(it, box) {
+      sel = {};
+      if (it.type === 'name') {
+        box.innerHTML = K.api.cardHtml(it.toSyl ? '음이름' : '계이름', it.q, '', it.toSyl ? '알맞은 계이름을 고르세요' : '알맞은 음이름을 고르세요',
+          it.choices.map(function (c) { return { v: c, label: c }; }), true);
+        K.api.bindChoices(it.answer);
+        return;
+      }
+      box.innerHTML = K.api.infoCard('표시된 곳에서', it.name + '음을', '모두 찾아주세요') + '<div class="jq-board" id="' + env.id + '-slot"></div>';
+      $(env.id + '-slot').innerHTML = noteBoard(env.id + '-neck', K.board.quizW());
+      nk = $(env.id + '-neck');
+      nk.addEventListener('click', tap);
+    }
+    // 제출 — 고른 자리 = 정답 자리 전부일 때만 정답. 맞게 고름 = 초록, 잘못 고름 = 빨강, 못 찾은 자리 = 점선 원
+    function submit(it) {
+      const picked = Object.keys(sel);
+      if (it.type !== 'find' || !picked.length) return;
+      const ok = picked.length === it.ans.length && picked.every(function (k) { return it.ans.indexOf(k) >= 0; });
+      picked.forEach(function (k) { sel[k].classList.remove('fb-note--placed'); sel[k].classList.add(it.ans.indexOf(k) >= 0 ? 'fb-note--correct' : 'fb-note--wrong'); });
+      it.ans.forEach(function (k) {
+        if (sel[k]) return;
+        const sf = k.split('-');
+        if (+sf[1] === 0) hint(+sf[0], false);
+        nk.appendChild(noteDot(+sf[0], +sf[1], 'fb-note--missed'));
+      });
+      K.api.verdict(ok);
+    }
+    return { mkName: mkName, mkFind: mkFind, render: render, submit: submit };
+  }
+
   function fill(env) {
     const K = window.JQuizKit, J = window.JourneyLesson, OPEN_MIDI = K.board.OPEN_MIDI;
     const chords = env.chords, paint = env.paint, nums = !!env.nums;
@@ -628,5 +731,5 @@
     };
   }
 
-  window.JQuizTypes = { fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind };
+  window.JQuizTypes = { fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind, notes: notes };
 })();

@@ -355,12 +355,6 @@
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
 
   // ── 음 표기 — 피치 클래스(0 = C) ↔ 이름. 검은 건반은 #(아래 흰 건반 기준) 또는 b(위 흰 건반 기준) ──
-  const PC_NAT = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'B' };
-  const SYL = { C: '도', D: '레', E: '미', F: '파', G: '솔', A: '라', B: '시' };
-  function isBlackPc(pc) { return PC_NAT[pc] === undefined; }
-  function spell(pc, acc) { return !isBlackPc(pc) ? PC_NAT[pc] : acc === 'b' ? PC_NAT[(pc + 1) % 12] + 'b' : PC_NAT[(pc + 11) % 12] + '#'; }
-  function rndAcc() { return rnd(2) ? '#' : 'b'; }
-  function sylOf(name) { return SYL[name[0]] + name.slice(1); }   // C# → 도#, Db → 레b
   const QZ_FRETS = 3;   // 찾기 유형 지판 0~3프렛(사용자 지정) — 출제 음은 자연음만
   const QZ_COLS = QZ_FRETS + 2;   // 개방현 칸 + 1~3프렛 + 사라지는 4프렛 칸
 
@@ -369,25 +363,10 @@
     const n1 = Math.ceil(n / 2), n2 = n - n1;   // ① 음이름 ↔ 계이름 : ② 지판에서 찾기 = 반반(③④ 스케일에 없는 음 고르기는 노드2에선 어려워서 뺌 — 사용자 지정 2026-11-20)
     const qs = [];
     const pcs = shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-    for (let k = 0; k < n1; k++) qs.push(mkName(pcs[k % 12]));
+    for (let k = 0; k < n1; k++) qs.push(NOTES.mkName(pcs[k % 12]));
     const nats = shuffle([0, 2, 4, 5, 7, 9, 11]);
-    for (let k = 0; k < n2; k++) qs.push(mkFind(nats[k % 7]));
+    for (let k = 0; k < n2; k++) qs.push(NOTES.mkFind(nats[k % 7]));
     return J.noRepeat(shuffle(qs));   // 같은 문제가 바로 다음에 나오지 않게(엔진 noRepeat — 전 노드 공통)
-  }
-  // ① 음이름 ↔ 계이름 — 보기 4개는 서로 다른 음(같은 음의 다른 표기 #/b가 보기에 같이 나오지 않게). 문제 음의 #/b 표기를 정답도 그대로 씀
-  function mkName(pc) {
-    const toSyl = rnd(2) === 0;   // true = 음이름을 보고 계이름 고르기
-    const set = [pc];
-    while (set.length < 4) { const p = rnd(12); if (set.indexOf(p) < 0) set.push(p); }
-    const names = set.map(function (p) { return spell(p, rndAcc()); });
-    const show = function (nm) { return toSyl ? sylOf(nm) : nm; };
-    return { type: 'name', toSyl: toSyl, q: toSyl ? names[0] : sylOf(names[0]), answer: show(names[0]), choices: shuffle(names.map(show)) };
-  }
-  // ② 지판에서 찾기 — 0~3프렛에서 그 음이 있는 자리 전부가 정답
-  function mkFind(pc) {
-    const ans = [];
-    for (let s = 1; s <= 6; s++) for (let f = 0; f <= QZ_FRETS; f++) if ((OPEN_MIDI[s - 1] + f) % 12 === pc) ans.push(s + '-' + f);
-    return { type: 'find', name: PC_NAT[pc], ans: ans };
   }
 
   // ── 소리 — 정답(상승)·오답(하강) 벨: 리하모니(chord-combo.js comboPlaySound)와 같은 소리 ──
@@ -395,12 +374,9 @@
   // ── 화면 — 리하모니 문제 화면(#combo-view-quiz-v2) 틀: 헤드(타이틀 + 오답풀기 배지) / 본문 / 하단 버튼 ──
   //  ①③④ = 코드 맞추기 문제 화면 템플릿(문제 카드 .ms-quiz-question-card + 말풍선 + 2×2 .ms-quiz-choice-card) — 누르는 즉시 채점, 버튼은 채점 뒤 '다음'
   //  ② = 안내 카드 + 지판 + 제출하기
+  const NOTES = window.JQuizTypes.notes({ id: 'n2q' });   // 음이름 = 공용 유형(journey-quiz-types.js)
   const QZ_TITLES = { name: '알맞은 답을 고르세요', find: '알맞은 답을 모두 고르세요', scale: '알맞은 답을 고르세요' };   // 타이틀은 일반 문구(사용자 지정) — 문제 내용은 카드에
 
-  // 안내 카드 — 리하모니 _comboV2BuildInfoCard와 같은 3줄(앞 문구 / 강조 / 뒤 문구). mid가 없으면 2줄
-  function infoCard(head, mid, tail) {
-    return '<div class="combo-v2-info-card cd-card"><p class="combo-v2-info-text"><span>' + head + '</span>' + (mid ? '<b><span>' + mid + '</span></b>' : '') + '<span>' + tail + '</span></p></div>';
-  }
 
   // ①③④ 문제 카드 + 말풍선 + 보기 4개
   //  ask: 카드 안 문제 문구(이름 아래). bubble: 답 영역 말풍선(없으면 생략)
@@ -420,9 +396,6 @@
     const vw = window.innerWidth;
     return Math.min($('jq-content').clientWidth, QZ_FB_TIER_W.find(function (t) { return vw <= t[0]; })[1]);
   }
-  function mountQuizBoard() {
-    $('n2q-slot').innerHTML = sfbHtml('n2q-neck', quizBoardW(), SFB_MAX_W, { cols: QZ_COLS, tune: true, ghost: true });
-  }
   // 창 크기가 바뀌면(회전·브라우저 창 조절) 그려 둔 지판의 크기만 다시 맞춤 — 고른 점·채점 표시는 그대로(위치가 %라서).
   //  예전엔 문제를 그릴 때 한 번만 크기를 정해서, 단계 경계를 넘겨도 다음 문제 전까지 같은 크기로 고정돼 있었음
   let sfbRT = null;
@@ -441,19 +414,13 @@
 
   function render() {
     const it = cur(), box = $('jq-content');
-    findSel = {};
     $('jq-title').textContent = QZ_TITLES[it.type];
     $('jq-review-badge').hidden = qz.phase !== 'review';
-    if (it.type === 'name') {
-      box.innerHTML = cardQuizHtml(it.toSyl ? '음이름' : '계이름', it.q, '', it.toSyl ? '알맞은 계이름을 고르세요' : '알맞은 음이름을 고르세요', it.choices, true);
-      bindChoices();
+    if (it.type !== 'scale') {   // 음이름↔계이름·지판에서 찾기 = 공용 유형
+      NOTES.render(it, box);
     } else if (it.type === 'scale') {   // 출제는 안 함(2026-11-20 제외) — 그 전에 저장된 이어 풀기 문제만 이 화면으로
       box.innerHTML = cardQuizHtml('', it.key + ' 메이저스케일이 <em class="jq-qem">아닌</em> 음을<br>골라주세요', '', '', it.choices, false);   // 문제 문장을 카드에(사용자 지정) — '아닌' 강조
       bindChoices();
-    } else {
-      box.innerHTML = infoCard('표시된 곳에서', it.name + '음을', '모두 찾아주세요') + '<div class="jq-board" id="n2q-slot"></div>';
-      mountQuizBoard();   // 빈 자리를 먼저 놓고 실제 남은 공간을 재서 지판 크기를 정함
-      $('n2q-neck').addEventListener('click', findTap);
     }
     qBtn('제출하기', false);
   }
@@ -473,54 +440,6 @@
     verdict(ok);
   }
   // ② 지판 누르기 — 스케일 훈련 테스트와 같은 조작: 칸을 누르면 점(.fb-note--placed) + 그 자리 소리, 다시 누르면 지움. 개방현은 빈 동그라미를 가리고 점. 하나라도 고르면 제출하기
-  let findSel = {};
-  function findPos(e) {
-    const r = $('n2q-neck').getBoundingClientRect();
-    const c = Math.floor((e.clientX - r.left) / r.width * QZ_COLS);
-    const sN = Math.floor((e.clientY - r.top) / r.height * 6) + 1;
-    if (c < 0 || c > QZ_FRETS || sN < 1 || sN > 6) return null;   // 사라지는 마지막 칸은 무시
-    return [sN, c];
-  }
-  function openHint(sN, show) {
-    const h = $('n2q-neck').querySelector('.fb-open-hint[data-s="' + sN + '"]');
-    if (h) h.style.display = show ? '' : 'none';
-  }
-  function findTap(e) {
-    if (!qz || qz.judged) return;
-    const p = findPos(e);
-    if (!p) return;
-    const k = p[0] + '-' + p[1];
-    if (findSel[k]) { findSel[k].remove(); delete findSel[k]; if (!p[1]) openHint(p[0], true); }
-    else {
-      J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), 1.4, 0.6);
-      if (!p[1]) openHint(p[0], false);
-      const d = sfbNote(p[0], p[1], '', 'fb-note--placed', QZ_COLS);
-      d.className = 'fb-note fb-note--placed';   // 스케일 테스트처럼 개방현 자리도 같은 점(테두리 원 아님)
-      $('n2q-neck').appendChild(d);
-      findSel[k] = d;
-    }
-    qBtn('제출하기', Object.keys(findSel).length > 0);
-  }
-  // 제출 — 고른 자리 = 정답 자리 전부일 때만 정답. 스케일 훈련 채점과 같은 표시: 맞게 고른 자리 = 초록(--correct), 잘못 고른 자리 = 빨강(--wrong), 못 찾은 자리 = 점선 원(--missed)
-  function findJudge() {
-    const it = cur(), picked = Object.keys(findSel);
-    const ok = picked.length === it.ans.length && picked.every(function (k) { return it.ans.indexOf(k) >= 0; });
-    picked.forEach(function (k) {
-      const d = findSel[k];
-      d.classList.remove('fb-note--placed');
-      if (it.ans.indexOf(k) >= 0) d.classList.add('fb-note--correct');
-      else d.classList.add('fb-note--wrong');
-    });
-    it.ans.forEach(function (k) {
-      if (findSel[k]) return;
-      const sf = k.split('-');
-      if (+sf[1] === 0) openHint(+sf[0], false);
-      const d = sfbNote(+sf[0], +sf[1], '', '', QZ_COLS);
-      d.className = 'fb-note fb-note--missed';
-      $('n2q-neck').appendChild(d);
-    });
-    verdict(ok);
-  }
 
 
   // ── 오버레이 — 리하모니 화성학(chord-combo.js)과 같은 시스템: 오답풀이 안내 / 완주(트로피·칭찬·색종이) ──
@@ -532,7 +451,7 @@
       make: function (star) {  return makeQuestions(QZ_STAR_CFG[star].n); },
       render: function () { render(); },
       title: function (it) { return QZ_TITLES[it.type]; },
-      submit: function () { if (cur().type === 'find' && Object.keys(findSel).length) findJudge(); },
+      submit: function () { NOTES.submit(cur()); },
     });
   }
 

@@ -283,105 +283,18 @@
   const NODE_ID = 'tab-chromatic';
   K.types(NODE_ID, ['name', 'find']);   // 2026-11-24 전 유형(tab·finger·seq)으로 저장된 이어 풀기는 버림
   const QZ_N = { 1: 10, 2: 15, 3: 15 };
-  const PC_NAT = { 0: 'C', 2: 'D', 4: 'E', 5: 'F', 7: 'G', 9: 'A', 11: 'B' };
-  const SYL = { C: '도', D: '레', E: '미', F: '파', G: '솔', A: '라', B: '시' };
-  function isBlackPc(pc) { return PC_NAT[pc] === undefined; }
-  function spell(pc, acc) { return !isBlackPc(pc) ? PC_NAT[pc] : acc === 'b' ? PC_NAT[(pc + 1) % 12] + 'b' : PC_NAT[(pc + 11) % 12] + '#'; }
-  function rndAcc() { return K.rnd(2) ? '#' : 'b'; }
-  function sylOf(name) { return SYL[name[0]] + name.slice(1); }   // C# → 도#, Db → 레b
-  const QZ_FRETS = 3, QZ_COLS = QZ_FRETS + 2;   // 개방현 칸 + 1~3프렛 + 흐려지는 4프렛 칸
   function make(star) {
     const n = QZ_N[star], n1 = Math.ceil(n / 2), n2 = n - n1, qs = [];
     const pcs = K.shuffle([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
-    for (let k = 0; k < n1; k++) qs.push(mkName(pcs[k % 12]));
+    for (let k = 0; k < n1; k++) qs.push(NOTES.mkName(pcs[k % 12]));
     const nats = K.shuffle([0, 2, 4, 5, 7, 9, 11]);
-    for (let k = 0; k < n2; k++) qs.push(mkFind(nats[k % 7]));
+    for (let k = 0; k < n2; k++) qs.push(NOTES.mkFind(nats[k % 7]));
     return J.noRepeat(K.shuffle(qs));
   }
-  // ① 보기 4개는 서로 다른 음(같은 음의 #/b 표기가 같이 나오지 않게), 문제 음의 #/b 표기를 정답도 그대로
-  function mkName(pc) {
-    const toSyl = K.rnd(2) === 0;   // true = 음이름을 보고 계이름 고르기
-    const set = [pc];
-    while (set.length < 4) { const p = K.rnd(12); if (set.indexOf(p) < 0) set.push(p); }
-    const names = set.map(function (p) { return spell(p, rndAcc()); });
-    const show = function (nm) { return toSyl ? sylOf(nm) : nm; };
-    return { type: 'name', toSyl: toSyl, q: toSyl ? names[0] : sylOf(names[0]), answer: show(names[0]), choices: K.shuffle(names.map(show)) };
-  }
-  // ② 0~3프렛에서 그 음이 있는 자리 전부가 정답
-  function mkFind(pc) {
-    const ans = [];
-    for (let s = 1; s <= 6; s++) for (let f = 0; f <= QZ_FRETS; f++) if ((OPEN_MIDI[s - 1] + f) % 12 === pc) ans.push(s + '-' + f);
-    return { type: 'find', name: PC_NAT[pc], ans: ans };
-  }
-  // ② 지판 — note-names.js sfbHtml(퀴즈 옵션 tune·ghost)과 같은 마크업·크기 규칙(기준 폭 360px = 7칸, 넥 높이 = (360/2.3 − 2.25) × 6/5 — 스케일 훈련 비율)
-  const SFB_REF_W = 360, SFB_REF_COLS = 7, SFB_MAX_W = 520, SFB_NECK_H = (SFB_REF_W / 2.3 - 2.25) * 6 / 5;
-  const STRING_THICKNESS = [1, 1.5, 2, 2.5, 3, 3.5], OPEN_NAME = ['E', 'B', 'G', 'D', 'A', 'E'];
-  function sfbX(f) { return (f + 0.5) / QZ_COLS * 100; }
-  function sfbY(s) { return (s - 0.5) / 6 * 100; }
-  function sfbHtml(id, availW) {
-    const scale = Math.min(availW || SFB_REF_W, SFB_MAX_W) / SFB_REF_W, colW = SFB_REF_W * scale / SFB_REF_COLS, nut = 100 / QZ_COLS;
-    let h = '';
-    for (let s = 1; s <= 6; s++) h += '<div class="fb-string" data-s="' + s + '" style="top:' + sfbY(s) + '%;height:' + STRING_THICKNESS[s - 1] + 'px;left:calc(' + nut + '% + 2 * var(--fbu))"></div>';
-    h += '<div class="fb-nut-line" style="left:' + nut + '%"></div>';
-    for (let c = 2; c < QZ_COLS; c++) h += '<div class="fb-fret-line" style="left:' + (c / QZ_COLS * 100) + '%"></div>';
-    h += '<div class="fb-dot" style="left:' + sfbX(3) + '%;top:50%"></div>';
-    for (let s = 1; s <= 6; s++) {
-      h += '<div class="fb-open-hint" data-s="' + s + '" style="left:' + sfbX(0) + '%;top:' + sfbY(s) + '%"></div>';
-      h += '<span class="n2-tune" style="left:' + sfbX(0) + '%;top:' + sfbY(s) + '%">' + OPEN_NAME[s - 1] + '</span>';
-      for (let f = 1; f < QZ_COLS - 1; f++) h += '<div class="fb-note fb-note--ghost" style="left:' + sfbX(f) + '%;top:' + sfbY(s) + '%"></div>';
-    }
-    return '<div class="fb-full-wrapper n2-sfb n2-fbfade degrees-on" style="width:' + (colW * QZ_COLS) + 'px;--fbu:' + (SFB_NECK_H / 160 * scale) + 'px;--fbs:' + scale + ';--n2-fade:' + colW + 'px">' +
-      '<div class="fb-full-neck" id="' + id + '">' + h + '</div>' +
-      '<div class="fb-full-nums"><div class="fb-fret-num" style="left:' + sfbX(3) + '%">3</div></div></div>';
-  }
-  function sfbNote(s, f, cls) {
-    const el = document.createElement('div');
-    el.className = 'fb-note ' + cls;   // 개방현 자리도 같은 점(D2·스케일 테스트와 같음)
-    el.style.left = sfbX(f) + '%';
-    el.style.top = sfbY(s) + '%';
-    return el;
-  }
+  const NOTES = window.JQuizTypes.notes({ id: 'n3q' });   // 음이름 = 공용 유형(journey-quiz-types.js)
   function render(it, ui) {
-    const box = ui.box;
-    if (it.type === 'name') {
-      box.innerHTML = ui.cardHtml(it.toSyl ? '음이름' : '계이름', it.q, '', it.toSyl ? '알맞은 계이름을 고르세요' : '알맞은 음이름을 고르세요',
-        it.choices.map(function (c) { return { v: c, label: c }; }), true);
-      ui.bindChoices(it.answer);
-      return;
-    }
-    // ② 칸을 누르면 점 + 그 자리 소리, 다시 누르면 지움(개방현은 빈 동그라미를 가리고 점). 하나라도 고르면 제출하기
-    box.innerHTML = ui.infoCard('표시된 곳에서', it.name + '음을', '모두 찾아주세요') + '<div class="jq-board" id="n3q-slot"></div>';
-    $('n3q-slot').innerHTML = sfbHtml('n3q-neck', B.quizW());
-    const nk = $('n3q-neck'), sel = {};
-    const hint = function (s, show) { const h = nk.querySelector('.fb-open-hint[data-s="' + s + '"]'); if (h) h.style.display = show ? '' : 'none'; };
-    nk.addEventListener('click', function (e) {
-      if (ui.judged()) return;
-      const r = nk.getBoundingClientRect();
-      const f = Math.floor((e.clientX - r.left) / r.width * QZ_COLS), s = Math.floor((e.clientY - r.top) / r.height * 6) + 1;
-      if (f < 0 || f > QZ_FRETS || s < 1 || s > 6) return;   // 흐려지는 마지막 칸은 무시
-      const k = s + '-' + f;
-      if (sel[k]) { sel[k].remove(); delete sel[k]; if (!f) hint(s, true); }
-      else {
-        J.note(midiOf(s, f), J.audioT0(), 1.4, 0.6);
-        if (!f) hint(s, false);
-        sel[k] = sfbNote(s, f, 'fb-note--placed');
-        nk.appendChild(sel[k]);
-      }
-      ui.ready(Object.keys(sel).length > 0);
-    });
-    // 제출 — 고른 자리 = 정답 자리 전부일 때만 정답. 맞게 고름 = 초록, 잘못 고름 = 빨강, 못 찾은 자리 = 점선 원(D2·스케일 훈련 채점과 같음)
-    ui.submit(function () {
-      const picked = Object.keys(sel);
-      const ok = picked.length === it.ans.length && picked.every(function (k) { return it.ans.indexOf(k) >= 0; });
-      picked.forEach(function (k) { sel[k].classList.remove('fb-note--placed'); sel[k].classList.add(it.ans.indexOf(k) >= 0 ? 'fb-note--correct' : 'fb-note--wrong'); });
-      it.ans.forEach(function (k) {
-        if (sel[k]) return;
-        const sf = k.split('-');
-        if (+sf[1] === 0) hint(+sf[0], false);
-        nk.appendChild(sfbNote(+sf[0], +sf[1], 'fb-note--missed'));
-      });
-      ui.verdict(ok);
-    });
+    NOTES.render(it, ui.box);
+    if (it.type === 'find') ui.submit(function () { NOTES.submit(it); });
   }
   function title(it) { return it.type === 'name' ? '알맞은 답을 고르세요' : '알맞은 답을 모두 고르세요'; }
   function startQuiz() { K.start({ nodeId: NODE_ID, clearName: 'TAB악보와 크로메틱', make: make, render: render, title: title }); }
