@@ -11,7 +11,7 @@
 (function () {
   'use strict';
   const K = window.JQuizKit;
-  const verdict = K.api.verdict, cur = K.api.cur, qBtn = K.api.qBtn, judgeSound = K.judgeSound;   // 퀴즈 진행(피크·저장·오답풀이·완주)은 공용 키트가 맡음
+  const verdict = K.api.verdict, cur = K.api.cur, qBtn = K.api.qBtn;   // 퀴즈 진행(피크·저장·오답풀이·완주)은 공용 키트가 맡음
   const QT = window.JQuizTypes.fill({ chords: function () { return chords(); }, paint: function () { return paint.apply(null, arguments); } });   // 점 찍기 = 공용 유형(journey-quiz-types.js)
   const fillMiss = QT.fillMiss, pickFill = QT.pickFill, paintQ = QT.paintQ, diagCard = QT.diagCard, fillDots = QT.fillDots, fillTap = QT.fillTap, fillJudge = QT.fillJudge, fingerIdx = QT.fingerIdx, QD = QT.QD, QD_W = QT.QD_W;
   const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
@@ -603,17 +603,11 @@
     const front = J.noRepeat(mixed.map(function (q) { return q.type === 'fill' ? fills[fi++] : q; }), function (q) { return q.type === 'fill' ? q.miss : null; });
     return front.concat(J.noRepeat(dia.filter(function (q) { return q.key === 'D'; })));   // 같은 문제가 바로 다음에 나오지 않게(엔진 noRepeat) — 앞·뒤 묶음을 따로 돌려 C/D 경계를 넘지 않음
   }
-  function paintB(cv, c, w, colors) {   // b7 찾기 — 점·O·X만(손가락 번호·코드 이름 없음 — 코드 이름은 안내 카드에). 정답·오답은 점 자체 색(dotColors)
-    const e = c.entry, dpr = window.devicePixelRatio || 1;
-    VoicingCanvas.draw(cv, { frets: e.frets, openMute: e.openMute, barre: {}, barreRange: null, fretNumber: e.fretNumber, patternR: e.patternR, slotFret: e.slotFret, source: e.source, fingering: [null, null, null, null, null, null] },
-      { chordName: null, fingerNumMode: false, ratio: w * dpr / VoicingCanvas.BASE_W, transparent: true, dotColors: colors || null });
-    cv.style.width = w + 'px';
-    cv.style.height = 'auto';
-  }
 
   // ── 소리 — 정답(상승)·오답(하강) 벨: 리하모니(chord-combo.js comboPlaySound)와 같은 소리 ──
   // ── 화면 — 리하모니 문제 화면(#combo-view-quiz-v2) 틀 ──
   const H = window.JQuizTypes.diatonic({ keys: 'seventh', blankType: 'dfill' });   // 다이어토닉 짝짓기·빈칸 = 공용 유형(journey-quiz-types.js)
+  const TONE = window.JQuizTypes.tone({ chords: function () { return chords(); }, strOf: function (c) { return b7Str(c); }, what: 'b7음을' });   // 공용 유형(journey-quiz-types.js)
   const QZ_TITLES = { pick: '알맞은 답을 고르세요', fill: '알맞은 답을 찍어주세요', b7: '알맞은 답을 눌러주세요', pair: '같은 짝끼리 이어주세요', dfill: '빈칸에 알맞은 코드를 배치하세요', dfillRev: '빈칸에 알맞은 도수를 배치하세요' };
   // 안내 카드 — 3줄(앞 문구 / 강조 / 뒤 문구, mid가 없으면 2줄). speaker = 좌상단 스피커(③ 빈칸형). 앞 문구의 "C key"만 진하게(D13)
   function infoCard(head, mid, tail, speaker) {
@@ -637,10 +631,9 @@
     SND.stop();
   }
 
-  let b7Miss = [];
   function render() {
     const it = cur(), box = $('jq-content');
-    QT.reset(); b7Miss = [];
+    QT.reset();
     $('jq-title').textContent = it.type === 'dfill' && it.reverse ? QZ_TITLES.dfillRev : QZ_TITLES[it.type];
     $('jq-review-badge').hidden = qz.phase !== 'review';
     if (it.type === 'pick') {   // 코드 맞추기 — 공용 유형(journey-quiz-types.js)
@@ -654,14 +647,8 @@
       paintQ(box.querySelector('.n3q-cv'), chords()[it.chord], it.given, w, it.givenOpen);
       $('n3q-wrap').addEventListener('click', fillTap);
       fillDots();   // 오답풀이면 앞서 맞힌 점을 정답색으로
-    } else if (it.type === 'b7') {   // b7 찾기(D12 3음 찾기와 같은 화면)
-      box.innerHTML = infoCard(it.chord + '코드에서', 'b7음을', '찾아 눌러주세요') +
-        '<div class="jq-board"><div class="n3q-wrap" id="n3q-wrap"><canvas class="n3q-cv"></canvas><div class="n3q-dots" id="n3q-dots"></div></div></div>';
-      const w = Math.min(box.clientWidth, QD_W);
-      $('n3q-wrap').style.width = w + 'px';
-      $('n3q-wrap').style.setProperty('--n3q-w', w + 'px');
-      paintB(box.querySelector('.n3q-cv'), chords()[it.chord], w);
-      $('n3q-wrap').addEventListener('click', b7Tap);
+    } else if (it.type === 'b7') {   // b7 찾기 — 공용 유형(journey-quiz-types.js)
+      TONE.render(it, box);
     } else {   // 다이어토닉 짝짓기·빈칸 — 공용 유형(journey-quiz-types.js)
       H.render(it, box);
     }
@@ -670,36 +657,6 @@
 
   // ── 피크 — 답할 때 1개 차감(사용자 지정 2026-11-12: 문제가 나올 때가 아니라 답을 낼 때. 진입만으로는 빠지지 않음) ──
   // ── 점 찍기 — 다이어그램의 칸(1~4프렛 × 6줄)을 누르면 점 + 그 자리 소리, 같은 자리를 다시 누르면 지움. 한 줄에는 점 하나(다른 프렛을 누르면 옮겨 감).
-  // ② b7 찾기 — 소리 나는 자리(누르는 점 = 그 프렛 칸, 개방현 = 너트 왼쪽 O 자리)를 누르면 그 음이 울리고 바로 채점(D12 thirdTap과 같음).
-  //  오답풀이(CLAUDE.md 0-8): 틀리면 그 점만 빨강으로 남기고(정답은 보여 주지 않음) 같은 화면에서 맞힐 때까지. 틀린 점의 빨강은 맞힌 뒤에도 유지
-  function b7Pos(e, c) {
-    const r = $('n3q-wrap').querySelector('canvas').getBoundingClientRect();
-    const bx = (e.clientX - r.left) / r.width * VoicingCanvas.BASE_W, by = (e.clientY - r.top) / r.height * VoicingCanvas.BASE_H;
-    const s = Math.round((by - QD.y0) / QD.sh);
-    if (s < 0 || s > 5 || c.frets[s] == null) return -1;
-    const f = c.frets[s], lo = f === 0 ? QD.ox - QD.fw / 2 : QD.x0 + (f - 1) * QD.fw, hi = f === 0 ? QD.x0 : QD.x0 + f * QD.fw;
-    return bx >= lo && bx <= hi ? s : -1;
-  }
-  function b7Tap(e) {
-    if (!qz || qz.judged) return;
-    const it = cur(), c = chords()[it.chord], s = b7Pos(e, c);
-    if (s < 0) return;
-    J.note(OPEN_MIDI[s] + c.frets[s], J.audioT0(), 1.4, 0.6);   // 누른 자리 음(틀려도)
-    const ans = b7Str(c), ok = s === ans, cv = $('n3q-wrap').querySelector('canvas');
-    if (qz.phase === 'review' && !ok) {
-      if (b7Miss.indexOf(s) < 0) b7Miss.push(s);
-      const col = [null, null, null, null, null, null];
-      b7Miss.forEach(function (x) { col[x] = '#FF3B30'; });
-      paintB(cv, c, parseFloat(cv.style.width), col);
-      setTimeout(function () { if (qz && !qz.quit && !qz.judged) judgeSound(false); }, 250);
-      return;
-    }
-    const col = colorAt(ans, '#34C759');   // 정답 초록 · 누른 오답 빨강 — 점(개방현은 O 대신 채운 점) 자체를 칠함
-    if (!ok) col[s] = '#FF3B30';
-    b7Miss.forEach(function (x) { col[x] = '#FF3B30'; });
-    paintB(cv, c, parseFloat(cv.style.width), col);
-    verdict(ok, 250);
-  }
 
 
   // ── 오버레이 — 리하모니 화성학(chord-combo.js)과 같은 시스템: 오답풀이 안내 / 완주(트로피·칭찬·색종이) ──

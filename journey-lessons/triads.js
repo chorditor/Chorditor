@@ -9,7 +9,7 @@
 (function () {
   'use strict';
   const K = window.JQuizKit;
-  const verdict = K.api.verdict, cur = K.api.cur, qBtn = K.api.qBtn, judgeSound = K.judgeSound;   // 퀴즈 진행(피크·저장·오답풀이·완주)은 공용 키트가 맡음
+  const verdict = K.api.verdict, cur = K.api.cur, qBtn = K.api.qBtn;   // 퀴즈 진행(피크·저장·오답풀이·완주)은 공용 키트가 맡음
   const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
   const SOLO = /[?&]course=soloing/.test(location.search);   // 솔로연주 비기너 D19 — 도입 둘째 문구만 다름(사용자 지정 2026-11-24)
@@ -489,8 +489,6 @@
 
   // 문제 확정 — 퀴즈를 시작할 때 한 번에 전부 만든다. 보기·순서도 여기서 정해 오답풀이·이어 풀기 때 같은 화면
   const QZ_CHORDS = ['A', 'Am', 'D', 'Dm', 'E', 'Em'];   // 3음 찾기 풀(사용자 지정)
-  const TYPES = ['C', 'Cm', 'Caug', 'Cdim'];             // 종류 순서 = 보기 순서(고정) — 강의 정리 표와 같은 순서
-  const TYPE_LABEL = { C: 'M', Cm: 'm', Caug: 'aug', Cdim: 'dim' };   // 기호만(사용자 지정 2026-11-17)
   function formula(t) { return TRI_DEG[t].join(' '); }   // '1 b3 5' — '-' 없이 숫자 사이 반각 공백(en space) 하나만(사용자 지정 2026-11-17)
   function rnd(n) { return Math.floor(Math.random() * n); }
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
@@ -505,39 +503,17 @@
     return J.noRepeat(shuffle(qs));   // 같은 문제가 바로 다음에 나오지 않게(엔진 noRepeat — 전 노드 공통)
   }
   // 3음 찾기 다이어그램 — 점·O·X만(손가락 번호·도수·코드 이름 없음 — 코드 이름은 안내 카드에)
-  const QD_W = 300;   // 다이어그램 폭(최대)
-  function paintQ(cv, c, w, colors) {
-    const e = c.entry, dpr = window.devicePixelRatio || 1;
-    VoicingCanvas.draw(cv, { frets: e.frets, openMute: e.openMute, barre: {}, barreRange: null, fretNumber: e.fretNumber, patternR: e.patternR, slotFret: e.slotFret, source: e.source, fingering: [null, null, null, null, null, null] },
-      { chordName: null, fingerNumMode: false, ratio: w * dpr / VoicingCanvas.BASE_W, transparent: true, dotColors: colors || null });
-    cv.style.width = w + 'px';
-    cv.style.height = 'auto';
-  }
 
   // ── 소리 — 정답(상승)·오답(하강) 벨: 리하모니(chord-combo.js comboPlaySound)와 같은 소리 ──
 
   // ── 화면 — 리하모니 문제 화면(#combo-view-quiz-v2) 틀: 헤드(타이틀 + 오답풀기 배지) / 본문 / 하단 버튼 ──
   //  deg = 코드 맞추기 문제 화면 템플릿(문제 카드 .ms-quiz-question-card + 말풍선 + 2×2 글자 카드) — 누르는 즉시 채점, 버튼은 채점 뒤 '다음'
   //  third = 안내 카드 + 다이어그램(소리 나는 점·O를 누르면 즉시 채점)
+  const TONE = window.JQuizTypes.tone({ chords: function () { return chords(); }, strOf: function (c) { return thirdStr(c); }, what: '3음을' });   // 공용 유형(journey-quiz-types.js)
+  const KIND = window.JQuizTypes.kind({ formula: function (t) { return formula(t); } });
   const QZ_TITLES = { deg: '알맞은 답을 고르세요', third: '알맞은 답을 눌러주세요' };   // 타이틀은 일반 문구(D7과 같은 방식) — 문제 내용은 카드에
 
-  // 안내 카드 — 리하모니 _comboV2BuildInfoCard와 같은 3줄(앞 문구 / 강조 / 뒤 문구). mid가 없으면 2줄
-  function infoCard(head, mid, tail) {
-    return '<div class="combo-v2-info-card cd-card"><p class="combo-v2-info-text"><span>' + head + '</span>' + (mid ? '<b><span>' + mid + '</span></b>' : '') + '<span>' + tail + '</span></p></div>';
-  }
 
-  // ①③④ 문제 카드 + 말풍선 + 보기 4개
-  //  ask: 카드 안 문제 문구(이름 아래). bubble: 답 영역 말풍선(없으면 생략)
-  function cardQuizHtml(sub, name, ask, bubble, choices, big) {
-    return '<div class="ms-quiz-question-card jq-qcard">' + (sub ? '<span class="jq-qsub">' + sub + '</span>' : '') + '<span class="ms-quiz-question-name' + (big ? '' : ' jq-qname--sm') + '">' + name + '</span>' +
-      (ask ? '<span class="jq-qask">' + ask + '</span>' : '') + '</div>' +
-      '<div class="jq-cq-answer">' + (bubble ? '<div class="jq-bubble">' + bubble + '</div>' : '') + '<div class="ms-quiz-choices jq-cq-choices">' +
-      choices.map(function (c) { return '<button type="button" class="ms-quiz-choice-card ms-quiz-choice-card--text" data-v="' + c + '">' + c + '</button>'; }).join('') +
-      '</div></div>';
-  }
-  function bindChoices() {
-    $('jq-content').querySelector('.jq-cq-choices').addEventListener('click', function (e) { const b = e.target.closest('.ms-quiz-choice-card'); if (b) cardJudge(b); });
-  }
 
   // ── 소리 — 문제 전환·답 고르기·오답풀이 진입·완주·이탈에서 하드컷(CLAUDE.md 0-7). 이 퀴즈의 소리는 3음 찾기에서 누른 음뿐
   function stopSound() {
@@ -548,76 +524,15 @@
     const it = cur(), box = $('jq-content');
     $('jq-title').textContent = QZ_TITLES[it.type];
     $('jq-review-badge').hidden = qz.phase !== 'review';
-    if (it.type === 'deg' && it.variant === 'f2t') {   // 도수를 보고 코드 종류 고르기
-      box.innerHTML = cardQuizHtml('', formula(it.answer), '', '어떤 코드일까요?', TYPES.map(function (t) { return TYPE_LABEL[t]; }), true);
-      box.querySelectorAll('.ms-quiz-choice-card').forEach(function (b, k) { b.dataset.v = TYPES[k]; });
-      bindChoices();
-    } else if (it.type === 'deg') {   // 코드 종류를 보고 도수 고르기
-      box.innerHTML = cardQuizHtml('', TYPE_LABEL[it.answer], '', '알맞은 도수를 고르세요', TYPES.map(formula), true);
-      box.querySelectorAll('.ms-quiz-choice-card').forEach(function (b, k) { b.dataset.v = TYPES[k]; });
-      bindChoices();
-    } else {   // 3음 찾기
-      box.innerHTML = infoCard(it.chord + '코드에서', '3음을', '찾아 눌러주세요') +
-        '<div class="jq-board"><div class="n3q-wrap" id="n3q-wrap"><canvas class="n3q-cv"></canvas><div class="n3q-dots" id="n3q-dots"></div></div></div>';
-      const w = Math.min(box.clientWidth, QD_W);
-      $('n3q-wrap').style.width = w + 'px';
-      $('n3q-wrap').style.setProperty('--n3q-w', w + 'px');
-      paintQ(box.querySelector('.n3q-cv'), chords()[it.chord], w);
-      thirdMiss = [];   // 새로 그린 문제는 빨강 없이 시작
-      $('n3q-wrap').addEventListener('click', thirdTap);
-    }
+    if (it.type === 'deg') KIND.render(it, box);   // 코드 종류 ↔ 도수
+    else TONE.render(it, box);   // 3음 찾기
     qBtn('제출하기', false);
   }
 
   // 피크 1개 소모 후 문제를 보여 줌. 부족하면(앱 공용 완충 모달이 뜸) 이 문제에서 멈추고 "이어서 풀기"로 다시 시도
   // ── 피크 — 답할 때 1개 차감(사용자 지정 2026-11-12: 문제가 나올 때가 아니라 답을 낼 때. 진입만으로는 빠지지 않음) ──
 
-  // pick 보기를 누르면 바로 채점 — 코드 맞추기와 같은 정답(초록)·오답(빨강) 링, 보기는 잠김
-  function cardJudge(b) {
-    if (!qz || qz.judged) return;
-    stopSound();   // 보기를 고르면 문제 소리는 바로 끊음
-    const it = cur(), ok = b.dataset.v === it.answer;
-    $('jq-content').querySelectorAll('.ms-quiz-choice-card').forEach(function (c) {
-      if (c.dataset.v === it.answer) c.classList.add('ms-quiz-choice-card--correct');
-      else if (c === b) c.classList.add('ms-quiz-choice-card--wrong');
-    });
-    $('jq-content').querySelector('.jq-cq-choices').classList.add('is-locked');
-    verdict(ok);
-  }
   // ── 3음 찾기 — 소리 나는 자리(누르는 점 = 그 프렛 칸, 개방현 = 너트 왼쪽 O 자리)를 누르면 그 음이 울리고 바로 채점.
-  //  정답 = 초록 고리, 틀린 자리 = 빨강 고리 + 정답 자리 초록 고리(오답풀이에선 '다시 풀기'로 맞힐 때까지 — CLAUDE.md 0-8).
-  //  줄 = 세로 위치(줄 간격 38.4의 가운데까지), 그 줄 음 자리의 가로 칸 안을 눌렀을 때만 받음(뮤트 줄·빈 칸은 무시). 기준 치수는 voicing-canvas.js(440×352)
-  function thirdPos(e, c) {
-    const r = $('n3q-wrap').querySelector('canvas').getBoundingClientRect();
-    const bx = (e.clientX - r.left) / r.width * VoicingCanvas.BASE_W, by = (e.clientY - r.top) / r.height * VoicingCanvas.BASE_H;
-    const s = Math.round((by - QD.y0) / QD.sh);
-    if (s < 0 || s > 5 || c.frets[s] == null) return -1;
-    const f = c.frets[s], lo = f === 0 ? QD.ox - QD.fw / 2 : QD.x0 + (f - 1) * QD.fw, hi = f === 0 ? QD.x0 : QD.x0 + f * QD.fw;
-    return bx >= lo && bx <= hi ? s : -1;
-  }
-  function thirdTap(e) {
-    if (!qz || qz.judged) return;
-    const it = cur(), c = chords()[it.chord], s = thirdPos(e, c);
-    if (s < 0) return;
-    J.note(OPEN_MIDI[s] + c.frets[s], J.audioT0(), 1.4, 0.6);   // 누른 자리 음(틀려도 — D1 직접 눌러 보기와 같음)
-    const ans = thirdStr(c), ok = s === ans, cv = $('n3q-wrap').querySelector('canvas');
-    // 오답풀이(CLAUDE.md 0-8, 사용자 지정 2026-11-17): 틀리면 그 점만 빨강으로 남기고(정답은 보여 주지 않음) 같은 화면에서 계속 — 맞힐 때까지.
-    //  틀린 점의 빨강은 맞힌 뒤에도 유지. 화면이 그려질 때(render) thirdMiss를 비움
-    if (qz.phase === 'review' && !ok) {
-      if (thirdMiss.indexOf(s) < 0) thirdMiss.push(s);
-      const col = [null, null, null, null, null, null];
-      thirdMiss.forEach(function (x) { col[x] = '#FF3B30'; });
-      paintQ(cv, c, parseFloat(cv.style.width), col);
-      setTimeout(function () { if (qz && !qz.quit && !qz.judged) judgeSound(false); }, 250);   // 누른 음이 먼저, 오답음은 조금 뒤
-      return;
-    }
-    const col = colorAt(ans, '#34C759');   // 정답 초록 · 누른 오답 빨강 — 점(개방현은 O 대신 채운 점) 자체를 칠함(.n3q-dot 정답·오답과 같은 색)
-    if (!ok) col[s] = '#FF3B30';
-    thirdMiss.forEach(function (x) { col[x] = '#FF3B30'; });   // 오답풀이에서 앞서 틀린 점은 맞힌 뒤에도 빨강
-    paintQ(cv, c, parseFloat(cv.style.width), col);
-    verdict(ok, 250);   // 누른 음이 먼저, 정답·오답음은 조금 뒤
-  }
-  let thirdMiss = [];   // 오답풀이 중 이 문제에서 틀리게 누른 줄들
 
 
   // ── 오버레이 — 리하모니 화성학(chord-combo.js)과 같은 시스템: 오답풀이 안내 / 완주(트로피·칭찬·색종이) ──

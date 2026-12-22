@@ -7,6 +7,8 @@
 //   코드진행(prog): JQuizTypes.prog({ chords, paint, playChord, fourBars }) → render(it, box). it.seq = 누를 순서, it.choices = 보기 코드. fourBars = 마디 4개·보기 4개 모양
 //   다이어토닉 짝짓기·빈칸: JQuizTypes.diatonic({ keys: 'triad'|'seventh', blankType }) → mkPair·mkBlank·render·submit·retry·stop·owns. 표는 JQuizTypes.keys
 //   주법 듣기(ear): JQuizTypes.ear({ pats, card, paint, chord }) → play(it)·render(it, box). it.pat = 들려줄 주법, it.choices = 보기 주법. 칸 그리기는 노드 강의의 것을 넘김
+//   음 찾기(tone): JQuizTypes.tone({ chords, strOf, what }) → render(it, box). 3음·b7음
+//   코드 종류↔도수(kind): JQuizTypes.kind({ formula }) → render(it, box)
 //   고친 뒤에는 node scripts/journey-quiz-diff.js 로 전후를 비교
 // ───────────────────────────────────────────────────────────
 (function () {
@@ -423,6 +425,80 @@
     return { play: play, render: render };
   }
 
+  const QD = { x0: 105, fw: 60, y0: 80, sh: 38.4, dot: 36.48, ox: 70 };   // voicing-canvas.js 기준 치수(440×352)
+  const QD_W = 300;   // 다이어그램 폭(최대) — 높이 240px
+
+  // ── 다이어그램에서 음 찾기(3음·b7음) — 점·O·X만 보이는 다이어그램에서 소리 나는 자리를 누르면 그 음이 울리고 바로 채점 ──
+  //  오답풀이(CLAUDE.md 0-8): 틀리면 그 점만 빨강으로 남기고(정답은 보여 주지 않음) 같은 화면에서 맞힐 때까지. 틀린 점의 빨강은 맞힌 뒤에도 유지
+  // env = { chords() 코드 표, strOf(코드) 정답 줄(0 = 1번줄), what 안내 카드의 강조 말('3음을'·'b7음을') }
+  function tone(env) {
+    const K = window.JQuizKit, J = window.JourneyLesson, OPEN_MIDI = K.board.OPEN_MIDI;
+    let miss = [];   // 오답풀이 중 이 문제에서 틀리게 누른 줄들
+    function paint(cv, c, w, colors) {   // 손가락 번호·코드 이름 없음 — 코드 이름은 안내 카드에. 정답·오답은 점 자체 색
+      const e = c.entry, dpr = window.devicePixelRatio || 1;
+      VoicingCanvas.draw(cv, { frets: e.frets, openMute: e.openMute, barre: {}, barreRange: null, fretNumber: e.fretNumber, patternR: e.patternR, slotFret: e.slotFret, source: e.source, fingering: [null, null, null, null, null, null] },
+        { chordName: null, fingerNumMode: false, ratio: w * dpr / VoicingCanvas.BASE_W, transparent: true, dotColors: colors || null });
+      cv.style.width = w + 'px';
+      cv.style.height = 'auto';
+    }
+    function colorAt(s, col) { const a = [null, null, null, null, null, null]; a[s] = col; return a; }
+    // 줄 = 세로 위치, 그 줄 음 자리의 가로 칸 안을 눌렀을 때만 받음(뮤트 줄·빈 칸은 무시). 개방현 = 너트 왼쪽 O 자리
+    function pos(e, c) {
+      const r = $('n3q-wrap').querySelector('canvas').getBoundingClientRect();
+      const bx = (e.clientX - r.left) / r.width * VoicingCanvas.BASE_W, by = (e.clientY - r.top) / r.height * VoicingCanvas.BASE_H;
+      const s = Math.round((by - QD.y0) / QD.sh);
+      if (s < 0 || s > 5 || c.frets[s] == null) return -1;
+      const f = c.frets[s], lo = f === 0 ? QD.ox - QD.fw / 2 : QD.x0 + (f - 1) * QD.fw, hi = f === 0 ? QD.x0 : QD.x0 + f * QD.fw;
+      return bx >= lo && bx <= hi ? s : -1;
+    }
+    function tap(e) {
+      const qz = K.api.state();
+      if (!qz || qz.judged) return;
+      const it = K.api.cur(), c = env.chords()[it.chord], s = pos(e, c);
+      if (s < 0) return;
+      J.note(OPEN_MIDI[s] + c.frets[s], J.audioT0(), 1.4, 0.6);   // 누른 자리 음(틀려도)
+      const ans = env.strOf(c), ok = s === ans, cv = $('n3q-wrap').querySelector('canvas');
+      if (qz.phase === 'review' && !ok) {
+        if (miss.indexOf(s) < 0) miss.push(s);
+        const col = [null, null, null, null, null, null];
+        miss.forEach(function (x) { col[x] = '#FF3B30'; });
+        paint(cv, c, parseFloat(cv.style.width), col);
+        setTimeout(function () { const q = K.api.state(); if (q && !q.quit && !q.judged) K.judgeSound(false); }, 250);   // 누른 음이 먼저, 오답음은 조금 뒤
+        return;
+      }
+      const col = colorAt(ans, '#34C759');   // 정답 초록 · 누른 오답 빨강
+      if (!ok) col[s] = '#FF3B30';
+      miss.forEach(function (x) { col[x] = '#FF3B30'; });
+      paint(cv, c, parseFloat(cv.style.width), col);
+      K.api.verdict(ok, 250);
+    }
+    function render(it, box) {
+      box.innerHTML = K.api.infoCard(it.chord + '코드에서', env.what, '찾아 눌러주세요') +
+        '<div class="jq-board"><div class="n3q-wrap" id="n3q-wrap"><canvas class="n3q-cv"></canvas><div class="n3q-dots" id="n3q-dots"></div></div></div>';
+      const w = Math.min(box.clientWidth, QD_W);
+      $('n3q-wrap').style.width = w + 'px';
+      $('n3q-wrap').style.setProperty('--n3q-w', w + 'px');
+      paint(box.querySelector('.n3q-cv'), env.chords()[it.chord], w);
+      miss = [];
+      $('n3q-wrap').addEventListener('click', tap);
+    }
+    return { render: render };
+  }
+
+  // ── 코드 종류 ↔ 도수 4지선다 — f2t = 도수를 보고 종류 / t2f = 종류를 보고 도수. 보기 순서 고정(사용자 지정) ──
+  // env = { formula(종류 id) → '1 b3 5' }
+  const KINDS = ['C', 'Cm', 'Caug', 'Cdim'], KIND_LABEL = { C: 'M', Cm: 'm', Caug: 'aug', Cdim: 'dim' };
+  function kind(env) {
+    function render(it, box) {
+      const K = window.JQuizKit, f2t = it.variant === 'f2t';
+      const items = KINDS.map(function (t) { return { v: t, label: f2t ? KIND_LABEL[t] : env.formula(t) }; });
+      box.innerHTML = f2t ? K.api.cardHtml('', env.formula(it.answer), '', '어떤 코드일까요?', items, true)
+        : K.api.cardHtml('', KIND_LABEL[it.answer], '', '알맞은 도수를 고르세요', items, true);
+      K.api.bindChoices(it.answer);
+    }
+    return { render: render };
+  }
+
   function fill(env) {
     const K = window.JQuizKit, J = window.JourneyLesson, OPEN_MIDI = K.board.OPEN_MIDI;
     const chords = env.chords, paint = env.paint, nums = !!env.nums;
@@ -441,8 +517,6 @@
     }
     // 퀴즈 다이어그램 — 강의와 같은 paint(코드 사전 그리기). given = 찍혀 보일 손가락 번호들(손가락 번호는 보임, 코드명은 숨김 — 정답이 보이지 않게).
     //  바레 막대는 같은 프렛에 점이 2개 이상 보일 때만 그려짐(voicing-canvas.js) — F 1번 손가락이 빠지면 막대도 안 보임
-    const QD = { x0: 105, fw: 60, y0: 80, sh: 38.4, dot: 36.48, ox: 70 };   // voicing-canvas.js 기준 치수(440×352)
-    const QD_W = 300;   // 점 찍기 다이어그램 폭(최대) — 높이 240px
     // 빠진 점 — 손가락 단위로 빼고, 정답은 줄 단위(바레 손가락은 덮는 줄 전부 — F 1번 = 1·2번줄 1프렛 두 점, 사용자 지정)
     // 점 찍기(2026-11-20 전 노드 공통 — 노드 3 규칙): 코드의 소리 나는 노트(누르는 점 + 개방현 O) 중 miss개를 비워 둠. 개방현도 빠질 수 있음(너트 왼쪽 칸을 눌러 찍음).
     //  빼는 단위 = 손가락(바레 손가락은 덮는 줄 전부 한 번에) 또는 개방현 한 줄. 노트 수(줄 수)가 miss에 가장 가까운 조합 중 무작위. 노트가 모자라면 전부.
@@ -554,5 +628,5 @@
     };
   }
 
-  window.JQuizTypes = { fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat };
+  window.JQuizTypes = { fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind };
 })();
