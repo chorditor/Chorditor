@@ -1102,6 +1102,7 @@ async function _peakGrantByAd() {
 // 훈련을 나가거나 클리어할 때 flushPendingRefund가 서버 refund_peak RPC로 한 번에 반영한다. 앱이 꺼져도 대기분이 남아 다음 로드 때 보낸다.
 const _PEAK_REFUND_PENDING_KEY = 'chorditor_peak_refund_pending';
 let _peakRefundFlushing = false;
+let _peakRefundInflight = null;   // 전송 중인 환급 — 잔액 조회(_peakFetch)가 끝나길 기다림
 
 function _peakRefundPending() {
   let n = 0;
@@ -1152,11 +1153,15 @@ async function flushPendingRefund(source) {
   if (!n || _peakRefundFlushing) return;
   if (getPlan() === 'pro') { _peakRefundPendingSet(0); renderPeakBadge(); return; } // 무료였다가 Pro가 된 경우 — 환급 불필요
   _peakRefundFlushing = true;
-  try {
-    if (await _sendPeakRefund(n, source)) _peakRefundPendingSet(_peakRefundPending() - n);
-  } finally {
-    _peakRefundFlushing = false;
-  }
+  _peakRefundInflight = (async () => {
+    try {
+      if (await _sendPeakRefund(n, source)) _peakRefundPendingSet(_peakRefundPending() - n);
+    } finally {
+      _peakRefundFlushing = false;
+      _peakRefundInflight = null;
+    }
+  })();
+  await _peakRefundInflight;
   renderPeakBadge();
 }
 
@@ -1593,14 +1598,25 @@ function _localPeakSet(balance, peakbox_count) {
   localStorage.setItem(_PEAKBOX_FALLBACK_KEY, String(Math.max(0, peakbox_count)));
 }
 
-async function refreshPeakState() {
-  const r = await _peakRpc('get_peak_state');
-  if (r) {
-    _peakState = { balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
-  } else {
-    const local = _localPeakGet();
-    _peakState = { balance: local.balance, peakbox_count: local.peakbox_count, loaded: true };
+// 서버에서 피크를 받아 _peakState에 반영 — 조회는 이 함수 한 곳(화면은 부른 쪽이 그림). 받은 값을 돌려주고, 못 받으면 null.
+//  · 환급 전송 중이면 끝난 뒤에 조회(서버엔 반영됐는데 대기분을 아직 안 지워 두 번 더해 보이는 것 방지)
+//  · 기다리는 사이 다른 코드가 _peakState를 바꿨으면(객체가 달라짐: 소모·환급·상자 등) 늦게 온 값은 반영하지 않음
+//  · 로그인 상태에서 실패하면 지금 값 유지(기본값·기기값으로 바꾸지 않음). 비로그인만 기기 저장값 사용
+async function _peakFetch() {
+  if (_peakRefundInflight) await _peakRefundInflight.catch(() => {});
+  const before = _peakState;
+  let r = await _peakRpc('get_peak_state');
+  if (!r) {
+    if (getStoredAuth().token) return null;
+    const local = _localPeakGet();   // dev 폴백: 실제 타이머가 없어 남은 개수 × 30분으로 근사
+    r = { balance: local.balance, peakbox_count: local.peakbox_count, seconds_to_full: Math.max(0, PEAK_CAP - local.balance) * 30 * 60 };
   }
+  if (_peakState === before) _peakState = { balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
+  return r;
+}
+
+async function refreshPeakState() {
+  await _peakFetch();
   renderPeakBadge();
   renderPeakboxBadge();
   if (typeof _comboV2InQuiz === 'undefined' || !_comboV2InQuiz) flushPendingRefund('chord_combo');   // 앱이 꺼져서 못 보낸 환급 대기분(훈련 중엔 나갈 때 보냄)
@@ -1610,9 +1626,10 @@ async function refreshPeakState() {
 // 탑바 피크 칸 다시 받기(1.5.3) — 앱이 살아 있는 채로 피크충전 푸시를 눌렀거나, 60초 넘게 뒤에 있다가 돌아왔을 때.
 // 받는 동안 숫자 자리에 스피너(충전 전 옛 숫자를 보여 주지 않음). 기존 refreshPeakState는 그대로 두고 따로 둔다:
 //  - 받는 중엔 renderPeakBadge/renderPeakboxBadge가 숫자를 쓰지 않음(_peakBadgeLoading) → 끝나면 한 번 그림
-//  - 응답 전에 다른 코드가 _peakState를 바꿨으면(객체가 달라짐: 소모·환급·상자 등) 늦게 온 응답은 버림
-//  - 응답이 없으면(네트워크 실패) 지금 값 유지 — 로컬 폴백(기본 30) 값으로 바꾸지 않음
+//  - 조회·늦은 응답·실패 처리는 _peakFetch
+//  - 5초 안에 답이 없으면 스피너를 끝내고 지금 값(늦게 온 답은 도착하면 반영)
 //  - 받는 중엔 피크 칸 누르기 막음(상자 모달이 옛 상자 수로 열리지 않게), Pro는 아무것도 안 함
+const PEAK_RELOAD_WAIT_MS = 5000;
 let _peakBadgeLoading = false;
 let _peakBadgeReloadP = null;
 function _peakBadgeReload() {
@@ -1630,9 +1647,8 @@ function _peakBadgeReload() {
       if (item) item.style.pointerEvents = 'none';
     });
     try {
-      const before = _peakState;
-      const r = await _peakRpc('get_peak_state');
-      if (r && _peakState === before) _peakState = { balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
+      const fetching = _peakFetch().then(r => { if (r) { renderPeakBadge(); renderPeakboxBadge(); } });   // 늦게 오면 여기서 그림
+      await Promise.race([fetching, new Promise(res => setTimeout(res, PEAK_RELOAD_WAIT_MS))]);
     } catch (_) {
     } finally {
       _peakBadgeLoading = false;
@@ -2506,21 +2522,15 @@ async function openPeakTimerPopup(evt) {
     return;
   }
 
-  const r = await _peakRpc('get_peak_state');
-  let balance, secondsLeft;
-  if (r) {
-    balance = r.balance;
-    secondsLeft = r.seconds_to_full || 0;
-    _peakState = { balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
-  } else {
-    const local = _localPeakGet();
-    balance = local.balance;
-    // dev 폴백: 실제 타이머 미추적, 남은 개수 × 30분으로 근사 표시
-    secondsLeft = balance >= PEAK_CAP ? 0 : (PEAK_CAP - balance) * 30 * 60;
-    _peakState = { balance: local.balance, peakbox_count: local.peakbox_count, loaded: true };
-  }
+  const r = await _peakFetch();
+  if (!r) { dmToast('연결을 확인한 뒤 다시 시도해 주세요'); return; }
   renderPeakBadge();
   renderPeakboxBadge();
+  closePeakTimerPopup();   // 빠르게 두 번 누른 경우 — 앞 응답이 만든 팝업·타이머를 지우고 하나만
+
+  const balance = r.balance;
+  let secondsLeft = r.seconds_to_full || 0;
+  const fullAt = Date.now() + secondsLeft * 1000;   // 1초씩 빼지 않고 끝나는 시각으로 계산(뒤에서 타이머가 멈춰도 맞음)
 
   const pop = document.createElement('div');
   pop.className = 'peak-timer-popup';
@@ -2549,7 +2559,7 @@ async function openPeakTimerPopup(evt) {
 
   if (balance < PEAK_CAP && secondsLeft > 0) {
     _peakTimerInterval = setInterval(() => {
-      secondsLeft--;
+      secondsLeft = Math.max(0, Math.ceil((fullAt - Date.now()) / 1000));
       if (secondsLeft <= 0) { clearInterval(_peakTimerInterval); _peakTimerInterval = null; refreshPeakState(); }
       render();
     }, 1000);

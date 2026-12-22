@@ -1007,7 +1007,7 @@
     const go = function (url, isQuiz, action, noSfx) {   // url이 null이면 홈. noSfx = 모달 버튼이 이미 확인음을 냄
       const pro = typeof getPlan === 'function' && getPlan() === 'pro';
       const boost = typeof jnyBoostOn === 'function' && jnyBoostOn();
-      if (url && isQuiz && !pro && !boost && typeof _peakState !== 'undefined' && _peakState.loaded) {
+      if (url && isQuiz && !pro && !boost && typeof _peakState !== 'undefined' && _peakState.loaded && !(typeof _peakBadgeLoading !== 'undefined' && _peakBadgeLoading)) {   // 다시 받는 중이면 옛 숫자로 막지 않음
         const visible = (_peakState.balance || 0) + (typeof _peakRefundPending === 'function' ? _peakRefundPending() : 0);
         if (visible < 1) {   // 다음 퀴즈 첫 문제를 낼 피크가 없음 — 넘어가지 않고 부족 안내(퀴즈 안과 같은 앱 공용 완충 모달)
           if (typeof analytics !== 'undefined') analytics.track('journey_quiz_clear_action', props('next_short'));

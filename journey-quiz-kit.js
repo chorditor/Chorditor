@@ -247,6 +247,7 @@
   // ── 피크 — 답할 때 1개 차감(사용자 지정 2026-11-12). 본 문제 한 문제당 한 번(paid), 오답풀이·Pro는 없음 ──
   function peakAvail() {
     if (typeof _peakState === 'undefined') return Infinity;
+    if (typeof _peakBadgeLoading !== 'undefined' && _peakBadgeLoading) return Infinity;   // 복귀 직후 다시 받는 중 — 옛 숫자로 부족 판정하지 않음(차감은 서버가 판단)
     return (_peakState.balance || 0) + (typeof _peakRefundPending === 'function' ? _peakRefundPending() : 0);
   }
   function needsPay() { return qz.phase === 'main' && !qz.paid[qz.idx] && !isPro(); }
