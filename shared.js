@@ -1651,13 +1651,27 @@ function _peakBadgeReload() {
   })();
   return _peakBadgeReloadP;
 }
-// 60초 넘게 뒤에 있다가 돌아오면 피크 다시 받기(그사이 시간 충전·푸시 충전이 반영되게)
-let _peakHiddenAt = 0;
+// ── 앱 복귀(공용) ─────────────────────────────────────────────
+// "앱이 돌아왔다"를 여기서 한 번만 알아낸다. 화면 값이 낡는 곳은 onAppReturn으로 등록 — 인자 { awayMs: 나가 있던 시간, dayChanged: 그사이 KST 날짜가 바뀜 }.
+//  복귀 때 visibilitychange·pageshow가 겹쳐 와서, 나갈 때 남긴 기록을 먼저 지운 쪽만 실행한다. 얼마나 나가 있어야 갱신할지는 등록한 쪽이 정한다.
+const _returnFns = [];
+let _away = null;   // 나가 있는 동안만 { at, day }
+function onAppReturn(fn) { _returnFns.push(fn); }
+function _runAppReturn() {
+  if (document.hidden || !_away) return;
+  const away = _away;
+  _away = null;
+  const info = { awayMs: Date.now() - away.at, dayChanged: _kstToday() !== away.day };
+  _returnFns.forEach(fn => { try { fn(info); } catch (e) { console.error('복귀 처리 실패:', e); } });   // 하나가 실패해도 나머지는 실행
+}
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { _peakHiddenAt = Date.now(); return; }
-  if (_peakHiddenAt && Date.now() - _peakHiddenAt > 60000 && getStoredAuth().token) _peakBadgeReload();
-  _peakHiddenAt = 0;
+  if (document.hidden) _away = { at: Date.now(), day: _kstToday() };
+  else _runAppReturn();
 });
+window.addEventListener('pageshow', _runAppReturn);
+
+// 60초 넘게 뒤에 있다가 돌아오면 피크 다시 받기(그사이 시간 충전·푸시 충전이 반영되게)
+onAppReturn(({ awayMs }) => { if (awayMs > 60000 && getStoredAuth().token) _peakBadgeReload(); });
 
 function renderPeakBadge() {
   if (_peakBadgeLoading) return;   // 다시 받는 중 — 스피너 유지(끝나면 _peakBadgeReload가 그림)
