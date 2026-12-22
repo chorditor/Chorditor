@@ -90,7 +90,7 @@ run('var window=this.window; function chordNoteName(){return "X";} ' + fs.readFi
 run('function jnyCourseKind() { var m = /[?&]course=(comping|soloing)/.exec(location.search); return m ? m[1] : "comping"; } function jnyKey(base, kind) { return base + ":" + (kind || jnyCourseKind()); } function jnyExtraPage() { return /[?&]extra=1(&|$)/.test(location.search); } function jnyQuizSessWrite() {} function jnyQuizSessRead() { return null; } function jnyQuizSessClear() {}', 'jny');
 run(fs.readFileSync(ROOT + 'chords-library.js', 'utf8'), 'lib');
 ctx.window.chordsLibrary = ctx.window.chordsLibrary || ctx.chordsLibrary;
-['tab-render.js', 'fret-gesture.js', 'journey-quiz-kit.js', 'journey-lesson-durs.js'].forEach((p) => run(fs.readFileSync(ROOT + p, 'utf8'), p));
+['tab-render.js', 'fret-gesture.js', 'journey-quiz-kit.js', 'journey-quiz-types.js', 'journey-lesson-durs.js'].forEach((p) => run(fs.readFileSync(ROOT + p, 'utf8'), p));
 run('var window=this.window; ' + fs.readFileSync(path.resolve(ENGINE), 'utf8'), 'engine');
 if (fs.existsSync(ROOT + 'journey-strum.js')) run('var window=this.window; ' + fs.readFileSync(ROOT + 'journey-strum.js', 'utf8'), 'strum');   // 주법·코드진행 재생 공용
 run('var window=this.window; ' + fs.readFileSync(ROOT + 'journey-lessons/' + name + '.js', 'utf8'), 'node');

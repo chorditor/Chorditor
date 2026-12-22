@@ -14,6 +14,8 @@
   'use strict';
   const K = window.JQuizKit;
   const verdict = K.api.verdict, cur = K.api.cur, qBtn = K.api.qBtn;   // 퀴즈 진행(피크·저장·오답풀이·완주)은 공용 키트가 맡음
+  const QT = window.JQuizTypes.fill({ chords: function () { return chords(); }, paint: function () { return paint.apply(null, arguments); } });   // 점 찍기 = 공용 유형(journey-quiz-types.js)
+  const fillMiss = QT.fillMiss, pickFill = QT.pickFill, paintQ = QT.paintQ, diagCard = QT.diagCard, fillDots = QT.fillDots, fillTap = QT.fillTap, fillJudge = QT.fillJudge, QD_W = QT.QD_W;
   const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
   const FADE_MS = J.FADE_MS;
@@ -38,16 +40,6 @@
       C7: mk('C7', [null, 1, 4, 2, 3, null]), D7: mk('D7', [3, 1, 2, null, null, null]), E7: mk('E7', [null, null, 1, null, 2, null]),
       G7: mk('G7', [1, null, null, null, 2, 3]), A7: mk('A7', [null, 3, null, 2, null, null]), B7: mk('B7', [4, null, 3, 1, 2, null]) };   // D14 운지
     return CHORDS;
-  }
-  function fingerIdx(c, n) {   // n번 손가락이 누르는 줄(0 = 1번줄, 바레면 첫 줄), 안 쓰면 -1
-    for (let s = 0; s < 6; s++) if (c.fing[s] === n && c.frets[s]) return s;
-    return -1;
-  }
-  function fingerSpan(c, n) {   // n번 손가락이 덮는 줄 범위 [첫 줄, 끝 줄] — 바레가 아니면 둘이 같음(D8과 같음)
-    const a = fingerIdx(c, n);
-    let b = a;
-    for (let s = a + 1; s < 6; s++) if (c.fing[s] === n && c.frets[s]) b = s;
-    return [a, b];
   }
   // 줄 선택(D11과 같음): 'all'(기본) 6→1번줄 / 'w4' 1~4번줄 / 'l3' 6~4번줄 / 'u3' 1~3번줄(업). 안 울리는 줄(X)은 뺌
   const strokeMidis = S.midis;
@@ -809,49 +801,6 @@
     const ans = shuffle(patOf(id).notes.map(function (n) { return n.k; })).slice(0, m).sort();
     return { type: 'pfill', pat: id, ans: ans };
   }
-  // 빠진 점 — 손가락 단위로 빼고, 정답은 줄 단위(바레 손가락은 덮는 줄 전부 — D11과 같음)
-  // 점 찍기(2026-11-20 전 노드 공통 — 노드 3 규칙): 코드의 소리 나는 노트(누르는 점 + 개방현 O) 중 miss개를 비워 둠. 개방현도 빠질 수 있음(너트 왼쪽 칸을 눌러 찍음).
-  //  빼는 단위 = 손가락(바레 손가락은 덮는 줄 전부 한 번에) 또는 개방현 한 줄. 노트 수(줄 수)가 miss에 가장 가까운 조합 중 무작위. 노트가 모자라면 전부.
-  //  given = 이미 찍혀 있는 손가락 번호들, givenOpen = 이미 보이는 개방현 줄(1~6), ans = 빠진 노트 자리 '줄-프렛'(개방현은 프렛 0), miss = 실제 빠진 노트 수
-  function mkFill(name, miss) {
-    const c = chords()[name], units = [];
-    c.order.forEach(function (n) { const ss = []; for (let s = 0; s < 6; s++) if (c.fing[s] === n && c.frets[s] > 0) ss.push(s); if (ss.length) units.push({ n: n, ss: ss }); });
-    for (let s = 0; s < 6; s++) if (c.frets[s] === 0 && !(c.entry.openMute && c.entry.openMute[s] === 'mute')) units.push({ n: 0, ss: [s] });
-    const total = units.reduce(function (a, u) { return a + u.ss.length; }, 0), m = Math.min(miss, total);
-    let best = [], bestD = Infinity;
-    for (let mask = 1; mask < (1 << units.length); mask++) {
-      let cnt = 0;
-      units.forEach(function (u, i) { if (mask & (1 << i)) cnt += u.ss.length; });
-      const d = Math.abs(cnt - m);
-      if (d < bestD) { bestD = d; best = [mask]; } else if (d === bestD) best.push(mask);
-    }
-    const mask = best[Math.floor(Math.random() * best.length)];
-    const gone = units.filter(function (u, i) { return mask & (1 << i); }), keep = units.filter(function (u, i) { return !(mask & (1 << i)); });
-    const ans = [];
-    gone.forEach(function (u) { u.ss.forEach(function (s) { ans.push((s + 1) + '-' + c.frets[s]); }); });
-    return { type: 'fill', chord: name, given: keep.filter(function (u) { return u.n > 0; }).map(function (u) { return u.n; }), givenOpen: keep.filter(function (u) { return u.n === 0; }).map(function (u) { return u.ss[0] + 1; }), ans: ans, miss: ans.length };
-  }
-  // 채울 노트 수(2026-11-20 전 노드 공통): 별 1 = 2개 / 별 2 = 3~4개 / 별 3 = 5~6개(반반, 코드 노트 수보다 많으면 전부)
-  function fillMiss(star, n) {
-    const lo = star === 1 ? 2 : star === 2 ? 3 : 5;
-    return star === 1 ? Array.from({ length: n }, function () { return 2; }) : shuffle(Array.from({ length: n }, function (_, k) { return k < Math.floor(n / 2) ? lo : lo + 1; }));
-  }
-  // 같은 점 찍기 문제(코드 + 빠진 자리)를 가능하면 두 번 내지 않음 — 선호 코드에서 안 쓴 문제를 먼저, 바닥나면 같은 풀의 다른 코드에서. 다 바닥났을 때만 겹침
-  function pickFill(pref, miss, used, pool) {
-    const order = [pref].concat(shuffle(pool.filter(function (x, i) { return x !== pref && pool.indexOf(x) === i; })));
-    for (let ci = 0; ci < order.length; ci++) for (let t = 0; t < 40; t++) {
-      const q = mkFill(order[ci], miss), k = q.chord + ':' + q.ans.slice().sort().join(',');
-      if (!used[k]) { used[k] = true; return q; }
-    }
-    return mkFill(pref, miss);
-  }
-  const QD = { x0: 105, fw: 60, y0: 80, sh: 38.4, dot: 36.48 };   // voicing-canvas.js 기준 치수(440×352) — 빠져 있어 점 찍기 터치에서 오류가 났음(2026-12-22)
-  const QD_W = 300;   // 점 찍기 다이어그램 폭(최대)
-  function paintQ(cv, chord, given, w, givenOpen) {   // givenOpen = 이미 보이는 개방현 줄(1~6). 생략하면(보기 그림·옛 저장 세션) 개방현 O는 전부 보임
-    const hide = givenOpen ? chord.frets.map(function (f, s) { return f === 0 && givenOpen.indexOf(s + 1) < 0 ? s : -1; }).filter(function (s) { return s >= 0; }) : null;
-    paint(cv, Object.assign({}, chord, { order: given }), given.length, false, false, w, null, undefined, hide);
-  }   // 손가락 번호 생략(D11과 같음)
-  function diagCard(chord) { return '<canvas class="n3q-cv" data-chord="' + chord + '"></canvas>'; }
   // 도수 표기 — 로마숫자 크게 + 퀄리티 작게(D13과 같은 마크업)
   function roman(deg) { const m = /^([IV]+)(.*)$/.exec(deg); return '<span class="rm"><span class="rn">' + m[1] + '</span>' + (m[2] ? '<span class="rq">' + m[2] + '</span>' : '') + '</span>'; }
   function fmt(v, reverse, key) { return reverse ? roman(v) : nm(v, key); }
@@ -938,7 +887,7 @@
   function render() {
     stopSound();   // 앞 문제 소리·예약을 하드컷 — 새 문제는 무음에서 시작(CLAUDE.md 0-7)
     const it = cur(), box = $('jq-content');
-    fillSel = {}; findSel = {}; pairSel = null; pairs = []; dfSel = null;
+    QT.reset(); findSel = {}; pairSel = null; pairs = []; dfSel = null;
     $('jq-title').textContent = it.type === 'dfill' && it.reverse ? QZ_TITLES.dfillRev : QZ_TITLES[it.type];
     $('jq-review-badge').hidden = qz.phase !== 'review';
     if (it.type === 'pfill' || it.type === 'ffill') {   // ①② 지판 빈자리 채우기(D15·D20과 같음)
@@ -1016,70 +965,6 @@
     verdict(ok);
   }
   // ── 점 찍기 — 다이어그램의 칸(1~4프렛 × 6줄)을 누르면 점 + 그 자리 소리, 같은 자리를 다시 누르면 지움. 한 줄에는 점 하나(다른 프렛을 누르면 옮겨 감).
-  //  이미 찍혀 있는 줄은 건드릴 수 없음. 칸 위치는 voicing-canvas.js 기준 치수(기준 폭 440×352): 프렛 칸 폭 60·시작 x 105 / 줄 간격 38.4·1번줄 y 80 / 점 지름 36.48(= 폭의 8.29%)
-  let fillSel = {};   // 줄(1~6) → 찍은 프렛
-  function givenStrings(it) { const c = chords()[it.chord], o = {}; it.given.forEach(function (n) { const sp = fingerSpan(c, n); for (let s = sp[0]; s <= sp[1]; s++) if (c.fing[s] === n) o[s + 1] = true; }); (it.givenOpen || []).forEach(function (st) { o[st] = true; }); (c.entry && c.entry.openMute || []).forEach(function (m, s) { if (m === 'mute') o[s + 1] = true; });   /* 뮤트 줄(X)도 누를 수 없음(2026-12-12 사용자 지정) */ return o; }   // 바레 손가락은 덮는 줄 전부
-  function fillPos(e) {
-    const r = $('n3q-wrap').querySelector('canvas').getBoundingClientRect();
-    const bx = (e.clientX - r.left) / r.width * VoicingCanvas.BASE_W, by = (e.clientY - r.top) / r.height * VoicingCanvas.BASE_H;
-    const f = bx < QD.x0 ? (bx >= QD.x0 - 70 ? 0 : -1) : Math.floor((bx - QD.x0) / QD.fw) + 1, s = Math.round((by - QD.y0) / QD.sh) + 1;   // 너트 왼쪽 개방현 칸(70px) = 프렛 0
-    return f < 0 || f > VoicingCanvas.FRETS || s < 1 || s > 6 ? null : [s, f];
-  }
-  function dotHtml(s, f, cls, label) {
-    return '<span class="n3q-dot ' + cls + (f === 0 ? ' is-open' : '') + '" data-s="' + s + '" style="left:' + (f === 0 ? QD.x0 - 35 : QD.x0 + (f - 0.5) * QD.fw) / VoicingCanvas.BASE_W * 100 + '%;top:' + (QD.y0 + (s - 1) * QD.sh) / VoicingCanvas.BASE_H * 100 + '%;width:' + QD.dot * (f === 0 ? 1.05 : 1) / VoicingCanvas.BASE_W * 100 + '%">' + (label || '') + '</span>';
-  }
-  function fillDots() {
-    $('n3q-dots').innerHTML = keptHtml(cur()) + Object.keys(fillSel).map(function (s) { return dotHtml(+s, fillSel[s], ''); }).join('');
-  }
-  // 오답풀이 — 앞서 맞힌 점(본 문제·앞선 다시 풀기)은 정답색으로 남겨 두고 다시 누를 수 없게, 나머지 자리만 찍게 함(사용자 지정 2026-11-21 — CLAUDE.md 0-8 '틀린 그 지점에서 교정')
-  function fillKept(it) {
-    if (!(qz && qz.phase === 'review' && it.kept)) return [];
-    // 예외(사용자 지정 2026-12-12): 정답 자리를 전부 맞히고 엉뚱한 점까지 찍어 틀린 문제는 남길 점이 정답 전부라 찍을 자리가 없어 막힘 → 남긴 점을 비우고 처음부터 다시 전부 찍게 함(저장된 이어 풀기 세션도 화면을 띄울 때 적용)
-    if (it.ans.every(function (k) { return it.kept.indexOf(k) >= 0; })) return [];
-    return it.kept;
-  }
-  function keptStrings(it) { const o = {}; fillKept(it).forEach(function (k) { o[k.split('-')[0]] = true; }); return o; }
-  function keptHtml(it) { const fing = chords()[it.chord].fing; return fillKept(it).map(function (k) { const sf = k.split('-'); return dotHtml(+sf[0], +sf[1], 'is-ok', ''); }).join(''); }
-  function fillTap(e) {
-    if (!qz || qz.judged) return;
-    const p = fillPos(e), it = cur();
-    if (!p || givenStrings(it)[p[0]] || keptStrings(it)[p[0]]) return;
-    if (fillSel[p[0]] === p[1]) delete fillSel[p[0]];
-    else { fillSel[p[0]] = p[1]; J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), 1.4, 0.6); }
-    fillDots();
-    qBtn('제출하기', Object.keys(fillSel).length > 0);
-  }
-  // 제출 — 빠진 점을 정확히 그 자리에 전부 찍었을 때만 정답. 표시: 맞은 점 초록(--ok) / 틀린 점 빨강(--ng) / 못 찾은 자리 점선 원(--miss)
-  function fillJudge() {
-    const it = cur(), picked = Object.keys(fillSel).map(function (s) { return s + '-' + fillSel[s]; });
-    const kept = fillKept(it);   // 남겨 둔 점(오답풀이) — 찍은 점과 합쳐 빠진 자리를 전부 채우면 정답
-    const ok = picked.every(function (k) { return it.ans.indexOf(k) >= 0; }) && it.ans.every(function (k) { return picked.indexOf(k) >= 0 || kept.indexOf(k) >= 0; });
-    it.kept = (it.kept || []).concat(picked.filter(function (k) { return it.ans.indexOf(k) >= 0 && (it.kept || []).indexOf(k) < 0; }));   // 맞힌 점 기록(오답풀이에서 남김)
-    let h = kept.map(function (k) { const sf = k.split('-'); return dotHtml(+sf[0], +sf[1], 'is-ok', ''); }).join('');
-    // 채점 뒤 정답 자리에도 손가락 번호는 쓰지 않음(사용자 지정 2026-11-16 — 노드11은 번호 생략)
-    picked.forEach(function (k) { const sf = k.split('-'), hit = it.ans.indexOf(k) >= 0; h += dotHtml(+sf[0], +sf[1], hit ? 'is-ok' : 'is-ng', ''); });
-    it.ans.forEach(function (k) { if (picked.indexOf(k) < 0 && kept.indexOf(k) < 0) { const sf = k.split('-'); h += dotHtml(+sf[0], +sf[1], 'is-miss', ''); } });
-    $('n3q-dots').innerHTML = h;
-    verdict(ok);
-    if (ok) barreSettle(it);
-  }
-  // F 바레 — 정답이면 찍은 두 점(1·2번줄)이 바레 막대로 바뀜(사용자 지정: 제출 전엔 점만). 정답 점을 잠깐 보여 준 뒤 다이어그램을 손가락까지 다시 그리고(막대) 그 줄의 점은 사라짐
-  const BARRE_SETTLE_MS = 500;
-  function barreSettle(it) {
-    const c = chords()[it.chord];
-    const bf = c.order.filter(function (n) { const sp = fingerSpan(c, n); return it.given.indexOf(n) < 0 && sp[1] > sp[0]; });
-    if (!bf.length) return;
-    const strs = [];
-    bf.forEach(function (n) { const sp = fingerSpan(c, n); for (let s = sp[0]; s <= sp[1]; s++) if (c.fing[s] === n) strs.push(s + 1); });
-    const tok = qz;
-    setTimeout(function () {
-      const wrap = $('n3q-wrap');
-      if (qz !== tok || qz.quit || qz.over || cur() !== it || !wrap) return;   // 그 사이 다음 문제·이탈
-      const cv = wrap.querySelector('canvas');
-      paintQ(cv, c, it.given.concat(bf), parseFloat(cv.style.width));
-      $('n3q-dots').querySelectorAll('.n3q-dot').forEach(function (el) { if (strs.indexOf(+el.dataset.s) >= 0) el.classList.add('is-gone'); });
-    }, BARRE_SETTLE_MS);
-  }
   // ── ①② 지판 빈자리 채우기 — D20 퀴즈 지판과 같음 ──
   //  ② 폼 블럭 = D15와 같은 디자인(기준 폭 7칸 = 화면 단계별 고정값) / ① 패턴(10칸) = 본문 폭(최대 380px)을 12칸이 다 씀, 넥 높이 = 폭 × 0.45(최대 170px)
   const QZ_FB_TIER_W = [[480, 328], [768, 376], [1079, 424], [1599, 472], [Infinity, 520]];
@@ -1248,7 +1133,7 @@
       render: function () { render(); },
       title: function (it) { return QZ_TITLES[it.type]; },
       submit: function () { const it = cur(); if ((it.type === 'pfill' || it.type === 'ffill') && Object.keys(findSel).length) findJudge();
-      else if (it.type === 'fill' && Object.keys(fillSel).length) fillJudge();
+      else if (it.type === 'fill' && QT.count()) fillJudge();
       else if (it.type === 'pair') { stopSound(); pairJudge(); }
       else if (it.type === 'dfill' && dfSel != null) { stopSound(); dfJudge(); } },
       retry: function () { const t = cur().type; if (t === 'pair' || t === 'dfill') retry(); else render(); },

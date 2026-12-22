@@ -29,7 +29,7 @@ function driver(seed) {
   if (sessionStorage.getItem('__re')) Array.prototype.push.apply(log, JSON.parse(sessionStorage.getItem('__re')).concat(['RELOAD']));
   const known = {};   // 문제 → 정답(채점 화면에서 배운 것) — 오답풀이를 끝낼 수 있게
   const sleep = function (ms) { return new Promise(function (r) { window.__tick(ms); setTimeout(r, ms); }); };
-  const clean = function (el) { return el ? el.innerHTML.replace(/\s(style|width|height|data-lucide)="[^"]*"/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '') : ''; };
+  const clean = function (el) { return el ? el.innerHTML.replace(/\s(style|width|height|data-lucide|data-s)="[^"]*"/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '') : ''; };
   const hash = function (str) { let h = 5381; for (let i = 0; i < str.length; i++) h = (h * 33 ^ str.charCodeAt(i)) >>> 0; return h.toString(36); };
   const snap = function (tag) {
     let saved = '';

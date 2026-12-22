@@ -17,6 +17,8 @@
   'use strict';
   const K = window.JQuizKit;
   const verdict = K.api.verdict, cur = K.api.cur, qBtn = K.api.qBtn;   // 퀴즈 진행(피크·저장·오답풀이·완주)은 공용 키트가 맡음
+  const QT = window.JQuizTypes.fill({ chords: function () { return chords(); }, paint: function () { return paint.apply(null, arguments); }, nums: true });   // 점 찍기 = 공용 유형(journey-quiz-types.js)
+  const pickFill = QT.pickFill, paintQ = QT.paintQ, diagCard = QT.diagCard, fillDots = QT.fillDots, fillTap = QT.fillTap, fillJudge = QT.fillJudge, fingerIdx = QT.fingerIdx, QD = QT.QD, QD_W = QT.QD_W;
   const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(솔로 메인 유저의 첫 추가 학습, 여정 구조 개편 2026-12-17) — 도입만 '이번 시간에는 ~을 배워볼게요' 형태로
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
@@ -36,10 +38,6 @@
   function chords() {
     if (!CHORDS) CHORDS = { E: mk('E'), A: mk('A', [null, 4, 3, 2, null, null]) };
     return CHORDS;
-  }
-  function fingerIdx(c, n) {   // n번 손가락이 누르는 줄(0 = 1번줄), 안 쓰면 -1
-    for (let s = 0; s < 6; s++) if (c.fing[s] === n && c.frets[s]) return s;
-    return -1;
   }
   const E = chords().E, A = chords().A;
 
@@ -62,7 +60,6 @@
   const SLOW_IV = S.SLOW_IV;
 
   // ── 다이어그램 — 'b' 박자 층, 't' 전환 층, 'f' 마무리 층(셋 다 같은 크기·같은 자리). 점 4개(손가락 1~4번)는 DOM으로 캔버스 위에 겹침 ──
-  const QD = { x0: 105, fw: 60, y0: 80, sh: 38.4, dot: 36.48 };   // voicing-canvas.js 기준 치수(440×352) — D3 퀴즈와 같음
   const DIAG = { b: { cv: 'n4-cb', wrap: 'n4-cwb', dots: 'n4-dtb', id: null }, t: { cv: 'n4-ct', wrap: 'n4-cwt', dots: 'n4-dtt', id: null }, f: { cv: 'n4-cf', wrap: 'n4-cwf', dots: 'n4-dtf', id: null } };
   function stageW() { const st = $('combo-v2-lec-stage'); return (st && st.clientWidth) || (window.innerWidth - 32); }
   // 레이아웃(2026-11-13 사용자 지시로 다시 짬): 무대 = 위 영역(다이어그램, 196px) + 아래 영역(주법 칸, 남은 높이 — 그 가운데에 칸). CSS .n4-stack/.n4-dz/.n4-sz.
@@ -631,28 +628,6 @@
     }
     return best;
   }
-  // 점 찍기 — given = 이미 찍혀 있는 손가락 번호들, ans = 빠진 점 자리 '줄-프렛'(줄 1~6)
-  // 점 찍기(2026-11-20 전 노드 공통 — 노드 3 규칙): 코드의 소리 나는 노트(누르는 점 + 개방현 O) 중 miss개를 비워 둠. 개방현도 빠질 수 있음(너트 왼쪽 칸을 눌러 찍음).
-  //  빼는 단위 = 손가락(바레 손가락은 덮는 줄 전부 한 번에) 또는 개방현 한 줄. 노트 수(줄 수)가 miss에 가장 가까운 조합 중 무작위. 노트가 모자라면 전부.
-  //  given = 이미 찍혀 있는 손가락 번호들, givenOpen = 이미 보이는 개방현 줄(1~6), ans = 빠진 노트 자리 '줄-프렛'(개방현은 프렛 0), miss = 실제 빠진 노트 수
-  function mkFill(name, miss) {
-    const c = chords()[name], units = [];
-    c.order.forEach(function (n) { const ss = []; for (let s = 0; s < 6; s++) if (c.fing[s] === n && c.frets[s] > 0) ss.push(s); if (ss.length) units.push({ n: n, ss: ss }); });
-    for (let s = 0; s < 6; s++) if (c.frets[s] === 0 && !(c.entry.openMute && c.entry.openMute[s] === 'mute')) units.push({ n: 0, ss: [s] });
-    const total = units.reduce(function (a, u) { return a + u.ss.length; }, 0), m = Math.min(miss, total);
-    let best = [], bestD = Infinity;
-    for (let mask = 1; mask < (1 << units.length); mask++) {
-      let cnt = 0;
-      units.forEach(function (u, i) { if (mask & (1 << i)) cnt += u.ss.length; });
-      const d = Math.abs(cnt - m);
-      if (d < bestD) { bestD = d; best = [mask]; } else if (d === bestD) best.push(mask);
-    }
-    const mask = best[Math.floor(Math.random() * best.length)];
-    const gone = units.filter(function (u, i) { return mask & (1 << i); }), keep = units.filter(function (u, i) { return !(mask & (1 << i)); });
-    const ans = [];
-    gone.forEach(function (u) { u.ss.forEach(function (s) { ans.push((s + 1) + '-' + c.frets[s]); }); });
-    return { type: 'fill', chord: name, given: keep.filter(function (u) { return u.n > 0; }).map(function (u) { return u.n; }), givenOpen: keep.filter(function (u) { return u.n === 0; }).map(function (u) { return u.ss[0] + 1; }), ans: ans, miss: ans.length };
-  }
   // 채울 노트 수(2026-11-20 전 노드 공통): 별 1 = 2개 / 별 2 = 3~4개 / 별 3 = 5~6개(반반, 코드 노트 수보다 많으면 전부)
   //  별 3(2026-11-27 사용자 지정 — A·E를 고르게 학습): E = 5~6개, A = 4~5개. A는 5노트라 E와 같은 5~6개로는 서로 다른 문제가 '전부 비우기' 하나뿐이어서
   //   A 자리가 E로 바뀌어 나왔음. '전부 비우기'(E 6개·A 5개)는 코드마다 한 가지뿐이라 한 판에 코드당 1문제만, 나머지는 1개 적게
@@ -662,24 +637,8 @@
     if (star === 3) { const seen = {}; return chords.map(function (c) { const full = c === 'E' ? 6 : 5; if (seen[c]) return full - 1; seen[c] = true; return full; }); }
     return shuffle(Array.from({ length: n }, function (_, k) { return k < Math.floor(n / 2) ? 3 : 4; }));
   }
-  // 같은 점 찍기 문제(코드 + 빠진 자리)를 가능하면 두 번 내지 않음 — 선호 코드에서 안 쓴 문제를 먼저, 바닥나면 같은 풀의 다른 코드에서. 다 바닥났을 때만 겹침
-  function pickFill(pref, miss, used, pool) {
-    const order = [pref].concat(shuffle(pool.filter(function (x, i) { return x !== pref && pool.indexOf(x) === i; })));
-    for (let ci = 0; ci < order.length; ci++) for (let t = 0; t < 40; t++) {
-      const q = mkFill(order[ci], miss), k = q.chord + ':' + q.ans.slice().sort().join(',');
-      if (!used[k]) { used[k] = true; return q; }
-    }
-    return mkFill(pref, miss);
-  }
-  // 퀴즈 다이어그램 — 강의와 같은 paint(코드 사전 그리기). given = 찍혀 보일 손가락 번호들(손가락 번호는 보임(사용자 지정), 코드명은 숨김 — 정답이 보이지 않게)
-  const QD_W = 300;   // 점 찍기 다이어그램 폭(최대) — 높이 240px
   const STROKE_NAME = { D: '다운 스트로크', U: '업 스트로크' };
   function strokeIco(d, cls) { return '<span class="n4q-ico' + (cls ? ' ' + cls : '') + '">' + (d === 'U' ? ICON_UP : ICON_DOWN) + '</span>'; }
-  function paintQ(cv, chord, given, w, givenOpen) {   // givenOpen = 이미 보이는 개방현 줄(1~6). 생략하면(보기 그림·옛 저장 세션) 개방현 O는 전부 보임
-    const hide = givenOpen ? chord.frets.map(function (f, s) { return f === 0 && givenOpen.indexOf(s + 1) < 0 ? s : -1; }).filter(function (s) { return s >= 0; }) : null;
-    paint(cv, Object.assign({}, chord, { order: given }), given.length, true, false, w, null, undefined, hide);
-  }
-  function diagCard(chord) { return '<canvas class="n3q-cv" data-chord="' + chord + '"></canvas>'; }
 
   // ── 소리 — 정답(상승)·오답(하강) 벨: 리하모니(chord-combo.js comboPlaySound)와 같은 소리 ──
 
@@ -770,7 +729,7 @@
   function render() {
     stopSound();   // 앞 문제 소리·예약을 정리
     const it = cur(), box = $('jq-content');
-    fillSel = {};
+    QT.reset();
     $('jq-title').textContent = QZ_TITLES[it.type];
     $('jq-review-badge').hidden = qz.phase !== 'review';
     if (it.type === 'pick' && it.variant === 'd2n') {   // 다이어그램을 보고 이름 고르기
@@ -841,52 +800,6 @@
     verdict(ok);
   }
   // ── 점 찍기 — 다이어그램의 칸(1~4프렛 × 6줄)을 누르면 점 + 그 자리 소리, 같은 자리를 다시 누르면 지움. 한 줄에는 점 하나(다른 프렛을 누르면 옮겨 감).
-  //  이미 찍혀 있는 줄은 건드릴 수 없음. 칸 위치는 voicing-canvas.js 기준 치수(기준 폭 440×352): 프렛 칸 폭 60·시작 x 105 / 줄 간격 38.4·1번줄 y 80 / 점 지름 36.48(= 폭의 8.29%)
-  let fillSel = {};   // 줄(1~6) → 찍은 프렛
-  function givenStrings(it) { const c = chords()[it.chord], o = {}; it.given.forEach(function (n) { o[fingerIdx(c, n) + 1] = true; }); (it.givenOpen || []).forEach(function (st) { o[st] = true; }); (c.entry && c.entry.openMute || []).forEach(function (m, s) { if (m === 'mute') o[s + 1] = true; });   /* 뮤트 줄(X)도 누를 수 없음(2026-12-12 사용자 지정) */ return o; }
-  function fillPos(e) {
-    const r = $('n3q-wrap').querySelector('canvas').getBoundingClientRect();
-    const bx = (e.clientX - r.left) / r.width * VoicingCanvas.BASE_W, by = (e.clientY - r.top) / r.height * VoicingCanvas.BASE_H;
-    const f = bx < QD.x0 ? (bx >= QD.x0 - 70 ? 0 : -1) : Math.floor((bx - QD.x0) / QD.fw) + 1, s = Math.round((by - QD.y0) / QD.sh) + 1;   // 너트 왼쪽 개방현 칸(70px) = 프렛 0
-    return f < 0 || f > VoicingCanvas.FRETS || s < 1 || s > 6 ? null : [s, f];
-  }
-  function dotHtml(s, f, cls, label) {
-    return '<span class="n3q-dot ' + cls + (f === 0 ? ' is-open' : '') + '" style="left:' + (f === 0 ? QD.x0 - 35 : QD.x0 + (f - 0.5) * QD.fw) / VoicingCanvas.BASE_W * 100 + '%;top:' + (QD.y0 + (s - 1) * QD.sh) / VoicingCanvas.BASE_H * 100 + '%;width:' + QD.dot * (f === 0 ? 1.05 : 1) / VoicingCanvas.BASE_W * 100 + '%">' + (label || '') + '</span>';
-  }
-  function fillDots() {
-    $('n3q-dots').innerHTML = keptHtml(cur()) + Object.keys(fillSel).map(function (s) { return dotHtml(+s, fillSel[s], ''); }).join('');
-  }
-  // 오답풀이 — 앞서 맞힌 점(본 문제·앞선 다시 풀기)은 정답색으로 남겨 두고 다시 누를 수 없게, 나머지 자리만 찍게 함(사용자 지정 2026-11-21 — CLAUDE.md 0-8 '틀린 그 지점에서 교정')
-  function fillKept(it) {
-    if (!(qz && qz.phase === 'review' && it.kept)) return [];
-    // 예외(사용자 지정 2026-12-12): 정답 자리를 전부 맞히고 엉뚱한 점까지 찍어 틀린 문제는 남길 점이 정답 전부라 찍을 자리가 없어 막힘 → 남긴 점을 비우고 처음부터 다시 전부 찍게 함(저장된 이어 풀기 세션도 화면을 띄울 때 적용)
-    if (it.ans.every(function (k) { return it.kept.indexOf(k) >= 0; })) return [];
-    return it.kept;
-  }
-  function keptStrings(it) { const o = {}; fillKept(it).forEach(function (k) { o[k.split('-')[0]] = true; }); return o; }
-  function keptHtml(it) { const fing = chords()[it.chord].fing; return fillKept(it).map(function (k) { const sf = k.split('-'); return dotHtml(+sf[0], +sf[1], 'is-ok', fing[sf[0] - 1]); }).join(''); }
-  function fillTap(e) {
-    if (!qz || qz.judged) return;
-    const p = fillPos(e), it = cur();
-    if (!p || givenStrings(it)[p[0]] || keptStrings(it)[p[0]]) return;
-    if (fillSel[p[0]] === p[1]) delete fillSel[p[0]];
-    else { fillSel[p[0]] = p[1]; J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), 1.4, 0.6); }
-    fillDots();
-    qBtn('제출하기', Object.keys(fillSel).length > 0);
-  }
-  // 제출 — 빠진 점을 정확히 그 자리에 전부 찍었을 때만 정답. 표시: 맞은 점 초록(--ok) / 틀린 점 빨강(--ng) / 못 찾은 자리 점선 원(--miss)
-  function fillJudge() {
-    const it = cur(), picked = Object.keys(fillSel).map(function (s) { return s + '-' + fillSel[s]; });
-    const kept = fillKept(it);   // 남겨 둔 점(오답풀이) — 찍은 점과 합쳐 빠진 자리를 전부 채우면 정답
-    const ok = picked.every(function (k) { return it.ans.indexOf(k) >= 0; }) && it.ans.every(function (k) { return picked.indexOf(k) >= 0 || kept.indexOf(k) >= 0; });
-    it.kept = (it.kept || []).concat(picked.filter(function (k) { return it.ans.indexOf(k) >= 0 && (it.kept || []).indexOf(k) < 0; }));   // 맞힌 점 기록(오답풀이에서 남김)
-    const fing = chords()[it.chord].fing;   // 채점 뒤엔 정답 자리(맞은 점·못 찾은 자리)에 손가락 번호도 보여 줌
-    let h = kept.map(function (k) { const sf = k.split('-'); return dotHtml(+sf[0], +sf[1], 'is-ok', fing[sf[0] - 1]); }).join('');
-    picked.forEach(function (k) { const sf = k.split('-'), hit = it.ans.indexOf(k) >= 0; h += dotHtml(+sf[0], +sf[1], hit ? 'is-ok' : 'is-ng', hit ? fing[sf[0] - 1] : ''); });
-    it.ans.forEach(function (k) { if (picked.indexOf(k) < 0 && kept.indexOf(k) < 0) { const sf = k.split('-'); h += dotHtml(+sf[0], +sf[1], 'is-miss', fing[sf[0] - 1]); } });
-    $('n3q-dots').innerHTML = h;
-    verdict(ok);
-  }
 
 
   // ── 오버레이 — 리하모니 화성학(chord-combo.js)과 같은 시스템: 오답풀이 안내 / 완주(트로피·칭찬·색종이) ──
@@ -898,7 +811,7 @@
       make: function (star) {  return makeQuestions(star); },
       render: function () { render(); },
       title: function (it) { return QZ_TITLES[it.type]; },
-      submit: function () { if (cur().type === 'fill' && Object.keys(fillSel).length) fillJudge(); },
+      submit: function () { if (cur().type === 'fill' && QT.count()) fillJudge(); },
       stop: stopSound,
     });
   }
