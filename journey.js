@@ -213,6 +213,7 @@ function jnyStarsHtml(x, y, n) {
 
 // 지도에 그리는 내용의 요약(노드마다 잠금·타이머·완료) — 서버와 맞춘 뒤 달라졌을 때만 다시 그리려고
 let _jnyDrawnSig = null;
+let _jnyRedrawLater = false;   // 말풍선을 보는 동안 온 변경 — 닫은 뒤에 그림
 function jnyMapSig() {
   return jnyBuildFlat().map(function (it, p) {
     const st = jnyItemState(it, p);
@@ -228,7 +229,9 @@ function jnyRedraw() {
 function jnyRedrawIfChanged() {
   const nodesEl = document.getElementById('journey-nodes');
   if (!nodesEl || !nodesEl.parentElement.clientWidth) return;   // 다른 탭 — 홈 탭을 열 때 다시 그림(home.js switchTab)
-  if (jnyMapSig() !== _jnyDrawnSig) jnyRedraw(); else jnyRenderPromoBtn();
+  if (jnyMapSig() === _jnyDrawnSig) { jnyRenderPromoBtn(); return; }
+  if (_jnyBubbleIdx >= 0) { _jnyRedrawLater = true; return; }   // 누르려던 버튼이 사라지거나 지도가 움직이지 않게
+  renderJourney();
 }
 
 function renderJourney() {
@@ -315,6 +318,7 @@ function renderJourney() {
   nodesEl.innerHTML = html;   // 다시 그리면 열려 있던 말풍선도 함께 사라진다. 별 호는 보류(노드 늘리기 2026-11-24)
   _jnyBubbleIdx = -1;
   _jnyDrawnSig = jnyMapSig();
+  _jnyRedrawLater = false;
   jnyWatchAnims(nodesEl);
   jnyTickStart();
   renderJourneyProgress();   // 노드 상태(열림·타이머 끝·피크 해제)가 바뀔 때마다 진행도 숫자도 같이
@@ -371,11 +375,11 @@ function jnyLogHomeView() {
 //   · 옮겨 온 기록(jnyMigratedIds)의 시각은 새 행 시각(처음 올린 지금)과 옛 행 시각 중 이른 값 — 업데이트 직후 이미 끝낸 노드에 6시간 타이머가 새로 걸리지 않게
 //   · 응답을 기다리는 사이 다른 코드(퀴즈·강의 완료 등)가 쓴 기록을 덮지 않게, 합치기 직전에 기기 기록을 다시 읽는다
 //  비로그인(_peakRpc가 null)·dev 빌드(가짜 진행도 시드가 실제 계정에 올라가지 않게)는 건너뜀. 실패해도 기기 기록 그대로
-let _jnySyncing = false;
-const JNY_SYNC_WAIT_MS = 15000;   // 답이 끝까지 안 오면 이후 동기화가 전부 막히므로 여기까지만 기다림
+//  겹쳐 부를 수 있음(답을 기다리던 중 앱을 나갔다 온 경우) — 마지막에 보낸 것의 답만 반영. 서버는 큰 단계·처음 시각을 지켜 겹쳐 보내도 결과가 같음
+let _jnySyncSeq = 0;
 async function jnySyncProgress() {
-  if (_jnySyncing || jnyDev() || typeof _peakRpc !== 'function') return;
-  _jnySyncing = true;
+  if (jnyDev() || typeof _peakRpc !== 'function') return;
+  const seq = ++_jnySyncSeq;
   try {
     const items = [];
     JNY_REC_KINDS.forEach(function (kind) {   // 메인 여정 2개 + 추가 노드 2개
@@ -388,8 +392,8 @@ async function jnySyncProgress() {
       });
     });
     const t0 = Date.now();
-    const r = await Promise.race([_peakRpc('sync_journey_progress', { p_items: items.slice(0, 100) }), new Promise(function (res) { setTimeout(res, JNY_SYNC_WAIT_MS); })]);
-    if (!r || !r.ok || !Array.isArray(r.items)) return;
+    const r = await _peakRpc('sync_journey_progress', { p_items: items.slice(0, 100) });
+    if (seq !== _jnySyncSeq || !r || !r.ok || !Array.isArray(r.items)) return;   // 늦게 온 옛 답은 버림(시각 차를 엉뚱하게 재지 않게)
     if (typeof r.now === 'number') {   // 응답 왕복 절반을 빼서 서버 시각 − 기기 시각
       try { localStorage.setItem(JNY_SKEW_KEY, String(Math.round(r.now - (t0 + Date.now()) / 2))); } catch (e) {}
     }
@@ -421,8 +425,7 @@ async function jnySyncProgress() {
       _jnySaveCourse(kind, m);
     });
     jnyRedrawIfChanged();   // 다른 기기 진행·서버 시각 반영
-  } catch (e) {
-  } finally { _jnySyncing = false; }
+  } catch (e) {}
 }
 
 // ── 화면 밖 노드의 반복 애니메이션 멈춤(2026-11-25 홈 최적화) ──
@@ -873,6 +876,8 @@ function jnyCloseBubble() {
   document.getElementById('journey-bubble')?.remove();
   _jnyBubbleIdx = -1;
   jnyFitBubble();
+  // 미뤄 둔 다시 그리기 — 다른 노드의 말풍선을 여는 중이면(열기 전에 먼저 닫음) 그때는 넘어가게 다음 차례에 확인
+  if (_jnyRedrawLater) setTimeout(function () { if (_jnyRedrawLater && _jnyBubbleIdx < 0) jnyRedrawIfChanged(); }, 0);
 }
 // 말풍선이 경로(스테이지) 아래 끝을 넘으면 스테이지를 말풍선 아래 끝까지 늘림 — 맨 아래 노드의 말풍선이 스크롤 영역 끝(하단 독바 바로 위)에서 잘리지 않게(사용자 지적 2026-11-20).
 //  늘린 만큼 스크롤할 수 있게 되고, 그 아래 스크롤 영역 아래 여백(.journey-body padding-bottom 24px)이 독바와의 간격·그림자 자리. 닫으면 원래 높이
@@ -935,6 +940,7 @@ function jnyStartNode(i, mode, k, x) {
   if (jnyBoostEndGate()) return;   // 말풍선을 연 뒤 부스트가 끝난 경우에도 종료 안내 먼저
   const v = x ? JNY_XVIEW : JNY_VIEW;
   if (!mode && v.nodeState(i) === 'locked' && !jnyDevOpen()) return;   // 잠긴 설명 노드는 시작하지 않음(말풍선 버튼은 비활성이지만 어떤 경로로도 막음)
+  _jnyRedrawLater = false;   // 화면을 떠나므로 그리지 않음
   jnyCloseBubble();
   jnyTrack('journey_node_started', { node_id: v.list[i] ? v.list[i].id : null, day: v.list[i] ? v.day(i) : null, mode: mode || 'first', quiz_k: k || null, extra: !!x });
   const url = 'journey-lesson.html?course=' + v.content + '&day=' + v.day(i) + (mode ? '&' + mode + '=1' : '') + (k ? '&star=' + k : '') + (x ? '&extra=1' : '');
