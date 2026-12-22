@@ -19,6 +19,7 @@ function preamble(seed) {
   let clock = 1700000000000; Date.now = function () { return clock; };
   window.__tick = function (ms) { clock += ms; };
   try { if (!sessionStorage.getItem('__re')) { localStorage.clear(); localStorage.setItem('app_lang', 'ko'); } } catch (e) {}
+  window.__snd = []; window.__drw = [];   // 소리 호출·코드 그림 — 화면 글자에 안 나타나는 것
   window.__err = []; window.addEventListener('error', function (e) { window.__err.push(String(e.message)); });
 }
 
@@ -36,7 +37,8 @@ function driver(seed) {
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.indexOf('jnyQuizSess:') === 0 || k.indexOf('jnyStars') === 0 || k === 'chorditor_peak_refund_pending') saved += k + '=' + localStorage.getItem(k) + ';'; }
     const b = $('jq-btn'), c = $('jq-content');
     log.push([tag, $('jq-title').textContent, b.textContent, b.disabled ? 1 : 0, b.className, $('jq-fill').style.width, $('jq-review-badge').hidden ? 0 : 1,
-      c.textContent.replace(/\s+/g, ' ').trim().slice(0, 90), hash(clean(c)), hash(saved), (window._peakState && window._peakState.balance) || 0].join('|'));
+      c.textContent.replace(/\s+/g, ' ').trim().slice(0, 90), hash(clean(c)), hash(saved), (window._peakState && window._peakState.balance) || 0,
+      '그림 ' + window.__drw.length + ':' + hash(window.__drw.splice(0).join(';')), '소리 ' + window.__snd.splice(0).join(' ')].join('|'));
   };
   const click = function (el, x, y) {
     const r = el.getBoundingClientRect(), o = { bubbles: true, cancelable: true, clientX: x == null ? r.left + r.width / 2 : x, clientY: y == null ? r.top + r.height / 2 : y, pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0 };
@@ -125,7 +127,9 @@ function page(seed) {
   html = html.replace(/<script src="https:\/\/[^"]*supabase[^"]*"><\/script>/, '').replace(/<head>/, '<head><base href="file:///' + encodeURI(ROOT) + '"><script>(' + preamble + ')(' + seed + ')</script>');
   html = html.replace(/<script src="fret-gesture\.js"><\/script>/, '<script src="fret-gesture.js"></script><script>(function(){const a=FretGesture.attach;FretGesture.attach=function(el,o){const g=a(el,o);if(o&&o.enabled)window.__gest=o;const d=g.detach;g.detach=function(){if(window.__gest===o)window.__gest=null;return d.apply(g,arguments)};return g};FretGesture.play=function(){}})();</script>');
   // 소리는 끄고 호출만 흉내
-  html = html.replace(/<script src="guitar-audio\.js"><\/script>/, '<script src="guitar-audio.js"></script><script>Object.keys(GuitarAudio).forEach(function(k){if(typeof GuitarAudio[k]==="function")GuitarAudio[k]=function(){return Promise.resolve()}});</script>');
+  html = html.replace(/<script src="guitar-audio\.js"><\/script>/, '<script src="guitar-audio.js"></script><script>Object.keys(GuitarAudio).forEach(function(k){if(typeof GuitarAudio[k]==="function")GuitarAudio[k]=function(){window.__snd.push(k+(arguments.length?JSON.stringify(Array.prototype.slice.call(arguments,0,2)):""));return Promise.resolve()}});</script>');
+  // 코드 그림은 캔버스라 글자로 안 남음 → 그리기에 넘긴 값을 기록
+  html = html.replace(/<script src="voicing-canvas\.js"><\/script>/, '<script src="voicing-canvas.js"></script><script>(function(){const d=VoicingCanvas.draw;VoicingCanvas.draw=function(cv,v,o){window.__drw.push(JSON.stringify([v,o]));return d.apply(this,arguments)}})();</script>');
   return html.replace('</body>', '<script>window.addEventListener("load",function(){(' + driver + ')(' + seed + ')});</script></body>');
 }
 

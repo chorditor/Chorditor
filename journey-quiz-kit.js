@@ -493,7 +493,7 @@
 
   window.JQuizKit = {
     // 노드가 자기 화면에서 부르는 엔진 함수
-    api: { verdict: verdict, cur: cur, qBtn: qBtn, render: render, peakPop: peakPop, stopSound: stopSound, state: function () { return qz; } },
+    api: { verdict: verdict, cur: cur, qBtn: qBtn, render: render, peakPop: peakPop, stopSound: stopSound, state: function () { return qz; }, bindChoices: bindChoices },
     canResumeNode: function (id, accept) { if (accept) ACCEPT[id] = accept; return !!sessLoad(id); },
     start: start, canResume: function (id) { return !!sessLoad(id); },
     types: types,

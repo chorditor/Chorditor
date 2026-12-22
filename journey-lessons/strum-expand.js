@@ -373,18 +373,12 @@
   }
 
   // ── 소리 — 코드진행 칸 누른 코드 소리(playChord) / 주법 듣기(playEar) ──
-  //  ear 문제가 나오면 주법을 1회 자동 재생(0.18초 뒤, 그 사이 답했거나 다음 문제로 넘어갔으면 재생 안 함 — 코드 맞추기 자동 재생과 같은 방식),
-  //  문제 카드를 누르면 처음부터 다시, 보기를 고르는 순간 문제 소리는 바로 끊음
-  let autoTimer = null, chordGen = 0;   // chordGen: 하드컷 뒤 늦게 도착하는 코드 소리 막기
-  async function playChord(name) {
-    if (typeof GuitarAudio === 'undefined') return;
-    const midis = midisOf(chords()[name]);
-    if (!midis.length) return;
-    const gen = chordGen;
-    if (GuitarAudio.resume) { try { await GuitarAudio.resume(); } catch (e) {} }
-    if (gen !== chordGen) return;   // 기다리는 사이 하드컷됨(문제 전환·이탈) → 이 소리는 이전 맥락 소리라 내지 않음(CLAUDE.md 0-7)
-    GuitarAudio.strumNotes(midis, 0.008);
-  }
+  // ── 소리 — 코드 소리·자동 재생은 공용(journey-quiz-types.js). 하드컷 = SND.stop()(CLAUDE.md 0-7)
+  const SND = window.JQuizTypes.sound({
+    chords: function () { return chords(); }, midis: function (c) { return midisOf(c); },
+    playQ: function (it) { playQ(it); },
+  });
+  const playChord = SND.playChord, autoPlay = SND.autoPlay;
   const EAR_HINT = '터치해서 다시 들어보세요!';   // D4 소리 듣기 문제와 같은 안내
   const EAR_BARS = 2;   // 주법 소리 = 두 마디
   const EAR_BEAT = 60000 / 90, EAR_HALF = EAR_BEAT / 2;   // 퀴즈 주법 소리 = 90bpm(사용자 지정 2026-11-16 — D10·D11과 같은 4/4 빠르기). 강의는 그대로 70bpm
@@ -392,29 +386,16 @@
   function playEar(it) {
     stopSound();
     if (typeof GuitarAudio === 'undefined') return;
-    const gen = chordGen, p = PATS[it.pat], c = chords().E;
+    const gen = SND.gen(), p = PATS[it.pat], c = chords().E;
     Promise.resolve(GuitarAudio.resume ? GuitarAudio.resume() : null).catch(function () {}).then(function () { return GuitarAudio.ready(); }).then(function () {
-      if (gen !== chordGen || !qz || qz.quit || qz.over || cur() !== it) return;   // 기다리는 사이 하드컷·문제 전환·이탈
+      if (gen !== SND.gen() || !qz || qz.quit || qz.over || cur() !== it) return;   // 기다리는 사이 하드컷·문제 전환·이탈
       const t0 = Tone.now() + 0.1;
       S.patternAt(Object.assign({}, p, { cell: EAR_HALF }), c, t0, EAR_BARS);   // 강의와 같은 소리
     });
   }
   function playQ(it) { playEar(it); }
   function stopSound() {
-    clearTimeout(autoTimer);
-    autoTimer = null;
-    chordGen++;
-    if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();   // 하드컷(CLAUDE.md 0-7) — 문제가 바뀌거나 보기를 고르면 앞 소리·꼬리·예약을 즉시 끊음(페이드 stop은 꼬리가 남음)
-  }
-  function autoPlay(it) {
-    clearTimeout(autoTimer);
-    autoTimer = setTimeout(function () {
-      autoTimer = null;
-      if (!qz || qz.judged || qz.quit || qz.over || cur() !== it) return;
-      playQ(it);
-    }, 180);
-    const card = $('jq-content').querySelector('.ms-quiz-question-card');
-    if (card) card.addEventListener('pointerup', function () { if (qz && !qz.over && cur() === it) playQ(it); });
+    SND.stop();
   }
 
   const PROG_FRET_PX = 10;   // 코드진행 보기 다이어그램의 프렛 번호 글자 크기(실제 화면 px, 사용자 지정 2026-11-15 — 다이어그램 폭과 상관없이 같은 크기)

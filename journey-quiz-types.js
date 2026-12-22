@@ -2,6 +2,8 @@
 // journey-quiz-types.js — 여정 퀴즈의 문제 유형(여러 노드가 같이 쓰는 것). 진행(피크·저장·오답풀이)은 journey-quiz-kit.js
 //   점 찍기(fill): JQuizTypes.fill({ chords, paint, nums }) → 문제 만들기(mkFill·pickFill·fillMiss)와 화면(paintQ·diagCard·fillTap·fillDots·fillJudge)
 //     chords() = 노드의 코드 표, paint = 노드의 코드 그리기, nums = 다이어그램에 손가락 번호를 보일지
+//   코드 소리(sound): JQuizTypes.sound({ chords, midis, playQ }) → playChord·autoPlay·stop(하드컷)·gen. playQ를 안 주면 코드 소리
+//   코드 맞추기(pick): JQuizTypes.pick({ chords, paint, paintQ, autoPlay, plain }) → mk(정답 코드들, 보기 풀 또는 함수)·render(it, box). plain = 스피커 없는 앞 노드 모양
 //   고친 뒤에는 node scripts/journey-quiz-diff.js 로 전후를 비교
 // ───────────────────────────────────────────────────────────
 (function () {
@@ -9,6 +11,82 @@
   function $(id) { return document.getElementById(id); }
   function rnd(n) { return Math.floor(Math.random() * n); }
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+
+  // ── 코드 소리 — 코드 맞추기(chord-name-quiz.js)와 같은 방식: 문제가 나오면 0.18초 뒤 1회 자동 재생(그 사이 답했거나 넘어갔으면 안 냄), 문제 카드를 누르면 다시 ──
+  function sound(env) {
+    const K = window.JQuizKit;
+    let autoTimer = null, chordGen = 0;   // chordGen: 하드컷 뒤 늦게 도착하는 코드 소리 막기
+    async function playChord(name) {
+      if (typeof GuitarAudio === 'undefined') return;
+      const midis = env.midis(env.chords()[name]);
+      if (!midis.length) return;
+      const gen = chordGen;
+      if (GuitarAudio.resume) { try { await GuitarAudio.resume(); } catch (e) {} }
+      if (gen !== chordGen) return;   // 기다리는 사이 하드컷됨(문제 전환·이탈) → 이 소리는 이전 맥락 소리라 내지 않음(CLAUDE.md 0-7)
+      GuitarAudio.strumNotes(midis, 0.008);
+    }
+    function playQ(it) { if (env.playQ) env.playQ(it); else playChord(it.chord); }
+    function autoPlay(it) {
+      const qz = K.api.state, cur = K.api.cur;
+      clearTimeout(autoTimer);
+      autoTimer = setTimeout(function () {
+        autoTimer = null;
+        if (!qz() || qz().judged || qz().quit || qz().over || cur() !== it) return;
+        playQ(it);
+      }, 180);
+      const card = $('jq-content').querySelector('.ms-quiz-question-card');
+      if (card) card.addEventListener('pointerup', function () { if (qz() && !qz().over && cur() === it) playQ(it); });
+    }
+    function stop() {
+      clearTimeout(autoTimer);
+      autoTimer = null;
+      chordGen++;
+      if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();   // 하드컷 — 앞 소리·꼬리·예약을 즉시 끊음
+    }
+    return { playChord: playChord, autoPlay: autoPlay, stop: stop, gen: function () { return chordGen; } };
+  }
+
+  // ── 코드 맞추기 — 다이어그램 → 이름(d2n) / 이름 → 다이어그램(n2d), 누르는 즉시 채점 ──
+  const ICON_SOUND = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>';
+  const SPEAKER = '<button type="button" class="combo-v2-speaker" aria-label="지금 코드 듣기">' + ICON_SOUND + '</button>';
+  const TOUCH_HINT = '터치해서 소리도 들어보세요!';
+  function diagCanvas(chord) { return '<canvas class="n3q-cv" data-chord="' + chord + '"></canvas>'; }
+
+  function pick(env) {
+    const plain = !!env.plain;
+    // 문제 — 본 순서: 문제 형태 섞기 → 문제마다 (오답 뽑기) → 보기 섞기
+    function mk(answers, choices) {
+      const pv = shuffle(Array.from({ length: answers.length }, function (_, k) { return k % 2 ? 'd2n' : 'n2d'; }));
+      return answers.map(function (c, k) {
+        const list = typeof choices === 'function' ? choices(c) : [c].concat(shuffle(choices.filter(function (x) { return x !== c; })).slice(0, 3));
+        return { type: 'pick', variant: pv[k], chord: c, choices: shuffle(list), answer: c };
+      });
+    }
+    function render(it, box) {
+      const chords = env.chords;
+      if (it.variant === 'd2n') {
+        box.innerHTML = '<div class="ms-quiz-question-card jq-qcard jq-qcard--diag' + (plain ? '' : ' n5q-card') + '">' + (plain ? '' : SPEAKER) + diagCanvas(it.chord) + '<span class="jq-qask">' + TOUCH_HINT + '</span></div>' +
+          '<div class="jq-cq-answer"><div class="jq-bubble">알맞은 코드 이름을 고르세요</div><div class="ms-quiz-choices jq-cq-choices">' +
+          it.choices.map(function (c) { return '<button type="button" class="ms-quiz-choice-card ms-quiz-choice-card--text" data-v="' + c + '">' + c + '</button>'; }).join('') + '</div></div>';
+        env.paintQ(box.querySelector('.n3q-cv'), chords()[it.chord], chords()[it.chord].order, Math.min(box.clientWidth - 64, 240));
+      } else {
+        const head = plain
+          ? '<div class="ms-quiz-question-card jq-qcard"><span class="jq-qsub">코드 이름</span>'
+          : '<div class="ms-quiz-question-card jq-qcard n5q-card">' + SPEAKER;
+        box.innerHTML = head + '<span class="ms-quiz-question-name">' + it.chord + '</span><span class="jq-qask">' + TOUCH_HINT + '</span></div>' +
+          '<div class="jq-cq-answer"><div class="jq-bubble">알맞은 코드 다이어그램을 고르세요</div><div class="ms-quiz-choices jq-cq-choices jq-cq-choices--diag' + (plain ? '' : ' jq-cq-choices--diag4') + '">' +   // 4지선다 — 카드 크기는 이름 보기 카드와 같게
+          it.choices.map(function (c) { return '<div class="ms-quiz-choice-card" data-v="' + c + '"><div class="ms-quiz-choice-canvas-slot">' + diagCanvas(c) + '</div></div>'; }).join('') + '</div></div>';
+        box.querySelectorAll('.n3q-cv').forEach(function (cv) {
+          const c = chords()[cv.dataset.chord], w = Math.max(60, Math.floor(cv.parentNode.clientWidth));
+          if (plain) env.paintQ(cv, c, c.order, w);
+          else env.paint(cv, c, c.order.length, false, false, w, null, 40);   // 점·O·X만 / 프렛 번호는 기본(28)보다 크게 40(작은 4지선다 보기)
+        });
+      }
+      window.JQuizKit.api.bindChoices(it.answer);
+      env.autoPlay(it);
+    }
+    return { mk: mk, render: render };
+  }
 
   function fill(env) {
     const K = window.JQuizKit, J = window.JourneyLesson, OPEN_MIDI = K.board.OPEN_MIDI;
@@ -141,5 +219,5 @@
     };
   }
 
-  window.JQuizTypes = { fill: fill };
+  window.JQuizTypes = { fill: fill, pick: pick, sound: sound };
 })();
