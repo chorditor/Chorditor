@@ -214,10 +214,10 @@
 
   // ── 소리 ──
   function audioT0() { return Tone.now() + AUDIO_LEAD_S; }
-  function strum(midis, t, dur, rel, mode, iv) {   // mode: 'weak'이면 약한 세기(벨로시티 0.4~0.72, 기본은 0.45~1.0) / iv: 줄 사이 간격(초, 없으면 0.012 — D11 칼립소는 코드반주 훈련 값 0.005)
+  function strum(midis, t, dur, rel, mode, iv, until) {   // until: 친 시각부터 모든 줄을 놓을 때까지(초, 코드가 바뀔 때 — journey-strum.js) / mode: 'weak'이면 약한 세기(벨로시티 0.4~0.72, 기본은 0.45~1.0) / iv: 줄 사이 간격(초, 없으면 0.012 — D11 칼립소는 코드반주 훈련 값 0.005)
     if (fast()) return;
     L.sounded = true;
-    GuitarAudio.strumAt(midis, iv == null ? 0.012 : iv, t, dur, rel, mode);
+    GuitarAudio.strumAt(midis, iv == null ? 0.012 : iv, t, dur, rel, mode, until == null ? undefined : t + until);
   }
   function note(midi, t, dur, rel) {
     if (fast()) return;

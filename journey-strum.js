@@ -38,12 +38,14 @@ window.JnyStrum = (function () {
   }
 
   // ── 코드가 바뀌는 순간 앞 코드를 끊음(사용자 지정 2026-12-22) — 실제 기타도 코드를 바꾸는 찰나에 줄이 뮤트됨 ──
-  //  예약한 음은 나중에 골라 끊을 수 없어(cutAt은 새 코드까지 막음) 칠 때 길이를 미리 줄임. 줄마다 조금씩 늦게 울리는 만큼(CUT_LEAD) 일찍 놓아 마지막 줄도 다음 코드 전에 끝나게
-  const CUT_LEAD = 0.06, CUT_REL = 0.04;
-  function needSec(sd) { return sd.dur + sd.rel + CUT_LEAD; }   // 다음 코드까지 이만큼 남아 있으면 끊을 필요 없음
-  function cutAtChange(sd, left) {   // left = 다음 코드까지 남은 시간(초), null = 안 바뀜
+  //  예약한 음은 나중에 골라 끊을 수 없어(cutAt은 새 코드까지 막음) 칠 때 끝나는 시각을 미리 정함(guitar-audio.js strumAt의 endAt — 모든 줄을 한꺼번에 놓음).
+  //  뮤트는 귀에 띄지 않아야 함: 새 코드는 치는 시각보다 약 0.02초 뒤에 들리기 시작하므로 그때까지 앞 코드를 살려 두고(CUT_LATE) 새 소리에 묻혀 빠르게 사라지게(CUT_REL).
+  //  실제 샘플로 잰 값(2026-12-22) — 코드가 바뀌기 0.06초 전에 끊었을 땐 소리가 -37dB까지 꺼졌다 켜져 빈 틈이 들렸음. 지금은 꺼짐 없이 이어지고 앞 코드는 0.06초 안에 사라짐
+  const CUT_LATE = 0.02, CUT_REL = 0.03;
+  function needSec(sd) { return sd.dur + sd.rel; }   // 다음 코드까지 이만큼 남아 있으면 끊을 필요 없음
+  function cutAtChange(sd, left) {   // left = 다음 코드까지 남은 시간(초), null = 안 바뀜. until = 친 시각부터 놓을 때까지(초)
     if (left == null || needSec(sd) <= left) return sd;
-    return { iv: sd.iv, dur: Math.min(sd.dur, Math.max(0.05, left - CUT_LEAD)), rel: CUT_REL };
+    return { iv: sd.iv, dur: sd.dur, rel: CUT_REL, until: left + CUT_LATE };
   }
 
   // ── 강의 재생 ──
@@ -57,7 +59,7 @@ window.JnyStrum = (function () {
     let sd = soundOf(st), left = null;
     if (at) for (let k = 1; (k - 1) * cell / 1000 < needSec(sd); k++) if (at(n + k) !== c) { left = k * cell / 1000; break; }
     sd = cutAtChange(sd, left);
-    J().strum(midis(c, st[0]), J().audioT0(), sd.dur, sd.rel, st[1], iv == null ? sd.iv : iv);
+    J().strum(midis(c, st[0]), J().audioT0(), sd.dur, sd.rel, st[1], iv == null ? sd.iv : iv, sd.until);
   }
   function ring(c) { J().strum(midis(c), J().audioT0(), 2.2, 1.0); }   // 코드 소리 한 번(길게)
 
@@ -101,11 +103,11 @@ window.JnyStrum = (function () {
   function sequence(items, t0, out) {
     items.forEach(function (it, i) {
       const nx = items[i + 1], sd = cutAtChange({ iv: 0.012, dur: it.dur, rel: it.rel }, nx ? nx.at - it.at : null);
-      out(it.m, t0 + it.at, sd.dur, sd.rel, it.mode, sd.iv);
+      out(it.m, t0 + it.at, sd.dur, sd.rel, it.mode, sd.iv, sd.until);
     });
   }
-  function lectureOut(m, t, dur, rel, mode, iv) { J().strum(m, t, dur, rel, mode, iv); }
-  function quizOut(m, t, dur, rel, mode, iv) { GuitarAudio.strumAt(m, iv, t, dur, rel, mode); }
+  function lectureOut(m, t, dur, rel, mode, iv, until) { J().strum(m, t, dur, rel, mode, iv, until); }
+  function quizOut(m, t, dur, rel, mode, iv, until) { GuitarAudio.strumAt(m, iv, t, dur, rel, mode, until == null ? undefined : t + until); }
   // 퀴즈 '주법 소리' — 코드 하나로 bars마디(강의와 같은 소리)
   function patternAt(p, c, t0, bars) {
     for (let b = 0; b < bars * p.s.length; b++) {
