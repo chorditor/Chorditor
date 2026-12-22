@@ -358,6 +358,8 @@ const COMBO_V2_PAIR_COLORS = ['var(--icon-blue)', 'var(--icon-purple)', 'var(--i
 let _comboV2Sel = null;     // 선택 중인(아직 짝 없는) 카드
 let _comboV2Pairs = [];     // [{a, b, color}] a=왼쪽 카드, b=오른쪽 카드
 let _comboV2Judged = false; // 제출 후 잠금
+const COMBO_V2_TAP_GUARD_MS = 300;   // 채점 직후의 터치는 무시 — [제출하기]를 두 번 톡톡 누르면 두 번째가 [다음]에 닿아 정답 화면이 지나감
+let _comboV2JudgedAt = 0;
 
 function _comboV2Side(card) { return card.parentNode.dataset.side; }
 
@@ -700,6 +702,7 @@ document.getElementById('combo-v2-quiz-content')?.addEventListener('click', func
   _comboV2OnCardTap(card);
 });
 document.getElementById('combo-v2-submit')?.addEventListener('click', function () {
+  if (performance.now() - _comboV2JudgedAt < COMBO_V2_TAP_GUARD_MS) return;
   if (_comboV2Sess.canRetry) { _comboV2Retry(); return; }
   if (_comboV2Type === 'place') {
     if (_comboV2PJudged) _comboV2Next(); else _comboV2PJudge();
@@ -916,6 +919,7 @@ function _comboV2Verdict(ok) {
   const last = review ? s.rvPos >= s.wrong.length - 1 : s.idx >= s.n - 1 && (s.test || !s.wrong.length);   // 건너뛰기 테스트는 오답풀이가 없어 마지막 문제가 끝   // 본 문제 마지막이라도 오답이 있으면 오답풀이가 이어짐
   const btn = document.getElementById('combo-v2-submit');
   if (btn) {
+    _comboV2JudgedAt = performance.now();
     btn.textContent = s.canRetry ? '다시 풀기' : last ? '완료' : '다음';
     btn.disabled = false;
     btn.classList.add(ok ? 'combo-v2-submit--ok' : 'combo-v2-submit--ng');
