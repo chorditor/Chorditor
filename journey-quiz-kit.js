@@ -287,7 +287,7 @@
 
   // 채점 — 본 문제는 맞든 틀리든 한 칸 진행(틀리면 오답풀이 몫이 전체에 더해짐), 오답풀이는 맞혔을 때만 한 칸
   function verdict(ok, delay) {
-    if (!qz || qz.judged) return;
+    if (!qz || qz.judged || qz.quit || qz.over) return;   // 나가는 화면 전환 중에는 채점하지 않음(피크만 빠지고 저장이 안 됨)
     payOnAnswer();
     qz.at = Date.now();   // 이어 풀기 기한(24시간)은 마지막으로 답한 때부터
     qz.judged = true;
@@ -461,6 +461,7 @@
     $('combo-v2-clear-btn').onclick = function () { if (typeof _playConfirmSfx === 'function') _playConfirmSfx(); J.goHome(); };
     $('combo-v2-overlay').onclick = function (e) { if (!e.target.closest('button')) seqSkip(); };
     J.setQuizBack(function () {
+      if (qz.quit) return;   // 이미 나가는 중 — 뒤로가기를 또 눌러도 모달을 다시 띄우지 않음
       if (qz.phase === 'review') { quit(); J.goHome(); return; }   // 오답풀이 중엔 낸 피크가 없어 확인 없이
       if (typeof isLeavePracticeOpen === 'function' && isLeavePracticeOpen()) return;
       showLeavePracticeModal(function () { quit(); J.goHome(); }, { title: '퀴즈를 그만두시겠어요?', desc: '지금 나가도 24시간 안에 돌아오면<br>이어서 풀 수 있어요.' });
