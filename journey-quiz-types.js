@@ -4,6 +4,7 @@
 //     chords() = 노드의 코드 표, paint = 노드의 코드 그리기, nums = 다이어그램에 손가락 번호를 보일지
 //   코드 소리(sound): JQuizTypes.sound({ chords, midis, playQ }) → playChord·autoPlay·stop(하드컷)·gen. playQ를 안 주면 코드 소리
 //   코드 맞추기(pick): JQuizTypes.pick({ chords, paint, paintQ, autoPlay, plain }) → mk(정답 코드들, 보기 풀 또는 함수)·render(it, box). plain = 스피커 없는 앞 노드 모양
+//   코드진행(prog): JQuizTypes.prog({ chords, paint, playChord, fourBars }) → render(it, box). it.seq = 누를 순서, it.choices = 보기 코드. fourBars = 마디 4개·보기 4개 모양
 //   고친 뒤에는 node scripts/journey-quiz-diff.js 로 전후를 비교
 // ───────────────────────────────────────────────────────────
 (function () {
@@ -86,6 +87,62 @@
       env.autoPlay(it);
     }
     return { mk: mk, render: render };
+  }
+
+  // ── 코드진행 — 위 = 악보(코드 이름만, 지금 누를 칸 파랑), 아래 = 보기 다이어그램(이름·손가락 번호 없음) ──
+  //  누를 때마다 지금 칸에 바로 정오(초록·빨강), 다음 칸으로(틀려도 되돌리기 없음 — 사용자 지정). 다 누르면 채점(전부 맞아야 정답). 채점 뒤 '다음'은 직접 누름
+  //  오답풀이(CLAUDE.md 0-8): 틀린 칸에서 멈춤 — 빨강 뒤 그 칸에 화살표가 그대로 남고, 맞는 코드를 누를 때까지 그 칸을 반복
+  const PROG_FRET_PX = 10;   // 보기 다이어그램의 프렛 번호 글자 크기(실제 화면 px, 사용자 지정 2026-11-15 — 다이어그램 폭과 상관없이 같은 크기)
+  function shake(el) { el.classList.remove('is-shake'); void el.offsetWidth; el.classList.add('is-shake'); }   // 다시 틀려도 처음부터 다시 떨림
+  function prog(env) {
+    const K = window.JQuizKit, fourBars = !!env.fourBars;
+    let picked = [], ngTimer = null;
+    function tap(b) {
+      const qz = K.api.state();
+      if (!qz || qz.judged) return;
+      const it = K.api.cur(), k = picked.length;
+      if (k >= it.seq.length) return;
+      env.playChord(b.dataset.v);   // 누른 코드 소리 — 틀려도 누른 그대로(사용자 지정)
+      const slots = $('jq-content').querySelectorAll('.n5q-ch');
+      const hitOk = b.dataset.v === it.seq[k];
+      clearTimeout(ngTimer);
+      if (!hitOk && qz.phase === 'review') {   // 오답풀이 — 칸은 그대로, 잠깐 빨강 후 다시 지금 칸(파랑 + 화살표)
+        const el = slots[k];
+        el.classList.add('is-ng');
+        shake(el);
+        ngTimer = setTimeout(function () { if (el.isConnected && picked.length === k) el.classList.remove('is-ng'); }, 500);
+        return;
+      }
+      picked.push(b.dataset.v);
+      slots[k].classList.remove('is-cur', 'is-ng');
+      slots[k].classList.add(hitOk ? 'is-ok' : 'is-ng');
+      if (!hitOk) shake(slots[k]);   // 칸마다 정답·오답음은 내지 않음(사용자 지정 2026-11-15 — 취소). 정답·오답음은 다 누른 뒤 채점 때 한 번
+      if (k + 1 < it.seq.length) { slots[k + 1].classList.add('is-cur'); return; }
+      $('jq-content').querySelector('.jq-cq-choices').classList.add('is-locked');
+      K.api.verdict(picked.every(function (v, i) { return v === it.seq[i]; }));
+    }
+    function render(it, box) {
+      picked = [];
+      let sc = '<div class="lec6-row n5q-row"><i class="lec6-ln"></i><i class="lec6-bar is-end is-l"></i><i class="lec6-bar is-end is-r"></i>';
+      (fourBars ? [1, 2, 3] : [2]).forEach(function (k) { sc += '<i class="lec6-bar n5-mb" style="--k:' + k + '"></i>'; });
+      it.seq.forEach(function (c, k) { sc += '<span class="n5q-ch' + (k === 0 ? ' is-cur' : '') + '" style="--k:' + k + '">' + c + '</span>'; });
+      // 문제 카드 — 좌상단 스피커. 카드 아무 곳이나 누르면 지금 맞춰야 할 코드 소리(힌트 — 사용자 지정). 위 = 문제 안내, 아래 = 힌트 소리 안내
+      box.innerHTML = '<div class="ms-quiz-question-card jq-qcard n5q-card n5q-pcard">' + SPEAKER +
+        '<span class="jq-qsub">주어진 코드진행 순서대로 클릭하세요!</span><div class="n5q-sc">' + sc + '</div></div><span class="jq-qask n5q-hint">터치하면 현재 코드를 들을 수 있어요!</span></div>' +
+        '<div class="jq-cq-answer"><div class="jq-bubble">알맞은 코드 다이어그램을 고르세요</div><div class="ms-quiz-choices jq-cq-choices jq-cq-choices--diag ' + (fourBars ? 'jq-cq-choices--diag4' : 'n5q-choices n5q-pchoices') + '">' +
+        it.choices.map(function (c) { return '<div class="ms-quiz-choice-card" data-v="' + c + '"><div class="ms-quiz-choice-canvas-slot">' + diagCanvas(c) + '</div></div>'; }).join('') + '</div></div>';
+      box.querySelectorAll('.n3q-cv').forEach(function (cv) {
+        const c = env.chords()[cv.dataset.chord];
+        const w = Math.floor(cv.parentNode.clientWidth);
+        env.paint(cv, c, c.order.length, false, false, w, null, PROG_FRET_PX * VoicingCanvas.BASE_W / w);   // 점·O·X만. 폭 = 보기 칸 폭, 프렛 번호만 화면 크기 10px 고정
+      });
+      box.querySelector('.jq-cq-choices').addEventListener('click', function (e) { const b = e.target.closest('.ms-quiz-choice-card'); if (b) tap(b); });
+      box.querySelector('.n5q-card').addEventListener('pointerup', function () {
+        const qz = K.api.state();
+        if (qz && !qz.over && K.api.cur() === it && picked.length < it.seq.length) env.playChord(it.seq[picked.length]);
+      });
+    }
+    return { render: render };
   }
 
   function fill(env) {
@@ -219,5 +276,5 @@
     };
   }
 
-  window.JQuizTypes = { fill: fill, pick: pick, sound: sound };
+  window.JQuizTypes = { fill: fill, pick: pick, sound: sound, prog: prog };
 })();

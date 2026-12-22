@@ -435,8 +435,6 @@
 
   // 문제 확정 — 퀴즈를 시작할 때 한 번에 전부 만든다. 보기·순서·채울 점도 여기서 정해 오답풀이·이어 풀기 때 같은 화면
   const QZ_CHORDS = ['A', 'D', 'E'];
-  // 스피커 아이콘 — 루시드 volume-2와 같은 도형(리하모니 .combo-v2-speaker — 마지막 두 path가 파동 애니메이션)
-  const ICON_SOUND = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/></svg>';
   function balanced(n) { const o = rnd(3), a = []; for (let k = 0; k < n; k++) a.push(QZ_CHORDS[(k + o) % 3]); return shuffle(a); }   // A·D·E 고르게(나머지는 무작위 시작점에서)
   function makeQuestions(star) {
     const cfg = QZ_STAR_CFG[star], qs = [];
@@ -487,6 +485,7 @@
     playQ: function (it) { playQ(it); },
   });
   const playChord = SND.playChord, autoPlay = SND.autoPlay;
+  const QG = window.JQuizTypes.prog({ chords: function () { return chords(); }, paint: function () { return paint.apply(null, arguments); }, playChord: playChord });
   const QP = window.JQuizTypes.pick({
     chords: function () { return chords(); }, paint: function () { return paint.apply(null, arguments); },
     paintQ: function () { return paintQ.apply(null, arguments); }, autoPlay: autoPlay, plain: true,
@@ -496,7 +495,6 @@
     SND.stop();
   }
 
-  const PROG_FRET_PX = 10;   // 코드진행 보기 다이어그램의 프렛 번호 글자 크기(실제 화면 px, 사용자 지정 2026-11-15 — 다이어그램 폭과 상관없이 같은 크기)
   function render() {
     const it = cur(), box = $('jq-content');
     QT.reset();
@@ -504,24 +502,8 @@
     $('jq-review-badge').hidden = qz.phase !== 'review';
     if (it.type === 'pick') {   // 코드 맞추기 — 공용 유형(journey-quiz-types.js)
       QP.render(it, box);
-    } else if (it.type === 'prog') {   // 코드 진행 — 위 = 2마디 악보(코드 이름만, 지금 누를 칸 파랑), 아래 = A·D·E 다이어그램 3개(이름·손가락 번호 없음)
-      progSel = [];
-      let sc = '<div class="lec6-row n5q-row"><i class="lec6-ln"></i><i class="lec6-bar is-end is-l"></i><i class="lec6-bar is-end is-r"></i><i class="lec6-bar n5-mb" style="--k:2"></i>';
-      it.seq.forEach(function (c, k) { sc += '<span class="n5q-ch' + (k === 0 ? ' is-cur' : '') + '" style="--k:' + k + '">' + c + '</span>'; });
-      // 문제 카드 — 좌상단 스피커(리하모니 설명 카드 .combo-v2-speaker와 같은 아이콘·파동). 카드 아무 곳이나 누르면 지금 맞춰야 할 코드 소리(힌트 — 사용자 지정)
-      box.innerHTML = '<div class="ms-quiz-question-card jq-qcard n5q-card n5q-pcard"><button type="button" class="combo-v2-speaker" aria-label="지금 코드 듣기">' + ICON_SOUND + '</button>' +
-        '<span class="jq-qsub">주어진 코드진행 순서대로 클릭하세요!</span><div class="n5q-sc">' + sc + '</div></div><span class="jq-qask n5q-hint">터치하면 현재 코드를 들을 수 있어요!</span></div>' +   // 위 = 문제 안내, 아래 = 힌트 소리 안내(사용자 지정)
-        '<div class="jq-cq-answer"><div class="jq-bubble">알맞은 코드 다이어그램을 고르세요</div><div class="ms-quiz-choices jq-cq-choices jq-cq-choices--diag n5q-choices n5q-pchoices">' +   // 말풍선 — 코드 맞추기·4지선다와 같은 자리·문구 / n5q-p*: 문제 카드·보기 카드를 키움(사용자 지정 2026-11-15, D5·D6·D8 공통 — 남는 세로 공간, 보기 번호가 다이어그램을 가림)
-        it.choices.map(function (c) { return '<div class="ms-quiz-choice-card" data-v="' + c + '"><div class="ms-quiz-choice-canvas-slot">' + diagCard(c) + '</div></div>'; }).join('') + '</div></div>';
-      box.querySelectorAll('.n3q-cv').forEach(function (cv) {
-        const c = chords()[cv.dataset.chord];
-        const w = Math.floor(cv.parentNode.clientWidth);
-        paint(cv, c, c.order.length, false, false, w, null, PROG_FRET_PX * VoicingCanvas.BASE_W / w);   // 점·O·X만(번호·이름 없음). 폭 = 보기 칸 폭(CSS --n5q-dw — 사용자 지정 2026-11-15). 프렛 번호만 화면 크기 10px로 고정
-      });
-      box.querySelector('.jq-cq-choices').addEventListener('click', function (e) { const b = e.target.closest('.ms-quiz-choice-card'); if (b) progTap(b); });
-      box.querySelector('.n5q-card').addEventListener('pointerup', function () {
-        if (qz && !qz.over && cur() === it && progSel.length < it.seq.length) playChord(it.seq[progSel.length]);
-      });
+    } else if (it.type === 'prog') {   // 코드진행 — 공용 유형(journey-quiz-types.js)
+      QG.render(it, box);
     } else {   // 점 찍기
       box.innerHTML = infoCard(it.chord + '코드의', '빠진 점을', '찍어주세요') +
         '<div class="jq-board"><div class="n3q-wrap" id="n3q-wrap">' + diagCard(it.chord) + '<div class="n3q-dots" id="n3q-dots"></div></div></div>';
@@ -538,34 +520,6 @@
   // 피크 1개 소모 후 문제를 보여 줌. 부족하면(앱 공용 완충 모달이 뜸) 이 문제에서 멈추고 "이어서 풀기"로 다시 시도
   // ── 피크 — 답할 때 1개 차감(사용자 지정 2026-11-12: 문제가 나올 때가 아니라 답을 낼 때. 진입만으로는 빠지지 않음) ──
 
-  // 코드 진행 — 누를 때마다 지금 칸에 바로 정오(초록·빨강), 다음 칸으로(틀려도 되돌리기 없음 — 사용자 지정). 4칸을 다 누르면 채점(전부 맞아야 정답)
-  //  오답풀이(CLAUDE.md 0-8): 틀린 칸에서 멈춤 — 빨강·오답음 뒤 그 칸에 화살표가 그대로 남고, 맞는 코드를 누를 때까지 그 칸을 반복. 맞히면 다음 칸, 4칸 끝 = 정답 → 자동 진행
-  let progSel = [], ngTimer = null;
-  function shake(el) { el.classList.remove('is-shake'); void el.offsetWidth; el.classList.add('is-shake'); }   // 다시 틀려도 처음부터 다시 떨림
-  function progTap(b) {
-    if (!qz || qz.judged) return;
-    const it = cur(), k = progSel.length;
-    if (k >= it.seq.length) return;
-    playChord(b.dataset.v);   // 누른 코드 소리 — 틀려도 누른 그대로(사용자 지정)
-    const slots = $('jq-content').querySelectorAll('.n5q-ch');
-    const hitOk = b.dataset.v === it.seq[k];
-    clearTimeout(ngTimer);
-    if (!hitOk && qz.phase === 'review') {   // 오답풀이 — 칸은 그대로, 잠깐 빨강 후 다시 지금 칸(파랑 + 화살표)
-      const el = slots[k];
-      el.classList.add('is-ng');
-      shake(el);
-      ngTimer = setTimeout(function () { if (el.isConnected && progSel.length === k) el.classList.remove('is-ng'); }, 500);
-      return;
-    }
-    progSel.push(b.dataset.v);
-    slots[k].classList.remove('is-cur', 'is-ng');
-    slots[k].classList.add(hitOk ? 'is-ok' : 'is-ng');
-    if (!hitOk) shake(slots[k]);   // 칸마다 정답·오답음은 내지 않음(사용자 지정 2026-11-15 — 취소). 틀린 칸만 코드 이름이 좌우로 호를 그리며 떨림. 정답·오답음은 4칸을 다 누른 뒤 채점 때 한 번
-    if (k + 1 < it.seq.length) { slots[k + 1].classList.add('is-cur'); return; }
-    $('jq-content').querySelector('.jq-cq-choices').classList.add('is-locked');
-    verdict(progSel.every(function (v, i) { return v === it.seq[i]; }));
-    // 마지막 칸 뒤에는 '다음' 버튼을 직접 누름(사용자 지정 2026-11-15 — 자동 진행 폐지). 버튼은 정답·오답과 상관없이 블루(qBtn). 채점 뒤 보기는 잠김(qz.judged)
-  }
   // ── 점 찍기 — 다이어그램의 칸(1~4프렛 × 6줄)을 누르면 점 + 그 자리 소리, 같은 자리를 다시 누르면 지움. 한 줄에는 점 하나(다른 프렛을 누르면 옮겨 감).
 
 
