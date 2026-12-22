@@ -159,7 +159,7 @@ function _attAnimateStamp(day) {
     if (!cell || cell.classList.contains('acc-cell--done')) { resolve(); return; }
     cell.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
     cell.classList.add('acc-cell--done');
-    _calStamped = day;
+    _calStamped = (_calStamped === day - 1) ? day : null;   // 화면이 두 칸 이상 뒤처졌으면 비워 둬서 뒤이어 전체를 다시 그림
     const stamp = document.createElement('span');
     stamp.className = 'acc-stamp';
     stamp.innerHTML = '<i data-lucide="guitar"></i>';
@@ -205,6 +205,7 @@ async function attendanceMakeupClick() {
   if (_attBusy) return;
   attNewDay();   // 켜 둔 채 날짜·달이 바뀐 화면에서 누른 경우 — 새 날 상태로 판단(새 달이면 광고가 아니라 무료 횟수)
   _attBusy = true;
+  _attDeferred = true;   // 보충이 끝나면 서버와 다시 맞춤(아래에서 버리는 조회의 미션·도장, 실패처럼 보였지만 반영된 보충)
   _attSeq++;   // 보내 둔 조회는 보충 전 값이라 버림
   const btn = document.getElementById('attendance-makeup-btn');
   if (btn) btn.disabled = true;
@@ -344,8 +345,7 @@ async function attSync() {
   await dmSyncServer();       // 서버의 오늘 진행도와 합침(재설치·다른 기기) — 합친 결과로 미션 2개면 여기서 도장도 찍음
   await dmEnsureAttended();   // 미션을 이미 끝냈는데 도장이 안 찍혔다면(보고 도중 앱이 꺼진 경우 등) 여기서 찍음
   const state = await loadAttendanceState();
-  if (seq !== _attSeq) return;   // 더 새 조회가 있음
-  if (_attBusy) { _attDeferred = true; return; }
+  if (seq !== _attSeq) return;   // 더 새 조회가 있거나 보충출석이 시작됨
 
   const pending = _dmPendingStamp();
   _attLoadFailed = !!state.failed;
