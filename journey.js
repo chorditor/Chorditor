@@ -213,7 +213,16 @@ function jnyStarsHtml(x, y, n) {
 
 // 지도에 그리는 내용의 요약(노드마다 잠금·타이머·완료) — 서버와 맞춘 뒤 달라졌을 때만 다시 그리려고
 let _jnyDrawnSig = null;
-let _jnyRedrawLater = false;   // 말풍선을 보는 동안 온 변경 — 닫은 뒤에 그림
+let _jnyLaterTimer = null;   // 지도가 가려져 있는 동안 온 변경 — 다시 보이면 그림
+// 말풍선이 열려 있거나, 창·안내 화면이 지도를 덮고 있거나, 다른 화면으로 나가는 중. 창 종류를 나열하지 않고 '지도 가운데를 누르면 지도가 눌리는가'로 봄
+function jnyMapCovered() {
+  if (_jnyBubbleIdx >= 0 || document.querySelector('.app-shell.project-exit')) return true;
+  const sc = document.getElementById('journey-nodes')?.closest('.journey-body, .journey-page .cd-body');
+  if (!sc) return false;
+  const r = sc.getBoundingClientRect();
+  const top = document.elementFromPoint(r.left + r.width / 2, (Math.max(r.top, 0) + Math.min(r.bottom, window.innerHeight)) / 2);
+  return !!top && !sc.contains(top);
+}
 function jnyMapSig() {
   return jnyBuildFlat().map(function (it, p) {
     const st = jnyItemState(it, p);
@@ -230,7 +239,10 @@ function jnyRedrawIfChanged() {
   const nodesEl = document.getElementById('journey-nodes');
   if (!nodesEl || !nodesEl.parentElement.clientWidth) return;   // 다른 탭 — 홈 탭을 열 때 다시 그림(home.js switchTab)
   if (jnyMapSig() === _jnyDrawnSig) { jnyRenderPromoBtn(); return; }
-  if (_jnyBubbleIdx >= 0) { _jnyRedrawLater = true; return; }   // 누르려던 버튼이 사라지거나 지도가 움직이지 않게
+  if (jnyMapCovered()) {   // 누르려던 버튼이 사라지거나, 창 뒤에서 연출이 지나가거나, 창 위에 완료 화면이 뜨지 않게
+    if (!_jnyLaterTimer) _jnyLaterTimer = setInterval(function () { if (!jnyMapCovered()) jnyRedrawIfChanged(); }, 500);
+    return;
+  }
   renderJourney();
 }
 
@@ -318,7 +330,8 @@ function renderJourney() {
   nodesEl.innerHTML = html;   // 다시 그리면 열려 있던 말풍선도 함께 사라진다. 별 호는 보류(노드 늘리기 2026-11-24)
   _jnyBubbleIdx = -1;
   _jnyDrawnSig = jnyMapSig();
-  _jnyRedrawLater = false;
+  clearInterval(_jnyLaterTimer);
+  _jnyLaterTimer = null;
   jnyWatchAnims(nodesEl);
   jnyTickStart();
   renderJourneyProgress();   // 노드 상태(열림·타이머 끝·피크 해제)가 바뀔 때마다 진행도 숫자도 같이
@@ -394,7 +407,7 @@ async function jnySyncProgress() {
     const t0 = Date.now();
     const r = await _peakRpc('sync_journey_progress', { p_items: items.slice(0, 100) });
     if (seq !== _jnySyncSeq || !r || !r.ok || !Array.isArray(r.items)) return;   // 늦게 온 옛 답은 버림(시각 차를 엉뚱하게 재지 않게)
-    if (typeof r.now === 'number') {   // 응답 왕복 절반을 빼서 서버 시각 − 기기 시각
+    if (typeof r.now === 'number' && Date.now() - t0 <= JNY_SKEW_MAX_RTT_MS) {   // 응답 왕복 절반을 빼서 서버 시각 − 기기 시각(늦게 온 답으로는 재지 않음)
       try { localStorage.setItem(JNY_SKEW_KEY, String(Math.round(r.now - (t0 + Date.now()) / 2))); } catch (e) {}
     }
     const FIELD = { jnyLecDone: 'lec', jnyDoneAt: 'done', jnyUnlockAtId: 'unlock' };
@@ -460,9 +473,9 @@ function jnyFetchBoost() {
   if (jnyDev() || typeof _peakRpc !== 'function') return Promise.resolve();
   _jnyBoostFetch = (async function () {
     try {
-      const prev = jnyBoostEnd();
+      const prev = jnyBoostEnd(), sentAt = Date.now();
       const r = await _peakRpc('get_or_start_boost');
-      if (typeof jnyApplyBoostResult === 'function') jnyApplyBoostResult(r);   // 환급량·부스트 시각 저장, 실험 배정 이벤트(shared.js)
+      if (typeof jnyApplyBoostResult === 'function') jnyApplyBoostResult(r, sentAt);   // 환급량·부스트 시각 저장, 실험 배정 이벤트(shared.js)
       if (!r || !r.ok || !r.end) return;
       if (r.started) jnyTrack('journey_boost_started', { boost_end: new Date(r.end).toISOString(), plan: typeof getPlan === 'function' ? getPlan() : null });
       if (document.getElementById('journey-nodes')) { if (prev !== r.end) renderJourney(); else jnyRenderBoost(); }   // 종료 시각을 처음 알게 되면 타이머 면제가 바뀌니 지도도 다시
@@ -876,8 +889,6 @@ function jnyCloseBubble() {
   document.getElementById('journey-bubble')?.remove();
   _jnyBubbleIdx = -1;
   jnyFitBubble();
-  // 미뤄 둔 다시 그리기 — 다른 노드의 말풍선을 여는 중이면(열기 전에 먼저 닫음) 그때는 넘어가게 다음 차례에 확인
-  if (_jnyRedrawLater) setTimeout(function () { if (_jnyRedrawLater && _jnyBubbleIdx < 0) jnyRedrawIfChanged(); }, 0);
 }
 // 말풍선이 경로(스테이지) 아래 끝을 넘으면 스테이지를 말풍선 아래 끝까지 늘림 — 맨 아래 노드의 말풍선이 스크롤 영역 끝(하단 독바 바로 위)에서 잘리지 않게(사용자 지적 2026-11-20).
 //  늘린 만큼 스크롤할 수 있게 되고, 그 아래 스크롤 영역 아래 여백(.journey-body padding-bottom 24px)이 독바와의 간격·그림자 자리. 닫으면 원래 높이
@@ -940,7 +951,6 @@ function jnyStartNode(i, mode, k, x) {
   if (jnyBoostEndGate()) return;   // 말풍선을 연 뒤 부스트가 끝난 경우에도 종료 안내 먼저
   const v = x ? JNY_XVIEW : JNY_VIEW;
   if (!mode && v.nodeState(i) === 'locked' && !jnyDevOpen()) return;   // 잠긴 설명 노드는 시작하지 않음(말풍선 버튼은 비활성이지만 어떤 경로로도 막음)
-  _jnyRedrawLater = false;   // 화면을 떠나므로 그리지 않음
   jnyCloseBubble();
   jnyTrack('journey_node_started', { node_id: v.list[i] ? v.list[i].id : null, day: v.list[i] ? v.day(i) : null, mode: mode || 'first', quiz_k: k || null, extra: !!x });
   const url = 'journey-lesson.html?course=' + v.content + '&day=' + v.day(i) + (mode ? '&' + mode + '=1' : '') + (k ? '&star=' + k : '') + (x ? '&extra=1' : '');

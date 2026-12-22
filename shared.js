@@ -1796,13 +1796,15 @@ function jnyQuizNetCost(qz) { return Math.max(0, qz.qs.length - jnyQuizRefunds(q
 // 서버 get_or_start_boost 응답 처리 — 학습 부스트 시각 저장. 홈(journey.js jnyFetchBoost)과 퀴즈 화면(journey-lesson.js)에서 부름
 //  홈을 거치지 않고 퀴즈 화면에서 먼저 받은 경우에도 퀴즈가 부스트 여부를 알 수 있게(2026-12-01 학습 부스트 무료화).
 //  신규 가입 판단(시작 − 가입 < 24시간)에 가입 시각을 씀(없으면 '0')
-function jnyApplyBoostResult(r) {
+//  sentAt = 요청을 보낸 시각. 답이 JNY_SKEW_MAX_RTT_MS 넘게 걸렸으면 시각 차는 저장하지 않음(앱이 뒤에 있다가 늦게 받으면 그 시간만큼 틀어짐)
+const JNY_SKEW_MAX_RTT_MS = 10000;
+function jnyApplyBoostResult(r, sentAt) {
   if (!r || !r.ok) return;
   try {
     if (r.end) localStorage.setItem(JNY_BOOST_END_LS, String(r.end));
     if (typeof r.start === 'number') localStorage.setItem(JNY_BOOST_SRV_START_LS, String(r.start));
     if (typeof r.start === 'number' && r.end) localStorage.setItem('chorditor_boost_days', String(Math.max(1, Math.round((r.end - r.start) / 86400000))));   // 부스트 길이(일)
-    if (typeof r.now === 'number') localStorage.setItem(JNY_SKEW_LS, String(r.now - Date.now()));
+    if (typeof r.now === 'number' && Date.now() - sentAt <= JNY_SKEW_MAX_RTT_MS) localStorage.setItem(JNY_SKEW_LS, String(r.now - Date.now()));
     localStorage.setItem(JNY_BOOST_SIGNUP_LS, String(typeof r.signup_at === 'number' ? r.signup_at : 0));
     const uid = getStoredAuth().userId;
     if (uid) localStorage.setItem(JNY_BOOST_UID_LS, uid);       // 위 값들의 주인 계정 — 한 기기에서 계정을 바꾸면 새 응답 전까지 쓰지 않음(jnyBoostMine)
@@ -1822,7 +1824,8 @@ function jnyQuizTrack(name, nodeId, qz, extra) {
 // 퀴즈 화면 진입 때 — 홈을 거치지 않고 들어온 경우에도 서버 값으로 맞춤(dev·비로그인은 건너뜀)
 async function jnyRefreshQuizRefund() {
   if (APP_VERSION.includes('_dev')) return;
-  try { jnyApplyBoostResult(await _peakRpc('get_or_start_boost')); } catch (_) {}
+  const sentAt = Date.now();
+  try { jnyApplyBoostResult(await _peakRpc('get_or_start_boost'), sentAt); } catch (_) {}
 }
 
 // ── 학습 부스트 = 여정 무료(2026-12-01 사용자 지정) ──
