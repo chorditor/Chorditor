@@ -6801,8 +6801,10 @@ function closeXpInfoModal() {
 // 실패 사유(res.reason: already_regular/already_makeup/full/no_left)는 호출부(attendance.js)가
 // 보고 UI 처리(예: full이면 "이번 달 다 채웠어요" 팝업) — 여기선 결과를 그대로 반환만 한다.
 // byAd = 3회를 다 쓴 뒤 광고를 보고 채우는 경우(남은 횟수는 그대로 0). 서버 SQL = makeup_attendance_v3
+const ATT_MAKEUP_WAIT_MS = 15000;
 async function makeupAttendance(byAd) {
-  const r = await _peakRpc('makeup_attendance_v3', { p_by_ad: !!byAd });
+  // 답이 끝까지 안 오면 화면 갱신이 계속 미뤄지므로 15초까지만 기다림(광고 시청 시간은 제외). 넘으면 실패 처리 — 서버에 반영됐어도 뒤이은 재조회에서 실제 칸 수로 보임
+  const r = await Promise.race([_peakRpc('makeup_attendance_v3', { p_by_ad: !!byAd }), new Promise(done => setTimeout(() => done(null), ATT_MAKEUP_WAIT_MS))]);
   let res;
   if (r) {
     res = r;
