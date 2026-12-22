@@ -115,7 +115,7 @@ function driver(seed) {
       if (!$('combo-v2-overlay').hidden && !$('combo-v2-clear').hidden) { snap('CLEAR:' + $('combo-v2-clear-level').textContent); break; }
       if (!$('combo-v2-overlay').hidden) { endAnims(); await sleep(1500); if (++ovn % 40 === 0) log.push('OVERLAY ' + $('combo-v2-overlay').className + ' clear.hidden=' + $('combo-v2-clear').hidden + ' step=' + step); continue; }
       const b = $('jq-btn');
-      if (b.textContent === '제출하기') { answer(); await sleep(120); if (!b.disabled) click(b); await sleep(700); learn(); snap('a'); }
+      if (b.textContent === '제출하기') { answer(); await sleep(120); if (!b.disabled && b.textContent === '제출하기') click(b); await sleep(700); learn(); snap('a'); }
       else if (!b.disabled) { click(b); await sleep(400); snap('n'); }
       else { answer(); await sleep(700); }
     }

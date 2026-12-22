@@ -128,6 +128,8 @@
   const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'refunds', 'at', 'boost'];   // boost = 이 퀴즈를 부스트 중에 시작했는지(끝까지 유지)
   const DEFAULT_TITLE = '알맞은 답을 고르세요';
   let D = null, qz = null, submitFn = null, bound = false;
+  const TAP_GUARD_MS = 300;   // 버튼 글자가 바뀐 직후의 터치는 무시 — 두 번 톡톡 누르면 두 번째가 그 자리의 새 버튼에 닿아 정답 화면이 지나감
+  let btnLabel = '', btnAt = 0;
 
   function starsGet(id) { try { return JSON.parse(localStorage.getItem(STARS_KEY) || '{}')[id] || 0; } catch (e) { return 0; } }
   function starsSet(n) {
@@ -200,6 +202,7 @@
     const blue = enabled && ok !== undefined && !!qz && cur().type === 'prog';   // 코드진행 채점 뒤 '다음'은 정답·오답과 상관없이 블루(사용자 지정) — 정오는 칸 색·벨로 이미 알려 줌
     const b = $('jq-btn');
     b.textContent = label;
+    if (label !== btnLabel) { btnLabel = label; btnAt = performance.now(); }   // 화면 글자는 번역문으로 바뀌므로 원문 라벨을 따로 기억해 비교
     b.dataset.sfx = label === '제출하기' ? 'none' : 'pop';   // 공용 클릭음: 제출하기는 없음(채점 벨만), 나머지는 pop
     b.disabled = !enabled;
     b.classList.toggle('combo-v2-submit--ok', !blue && ok === true);
@@ -454,7 +457,7 @@
     if (typeof jnyQuizTrack === 'function') jnyQuizTrack('journey_quiz_started', D.nodeId, qz, { resumed: !!saved });   // 실험 분석(2026-11-27)
     $('jq-track').hidden = false;
     $('jq-fill').style.width = '0%';
-    $('jq-btn').onclick = function () { if (qz.over) return; next(); };
+    $('jq-btn').onclick = function () { if (qz.over || performance.now() - btnAt < TAP_GUARD_MS) return; next(); };
     $('combo-v2-clear-btn').onclick = function () { if (typeof _playConfirmSfx === 'function') _playConfirmSfx(); J.goHome(); };
     $('combo-v2-overlay').onclick = function (e) { if (!e.target.closest('button')) seqSkip(); };
     J.setQuizBack(function () {
