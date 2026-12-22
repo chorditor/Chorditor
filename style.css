@@ -848,6 +848,9 @@ button, input, select, textarea {
   font-weight: 700;
   color: var(--text-secondary);
 }
+/* 앱이 뒤에 있는 동안 낡는 값 가리기(shared.js .is-away) — 자리는 그대로. Pro의 ∞는 안 변해서 제외 */
+.is-away:not(.plan-pro) .currency-count { visibility: hidden; }
+
 /* 피크 칸 다시 받는 중 스피너(shared.js _peakBadgeReload) — .onboarding-spinner 재사용, 숫자 크기에 맞춤 */
 .currency-count .peak-badge-spinner {
   width: 14px;

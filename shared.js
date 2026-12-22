@@ -1679,10 +1679,13 @@ function _runAppReturn() {
   _away = null;
   const info = { awayMs: Date.now() - away.at, dayChanged: _kstToday() !== away.day };
   _returnFns.forEach(fn => { try { fn(info); } catch (e) { console.error('복귀 처리 실패:', e); } });   // 하나가 실패해도 나머지는 실행
+  document.documentElement.classList.remove('is-away');   // 갱신(스피너 등)을 시작한 뒤에 가림 해제
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) _away = { at: Date.now(), day: _kstToday() };
-  else _runAppReturn();
+  if (document.hidden) {
+    _away = { at: Date.now(), day: _kstToday() };
+    document.documentElement.classList.add('is-away');   // 낡으면 안 되는 값은 나가는 순간 가림(무엇을 가릴지는 style.css) — 돌아온 첫 화면에 옛 값이 안 보이게
+  } else _runAppReturn();
 });
 window.addEventListener('pageshow', _runAppReturn);
 
