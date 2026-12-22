@@ -1,7 +1,8 @@
 // ───────────────────────────────────────────────────────────
-// journey-quiz-kit.js — 여정 노드 퀴즈 공용 키트 (2026-11-23, 솔로연주 비기너 새 노드들이 같이 씀 — docs/solo-beginner-work-guide.md §2)
-//   journey-lessons/pentatonic-forms.js의 퀴즈 엔진(별 진행·피크 소모·환급·오답풀이·이어 풀기·오버레이·진행 막대)을 그대로 옮긴 것 — 동작·문구·값이 같다.
-//   노드는 문제 만들기(make)와 문제 화면(render)만 쓴다. 문제는 퀴즈를 시작할 때 전부 확정(가이드 §4-16), 화면은 그리기만.
+// journey-quiz-kit.js — 여정 노드 퀴즈 엔진(전 노드 공용 — 2026-12-22 노드 파일의 복사본 19벌을 여기 하나로 합침)
+//   진행·피크·환급·오답풀이·이어 풀기·완주 화면·진행 막대를 맡는다. 진행 규칙을 바꿀 때는 이 파일만 고치고 node scripts/journey-quiz-diff.js 로 전후를 비교.
+//   노드는 문제 만들기(make)와 문제 화면(render)을 넘긴다. 문제는 퀴즈를 시작할 때 전부 확정(가이드 §4-16), 화면은 그리기만.
+//   유형이 여러 개인 노드: submit(it) 제출 / retry(it) 같은 화면에서 다시 / stop() 소리 정리 / accept(saved) 저장분 확인 / extra 저장에 덧붙임 / bind(qz)·ready(qz) 진행 상태
 //
 //   JQuizKit.start(def)
 //     def = { nodeId, clearName, make(star) → qs[], render(it, ui), title(it)?, stop()? }
@@ -139,19 +140,20 @@
   function sessSave() {
     if (!qz || qz.over || qz.quit) return;
     jnyQuizRefunds(qz);   // 환급 값을 저장 전에 확정
-    const o = { node: D.nodeId };
+    const o = Object.assign({ node: D.nodeId }, D.extra);
     SESS_FIELDS.forEach(function (k) { o[k] = qz[k]; });
     jnyQuizSessWrite(D.nodeId, o);
   }
   // 하던 퀴즈(노드 id로) — 저장분의 별이 지금 풀 별과 다르면 버림. 노드가 canResume으로 부름
   // 노드가 문제 유형을 바꿨을 때 — 그 전에 저장된 이어 풀기(옛 유형 문제)는 새 화면으로 못 그리므로 버림. types(id, ['name', 'find']) = 지금 유형 목록
-  const TYPES = {};
+  const TYPES = {}, ACCEPT = {};
   function types(id, list) { TYPES[id] = list; }
   function sessLoad(id) {
     try {
       const o = jnyQuizSessRead(id);
       if (!o || o.node !== id || o.star !== window.JourneyLesson.quizStar(starsGet(id)) || !Array.isArray(o.qs)) return null;
       if (TYPES[id] && !o.qs.every(function (q) { return q && TYPES[id].indexOf(q.type) >= 0; })) return null;
+      if (ACCEPT[id] && !ACCEPT[id](o)) return null;   // 노드별 추가 확인(D.accept)
       return o;
     } catch (e) { return null; }
   }
@@ -194,12 +196,14 @@
     });
   }
   function qBtn(label, enabled, ok) {
+    const blue = enabled && ok !== undefined && !!qz && cur().type === 'prog';   // 코드진행 채점 뒤 '다음'은 정답·오답과 상관없이 블루(사용자 지정) — 정오는 칸 색·벨로 이미 알려 줌
     const b = $('jq-btn');
     b.textContent = label;
     b.dataset.sfx = label === '제출하기' ? 'none' : 'pop';   // 공용 클릭음: 제출하기는 없음(채점 벨만), 나머지는 pop
     b.disabled = !enabled;
-    b.classList.toggle('combo-v2-submit--ok', ok === true);
-    b.classList.toggle('combo-v2-submit--ng', ok === false);
+    b.classList.toggle('combo-v2-submit--ok', !blue && ok === true);
+    b.classList.toggle('combo-v2-submit--ng', !blue && ok === false);
+    b.classList.toggle('n5q-next', blue);
   }
   function qProgress() {
     const total = qz.qs.length + qz.wrong.length;
@@ -208,6 +212,7 @@
     el.style.width = pct + '%';
     el.style.background = pct >= 90 ? '#FFD60A' : pct >= 75 ? '#4CBB17' : '';
   }
+  function titleOf(it) { return (D.title && D.title(it)) || DEFAULT_TITLE; }
   function cur() { return qz.qs[qz.phase === 'review' ? qz.wrong[qz.rvPos] : qz.idx]; }
 
   const ui = {
@@ -229,7 +234,7 @@
     submitFn = null;
     sessSave();
     const it = cur();
-    $('jq-title').textContent = (D.title && D.title(it)) || DEFAULT_TITLE;
+    $('jq-title').textContent = titleOf(it);
     $('jq-review-badge').hidden = qz.phase !== 'review';
     $('jq-content').innerHTML = '';
     qBtn('제출하기', false);
@@ -251,7 +256,7 @@
   function showShort() {
     qz.short = true;
     if (typeof openPeakBuffer === 'function') openPeakBuffer('journey');
-    $('jq-title').textContent = DEFAULT_TITLE;
+    $('jq-title').textContent = titleOf(cur());
     $('jq-review-badge').hidden = true;
     $('jq-content').innerHTML = infoCard('피크가 부족해요', '', '충전한 뒤 이어서 풀 수 있어요');
     qBtn('이어서 풀기', true);
@@ -309,8 +314,8 @@
   }
   function next() {
     if (qz.short) { render(); return; }   // 피크 부족 → 이어서 풀기
-    if (!qz.judged) { if (submitFn) submitFn(); return; }   // 제출하기
-    if (qz.canRetry) { render(); return; }   // 오답풀이에서 또 틀림 — 같은 문제를 다시
+    if (!qz.judged) { if (submitFn) submitFn(); else if (D.submit) D.submit(cur()); return; }   // 제출하기
+    if (qz.canRetry) { if (D.retry) D.retry(cur()); else render(); return; }   // 오답풀이에서 또 틀림 — 같은 문제를 다시
     if (qz.phase === 'main') {
       if (qz.idx < qz.qs.length - 1) { qz.idx++; render(); return; }
       if (qz.wrong.length) { showIntro(); return; }
@@ -437,11 +442,14 @@
 
   function start(def) {
     D = def;
+    if (D.accept) ACCEPT[D.nodeId] = D.accept;
     const J = window.JourneyLesson;
     const star = window.JourneyLesson.quizStar(starsGet(D.nodeId));   // 순차: 다음 별(별 3 이후엔 별 3 반복)
     qz = { star: star, qs: D.make(star), idx: 0, wrong: [], phase: 'main', rvPos: 0, done: 0, judged: false, canRetry: false, over: false, paid: {}, correct: 0, refunded: 0, short: false, at: Date.now() };
+    if (D.bind) D.bind(qz);   // 노드가 진행 상태를 읽을 수 있게
     const saved = sessLoad(D.nodeId);
     if (saved) SESS_FIELDS.forEach(function (k) { if (saved[k] !== undefined) qz[k] = saved[k]; });
+    if (D.ready) D.ready(qz);   // 저장분까지 반영한 뒤 노드가 문제를 손볼 때
     if (typeof jnyQuizTrack === 'function') jnyQuizTrack('journey_quiz_started', D.nodeId, qz, { resumed: !!saved });   // 실험 분석(2026-11-27)
     $('jq-track').hidden = false;
     $('jq-fill').style.width = '0%';
@@ -483,6 +491,9 @@
   }
 
   window.JQuizKit = {
+    // 노드가 자기 화면에서 부르는 엔진 함수
+    api: { verdict: verdict, cur: cur, qBtn: qBtn, render: render, peakPop: peakPop, stopSound: stopSound, state: function () { return qz; } },
+    canResumeNode: function (id, accept) { if (accept) ACCEPT[id] = accept; return !!sessLoad(id); },
     start: start, canResume: function (id) { return !!sessLoad(id); },
     types: types,
     board: { html: boardHtml, note: noteEl, pos: boardPos, x: fbX, y: fbY, quizW: quizW, fit: fit, OPEN_MIDI: OPEN_MIDI },

@@ -10,7 +10,7 @@ const RUNS = [   // [여정, 일차] — 퀴즈가 있는 노드 파일 중 자�
   ['comping', 1], ['comping', 2], ['comping', 3], ['comping', 4], ['comping', 5], ['comping', 6], ['comping', 7], ['comping', 8], ['comping', 9], ['comping', 10], ['comping', 11],
   ['comping', 12], ['comping', 13], ['comping', 14], ['comping', 15], ['comping', 20], ['comping', 21], ['soloing', 13], ['soloing', 18], ['soloing', 20],
 ];
-const SEEDS = [1, 2];
+const SEEDS = [1, 2, 3];   // 3 = 중간에 새로고침해 이어 풀기
 
 // 페이지보다 먼저 도는 고정 장치
 function preamble(seed) {
@@ -18,7 +18,7 @@ function preamble(seed) {
   Math.random = function () { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
   let clock = 1700000000000; Date.now = function () { return clock; };
   window.__tick = function (ms) { clock += ms; };
-  try { localStorage.clear(); localStorage.setItem('app_lang', 'ko'); } catch (e) {}
+  try { if (!sessionStorage.getItem('__re')) { localStorage.clear(); localStorage.setItem('app_lang', 'ko'); } } catch (e) {}
   window.__err = []; window.addEventListener('error', function (e) { window.__err.push(String(e.message)); });
 }
 
@@ -26,6 +26,7 @@ function preamble(seed) {
 function driver(seed) {
   const log = [], R = (function () { let s = seed * 40503 >>> 0; return function () { s = (s * 1103515245 + 12345) >>> 0; return s / 4294967296; }; })();
   const $ = function (id) { return document.getElementById(id); };
+  if (sessionStorage.getItem('__re')) Array.prototype.push.apply(log, JSON.parse(sessionStorage.getItem('__re')).concat(['RELOAD']));
   const known = {};   // 문제 → 정답(채점 화면에서 배운 것) — 오답풀이를 끝낼 수 있게
   const sleep = function (ms) { return new Promise(function (r) { window.__tick(ms); setTimeout(r, ms); }); };
   const clean = function (el) { return el ? el.innerHTML.replace(/\s(style|width|height|data-lucide)="[^"]*"/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '') : ''; };
@@ -97,6 +98,7 @@ function driver(seed) {
   (async function () {
     await sleep(600);
     for (let step = 0; step < 260; step++) {
+      if (seed === 3 && step === 7 && !sessionStorage.getItem('__re')) { sessionStorage.setItem('__re', JSON.stringify(log)); location.reload(); return; }
       if ($('combo-v2-clear-title').textContent === '완주!' && !$('combo-v2-overlay').hidden) { snap('CLEAR:' + $('combo-v2-clear-level').textContent); break; }
       if (!$('combo-v2-overlay').hidden) { click($('combo-v2-overlay')); await sleep(400); continue; }
       const b = $('jq-btn');
@@ -112,7 +114,7 @@ function driver(seed) {
 
 function page(seed) {
   let html = fs.readFileSync(ROOT + 'journey-lesson.html', 'utf8');
-  html = html.replace(/<script src="https:\/\/[^"]*supabase[^"]*"><\/script>/, '').replace(/<head>/, '<head><base href="file:///' + ROOT + '"><script>(' + preamble + ')(' + seed + ')</script>');
+  html = html.replace(/<script src="https:\/\/[^"]*supabase[^"]*"><\/script>/, '').replace(/<head>/, '<head><base href="file:///' + encodeURI(ROOT) + '"><script>(' + preamble + ')(' + seed + ')</script>');
   html = html.replace(/<script src="fret-gesture\.js"><\/script>/, '<script src="fret-gesture.js"></script><script>(function(){const a=FretGesture.attach;FretGesture.attach=function(el,o){const g=a(el,o);if(o&&o.enabled)window.__gest=o;const d=g.detach;g.detach=function(){if(window.__gest===o)window.__gest=null;return d.apply(g,arguments)};return g};FretGesture.play=function(){}})();</script>');
   // 소리는 끄고 호출만 흉내
   html = html.replace(/<script src="guitar-audio\.js"><\/script>/, '<script src="guitar-audio.js"></script><script>Object.keys(GuitarAudio).forEach(function(k){if(typeof GuitarAudio[k]==="function")GuitarAudio[k]=function(){return Promise.resolve()}});</script>');
