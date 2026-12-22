@@ -946,7 +946,7 @@
       def.replay = true; def.quiz = null; def.doneLabel = '종료';
       cutAt(def, def.replayCut);
     }
-    if (extra) { cutAt(def, def.replayCut); if (!def.replay) def.doneLabel = '완료'; }
+    if (extra) { cutAt(def, def.replayCut); if (!def.replay || dev) def.doneLabel = '완료'; }   // DEV는 다시듣기로 들어와도 def.replay만 켜고 '퀴즈 시작!'을 남기므로 추가 학습에선 '완료'로(퀴즈가 없음)
     open(id);
   }
   // 칸 n부터 잘라냄(퀴즈 안내 칸 빼기 — 설명 다시듣기·추가 학습). n이 없거나 이미 잘렸으면 그대로

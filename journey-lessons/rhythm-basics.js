@@ -142,12 +142,6 @@
   function setGrid(sub) { $('n9s-name').textContent = RH[sub]; $('n9s-gridin').innerHTML = gridHtml(sub); }
   function gridOn() { return fx([$('n9s-grid')], 'is-on', true); }
   function gridRoot() { return $('n9s-gridin'); }
-  // 다운·업 기호 하나를 파랑으로 — 소리 없음(D3 symOn과 같음 — 다운·업은 소리로 구분되지 않음)
-  function symOn(id) {
-    setCls([$('n3s-d'), $('n3s-u')], 'is-on', false);
-    $(id).classList.add('is-on');
-    return wait(900);
-  }
   // 시연 = 처음부터 반복 재생(§4-23) — 첫 마디 길이만 기다리고 다음 문구로, 소리는 칸이 바뀔 때까지 끊지 않음(문구만 바뀜 — 시연 중에도 따라 칠 수 있게, 사용자 지정 2026-11-24)
   function demoLoop(sub) {
     return gridOn().then(function () { loopBars(sub, gridRoot()); return wait(J.leadMs() + 4 * 60 / LEC_BPM * 1000 + 300); });
@@ -157,27 +151,18 @@
   //  강의 최종 목적: 얼터네이트 피킹(다운·업 번갈아, 셋잇단은 박마다 방향이 바뀜) + 네 리듬을 듣고 구별(퀴즈 ① 듣고 고르기 ② 피킹 방향)
   // P1 피킹 — 솔로 메인(D4): 크로메틱(D3)에서 배운 얼터네이트 피킹을 이어받음 / 추가 노드(코드반주 메인): 얼터네이트 피킹을 여기서 처음 설명
   const P1 = EXTRA ? [
-    // 0 핵심(새 내용): 오늘 목표 = 얼터네이트 피킹. 문구만
+    // 0 핵심: 다른 여정(솔로연주)의 추가 내용 시작 + 오늘 목표 = 얼터네이트 피킹. 문구만
     J.chainSteps([
-      { text: '이번 시간에는 솔로 연주의 기본인\n' + em('얼터네이트 피킹') + '을 배워볼게요', run: none },
+      { text: '이번 시간부터는 ' + em('솔로연주 여정') + '에만 있는\n내용을 배워볼게요', run: none },
+      { text: '첫 번째로 ' + em('얼터네이트 피킹') + '을\n배워볼게요', run: none },
     ]),
-    // 1 핵심(새 내용 + 복습 연결): 스트로크(코드반주 D4 — 줄을 한번에 긁음, 손톱 또는 피크)와 달리 솔로는 피크로 한 줄씩(새) → 피크 잡는 법은 D4 그대로(손하트·가볍게 — 복습 적용)
-    //   → 다운 피킹·업 피킹 + 악보 기호(ㄇ·V — D4의 스트로크 기호와 다른 새 기호). 빈 무대에 기호 둘이 올라온 뒤 문구(D3 칸 3과 같음). 끝 화면 = 두 기호
+    // 1 핵심: 용어 정리만(노드21까지 다운·업·4비트를 이미 익힘 — 사용자 지정 2026-12-17 압축) + 오른손 날 고정(새). 끝 화면 = 두 기호
     Object.assign(J.chainSteps([
-      { text: '스트로크는 줄을 한번에 긁었지만\n솔로 연주는 ' + em('피크') + '로 ' + em('한 줄씩') + ' 쳐요', run: none },
-      { text: '피크는 스트로크 때처럼 ' + em('손하트') + ' 모양으로\n가볍게 잡아주세요', run: none },
       { text: '', gap: 1200, scene: 'n3s-sym', run: function () { setCls([$('n3s-d'), $('n3s-u')], 'is-on', false); return fx([$('n3s-sym')], 'is-on', true); } },
-      { text: '위에서 아래로 치면 ' + em('다운 피킹') + ',\n아래에서 위로 치면 ' + em('업 피킹') + '이에요', run: function () {
-        return symOn('n3s-d').then(function () { return symOn('n3s-u'); }).then(function () { setCls([$('n3s-d'), $('n3s-u')], 'is-on', false); });
-      } },
-      { text: '악보에서는 다운을 ' + em('ㄇ') + ',\n업을 ' + em('V') + ' 모양으로 표시해요', run: none },
-    ]), { ms: 16400 }),   // 측정값
-    // 2 핵심(새 내용): 다운·업을 번갈아 = 얼터네이트 피킹(D3 칸 8과 같은 말), 손목은 스트로크처럼 쓰되 작게(D4 '손목을 툭툭 터는' 이어받음) → 따라 칠 자리. 문구만 — 소리는 다음 칸 4비트 시범에서 처음. 끝 화면 = 두 기호
-    J.chainSteps([
-      { text: '다운과 업을 ' + em('번갈아') + ' 치는 것을\n' + em('얼터네이트 피킹') + '이라고 해요', run: none },
-      { text: '스트로크처럼 ' + em('손목') + '으로 치되\n한 줄만 치니까 ' + em('작게') + ' 움직여요', run: none },
+      { text: '피크로 한 줄씩 ' + em('다운') + ', ' + em('업') + '을 번갈아 치는 걸\n' + em('얼터네이트 피킹') + '이라고 해요', run: none },
+      { text: '피킹할 때는 오른손 ' + em('날 부분') + '을 줄에 대서\n손을 고정한 뒤 쳐주세요', run: none },
       { text: em('3번줄 5프렛') + '을 누르고\n같이 따라 쳐보세요!', run: none },
-    ]),
+    ]), { ms: 12280 }),   // 측정값
   ] : [
     // 0 핵심: 오늘 목표 — 리듬을 귀에 익힘. 문구만
     J.chainSteps([
@@ -195,8 +180,8 @@
     // 리듬 칸마다 설명과 함께 반복 재생 시작 → 소리를 끊지 않고 문구만 자유 연습으로(§4-23, 사용자 지정 2026-11-24)
     // 2 핵심(새 내용): 4비트 = 한 박에 한 번(다운·업 번갈아). 끝 화면 = 4칸 격자 반복 재생
     Object.assign(J.chainSteps([
-      { text: '한 박에 한 번 치는 리듬을\n' + em('4비트') + '라고 해요', scene: 'n9s-grid:1', enter: function () { setGrid(1); }, run: function () { return demoLoop(1); } },
-      { text: '박자에 맞춰 ' + em('다운, 업') + '을 번갈아 쳐보세요!\n원하는 만큼 연습하고 넘어가 주세요!', run: none },
+      { text: EXTRA ? em('4비트') + '부터 얼터네이트 피킹으로\n쳐볼게요' : '한 박에 한 번 치는 리듬을\n' + em('4비트') + '라고 해요', scene: 'n9s-grid:1', enter: function () { setGrid(1); }, run: function () { return demoLoop(1); } },
+      { text: EXTRA ? '박자에 맞춰 원하는 만큼 연습하고\n넘어가 주세요!' : '박자에 맞춰 ' + em('다운, 업') + '을 번갈아 쳐보세요!\n원하는 만큼 연습하고 넘어가 주세요!', run: none },   // 추가 노드는 P1에서 다운·업을 말해 반복 뺌
     ]), { ms: 0 }),
     // 3 핵심(새 내용): 8비트 = 한 박을 둘로, 다운·업. 끝 화면 = 8칸 격자 반복 재생
     Object.assign(J.chainSteps([
@@ -237,7 +222,7 @@
     // 7 핵심: 다음 할 일 — 듣고 맞히기
     { text: '이제 리듬에 익숙해질 수 있도록\n퀴즈를 풀어보면서 ' + em('복습') + '해주세요!', run: none },   // 사용자 지정 2026-11-24
   ]);
-  const P = P1.length;   // P1 칸 수(추가 노드 3, 솔로 메인 2) — 뒤 페이즈 번호를 그만큼 밈
+  const P = P1.length;   // P1 칸 수(추가 노드·솔로 메인 모두 2) — 뒤 페이즈 번호를 그만큼 밈
   const groups = [P1.map(function (_, i) { return i; }), [P, P + 1], [P + 2, P + 3], [P + 4, P + 5]];
   // 칸 길이(ms) = 측정값(scripts/journey-lesson-timing.js). 번호는 솔로 메인 기준(P1 2칸) — 추가 노드는 P1이 3칸이라 뒤 칸을 한 칸씩 밀어 적용
   const MS = { 2: 10000, 3: 8320, 4: 14600, 5: 8440, 6: 14560 };

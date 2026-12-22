@@ -340,17 +340,23 @@
     // P1 D코드 — 도입을 이 페이즈 첫 칸에 합침(사용자 지정)
     // 0 핵심: 오늘 목표(코드 하나 더 → 작은 별) → D코드의 운지 모양(점·손가락 번호 xxx231). 끝 화면 = D 다이어그램
     //   추가 노드(솔로 메인): D코드는 이미 배움 → 배운 코드로 작은 별 + D코드 복습(같은 운지)
-    Object.assign(J.chainSteps([
-      { text: EXTRA ? '이번 시간에는 배운 코드로\n' + em('작은 별') + '을 연주해보도록 할게요!' : '이번 시간에는 코드 하나를 더 배워서\n' + em('작은 별') + '을 연주해보도록 할게요!', run: none },
-      { text: EXTRA ? em('D코드') + ' 기억나시죠?' : em('D코드') + '는 이렇게 생긴 코드예요!', scene: 'n5-trans:D', run: function () { return show('n5-trans', function () { snapDiag('t', 'D'); }); } },
+    //   추가 노드: 손가락 번호·D 소리 칸은 이미 아는 내용이라 뺌(사용자 지정 2026-12-18) — 칸 1 없음, 뒤 칸 번호가 하나씩 당겨짐(groups·replayCut 참고)
+    Object.assign(J.chainSteps(EXTRA ? [
+      { text: '이번 시간에는 배운 코드로\n' + em('작은 별') + '을 연주해볼게요!', run: none },
+      { text: '작은 별에는 A, E코드와 함께\n' + em('D코드') + '가 쓰여요', scene: 'n5-trans:D', run: function () { return show('n5-trans', function () { snapDiag('t', 'D'); }); } },
+    ] : [
+      { text: '이번 시간에는 코드 하나를 더 배워서\n' + em('작은 별') + '을 연주해보도록 할게요!', run: none },
+      { text: em('D코드') + '는 이렇게 생긴 코드예요!', scene: 'n5-trans:D', run: function () { return show('n5-trans', function () { snapDiag('t', 'D'); }); } },
       { text: '이제는 손가락 번호가\n익숙해지셨겠죠~?', run: none },
     ]), { ms: 6000 }),
+  ].concat(EXTRA ? [] : [
     // 1 핵심: D코드의 소리. 끝 화면 = D 다이어그램 + D 소리
     { text: '소리를 들어봅시다!', ms: 3000, run: function () { ring('D'); return wait(J.leadMs() + 2000); } },
+  ], [
 
     // P2 코드 전환(A ↔ D, D ↔ E)
     // 2 핵심: 이번 페이즈의 목적 — A↔E에 이어 A↔D, D↔E. 끝 화면 = D 그대로
-    { text: 'A와 D, D와 E코드를\n전환해보는 연습도 해볼게요!', run: none },   // 문구 사용자 지정(2026-11-20)
+    { text: EXTRA ? '지난 시간처럼 손가락을 ' + em('재활용') + '해서\nA와 D, D와 E코드를 전환해볼게요!' : 'A와 D, D와 E코드를\n전환해보는 연습도 해볼게요!', run: none },   // 문구 사용자 지정(2026-11-20)
     // 3 핵심: A → D 순서(4번 떼기 → 2·3번 이동 → 1번 놓기 → O·X·이름). 끝 화면 = D + D 소리
     { text: em('A코드') + '에서 ' + em('D코드') + '의 전환은\n이렇게 해주세요', ms: 5000, scene: 'n5-trans:AD', settle: function () { replayShow('A', 'D'); }, run: function () {
       return show('n5-trans', function () { snapDiag('t', 'A'); }).then(function () { return wait(600); }).then(function () { return demoMove('D'); });
@@ -384,12 +390,13 @@
     { text: '원하는 마디를 터치하면\n그 부분부터 재생할 수 있어요', ms: 4000, run: function () { return songLoop(0, 4); } },
     // 9 핵심: 완주 → 다음 할 일(퀴즈로 코드 암기 + 코드 진행 맞추기 복습, 가이드 §4-12). 끝 화면 = 악보(재생 멈춤)
     Object.assign(J.chainSteps([
-      { text: '축하해요! 첫 노래를 완주하셨어요!', enter: songStop, run: none },   // 문구 사용자 지정(2026-11-20)
+      { text: EXTRA ? '축하해요! ' + em('작은 별') + '을 완주하셨어요!' : '축하해요! 첫 노래를 완주하셨어요!', enter: songStop, run: none },   // 문구 사용자 지정(2026-11-20)
       { text: '이렇게 코드진행을 보고\n외웠던 코드를 떠올리는 연습을 해주세요!', run: none },
+    ].concat(EXTRA ? [] : [   // 추가 학습엔 퀴즈가 없어 안내 줄만 뺌(사용자 지정 2026-12-18)
       { text: '이제 퀴즈를 풀면서 새로 배운 것을 복습해봐요!', run: none },
-    ]), { ms: 6000 }),
-  ];
-  const groups = [[0, 1], [2, 3, 4, 5, 6], [7, 8, 9]];
+    ])), { ms: 6000 }),
+  ]);
+  const groups = EXTRA ? [[0], [1, 2, 3, 4, 5], [6, 7, 8]] : [[0, 1], [2, 3, 4, 5, 6], [7, 8, 9]];   // 추가 노드는 칸 1(D 소리)이 없음
 
   // ── 퀴즈가 쓰는 D3 도구 ──
   // 캔버스 하나에 코드 그리기 — D3(chord-first.js) paint 그대로(퀴즈 paintQ가 씀). w = 화면 폭(px), mc = 줄별 O·X 표시 색(선택)
@@ -1051,5 +1058,5 @@
 
 
 
-  J.register('little-star', { onCut: stageCut, layers: ['n5-trans', 'n5-song'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: 9, quiz: startQuiz, canResume: function () { return !!sessLoad(); } });   // 9 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
+  J.register('little-star', { onCut: stageCut, layers: ['n5-trans', 'n5-song'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: EXTRA ? undefined : 9, quiz: startQuiz, canResume: function () { return !!sessLoad(); } });   // 9 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
 })();

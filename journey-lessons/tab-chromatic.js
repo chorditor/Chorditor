@@ -248,7 +248,8 @@
     Object.assign(J.chainSteps([
       { text: '다운과 업을 ' + em('번갈아') + ' 치는 것을\n' + em('얼터네이트 피킹') + '이라고 해요', scene: 'n3s-main', enter: function () { base('one'); }, run: function () { return playSeq(seqOf('one'), 500); } },
       { text: '손목을 작게 움직이면\n빠르고 고르게 칠 수 있어요', run: none },
-    ]), { ms: 6220 }),
+      { text: '피킹할 때는 오른손 ' + em('날 부분') + '을 줄에 대서\n손을 고정한 뒤 쳐주세요', run: none },   // 사용자 지정 2026-12-17
+    ]), { ms: 10340 }),   // 측정값(오른손 날 문구 추가 후)
     // 9 참여형(lock): 1번줄 5·6·7·8을 차례로 직접. 끝 화면 = 악보 숫자 초록
     Object.assign(J.chainSteps([
       { text: '직접 해볼까요? 1번줄 ' + em('5, 6, 7, 8프렛') + '을\n차례로 눌러주세요!', scene: 'n3s-main', enter: function () { base('one'); }, gap: 800, run: function () { return waitSeq(seqOf('one')); } },

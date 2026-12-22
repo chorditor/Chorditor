@@ -34,6 +34,8 @@
     : DAY === 16 ? { id: 'major-ed', forms: ['E', 'D'], name: '메이저 스케일 E,D폼' }
     : { id: 'major-c', forms: ['C'], name: '메이저 스케일 C폼' };
   const ONE = NODE.forms.length === 1;
+  const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(코드반주 메인) — E,D폼이 추가 학습 마지막 노드라 마무리를 따로 둠(사용자 지정 2026-12-18)
+  const EXTRA_LAST = EXTRA && DAY === 16;
 
   // ═══════════════════════════ 강의 ═══════════════════════════
   let lecW = 320, form = NODE.forms[0], stageEl = null;
@@ -337,7 +339,10 @@
     // P4 2연음 리듬(사용자 지정 2026-11-24 — 반주 D15 Dm G C Am / D16 F G Em Am, 2연음만). 두 폼은 화살표로 골라 연습(D10과 같은 알약)
     rhStep('이번엔 반주에 맞춰\n' + em('2연음') + '으로 블럭을 연주해볼게요', em('화살표') + '로 ' + NODE.forms[0] + '폼과 ' + NODE.forms[1] + '폼을 바꿔가며\n원하는 만큼 연습하고 넘어가 주세요!', 9000),
     // P5 마무리 — 문구 = 사용자 선택(2026-11-24 1안). D15 = C·A·G 세 블럭, D16 = 다섯 블럭 전부
-    J.chainSteps([
+    J.chainSteps(EXTRA_LAST ? [   // 추가 학습 마지막 — 다섯 블럭 + 솔로 추가 학습 끝(퀴즈 안내 없음)
+      { text: '메이저 스케일 ' + em(NODE.forms[0] + '폼') + '과 ' + em(NODE.forms[1] + '폼') + '까지\n' + em('블럭 다섯 개') + '를 모두 배웠어요!', scene: 'n14s-blank', run: none },   // 빈 무대 — 블럭 하나만 보이면 '다섯 개 모두'와 어긋남(사용자 지정 2026-12-18)
+      { text: '이것으로 ' + em('기타 솔로') + '에 관한\n추가 학습을 모두 마쳤어요!', run: none },
+    ] : [
       { text: '메이저 스케일 ' + em(NODE.forms[0] + '폼') + '과 ' + em(NODE.forms[1] + '폼') + '까지\n이제 블럭 ' + (DAY === 16 ? '다섯 개' : '세 개') + '를 배웠어요!', scene: 'n14s-fb:end', enter: function () { setForm(NODE.forms[1]); drawMajor(); }, run: boardOn },
       { text: '블럭이 늘어날수록\n서로 헷갈리기 쉬워요', run: none },
       { text: '퀴즈를 통해 두 블럭을\n확실히 암기해볼게요!', run: none },
@@ -424,5 +429,5 @@
     K.start({ nodeId: NODE.id, clearName: NODE.name, make: make, render: render, title: function () { return '알맞은 답을 모두 고르세요'; } });
   }
 
-  J.register(NODE.id, { onCut: lecCut, layers: ['n14s-fb'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResume(NODE.id); } });
+  J.register(NODE.id, { onCut: lecCut, layers: ['n14s-fb'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: EXTRA_LAST ? undefined : steps.length - 1,   /* 추가 학습 마지막 노드는 마무리 칸을 남김 */ quiz: startQuiz, canResume: function () { return K.canResume(NODE.id); } });
 })();

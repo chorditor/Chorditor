@@ -12,6 +12,7 @@
   'use strict';
   const J = window.JourneyLesson;
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
+  const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(솔로 메인 유저의 마지막 추가 학습 — 패밀리 코드는 솔로 '다이어토닉'에서 배움, 퀴즈 없음. 사용자 지정 2026-12-18)
 
   // ── 코드 데이터 — 강의 = E, 퀴즈 = 기초 코드 9가지(D8과 같은 운지). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
   const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄
@@ -314,8 +315,9 @@
     // 2 핵심(새 내용 + 적용): 첫 번째 머니코드 진행 C-G-Am-F — 캐러셀이 밑에서 올라옴 → 칼립소로 계속 반복(마디마다 캐러셀 한 칸), 한 바퀴 뒤 "다음"(2026-11-21 사용자 문구)
     Object.assign(J.chainSteps([
       { text: '이제는 머니코드 진행을 배워볼게요!\n첫번째는 ' + em('C G Am F') + '진행이에요!', scene: 'n11-main', run: function () { return show('n11-main', prep('c1', 'ca', true)); } },
+      EXTRA ? { text: '다이어토닉에서 배운 ' + em('패밀리 코드') + '로\n만들어진 진행이에요', run: none } : null,   // 추가 노드만 — 원리는 다시 설명하지 않음
       { text: '칼립소와 코드진행을 손이 기억할 수 있도록\n충분히 연습해주세요~!', run: function () { return loopProg('ca', true); } },
-    ]), { ms: 16345 }),
+    ].filter(Boolean)), { ms: EXTRA ? 20225 : 16345 }),   // 추가 노드 측정값(패밀리 코드 문구 추가 후)
     // 3 핵심(새 내용): 같은 진행을 G키로 G-D-Em-C
     Object.assign(J.chainSteps([
       { text: '같은 코드진행을 ' + em('G key') + '로도\n연습해주면 좋아요!', enter: settle('g1', 'ca', true), run: none },
@@ -338,7 +340,9 @@
       { text: '혹시 코드진행을 들어보면서\n익숙한 노래가 떠오르진 않으셨나요~?', enter: clearHit, run: none },
       { text: '머니코드들은 이미 노래로 증명된\n코드진행들을 뜻하는 용어예요!', run: none },
       { text: '이런 코드진행을 별도로 익혀 놓으면\n원하는 노래를 연습할 때 도움이 될 수 있어요!', run: none },
-      { text: '이제 퀴즈를 통해 코드진행을 보고\n올바른 코드를 찾는 연습을 해보아요!', run: none },
+      EXTRA
+        ? { text: '이것으로 ' + em('코드 반주') + '에 관한\n추가 학습을 모두 마쳤어요!', scene: 'n11s-end', run: none }   // 추가 학습 마지막 — 빈 무대에 문구만(노드27과 같은 방식)
+        : { text: '이제 퀴즈를 통해 코드진행을 보고\n올바른 코드를 찾는 연습을 해보아요!', run: none },
     ]), { ms: 17120 }),
   ];
   const groups = [[0, 1], [2, 3], [4, 5], [6, 7, 8]];   // P1 칼립소 / P2~P4 코드진행 하나씩(C키 → G키) — P4 끝에 퀴즈 안내
@@ -1050,5 +1054,5 @@
 
 
 
-  J.register('money-calypso', { layers: ['n11-beats', 'n11-main'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: 8, quiz: startQuiz, canResume: function () { return !!sessLoad(); } });   // 8 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
+  J.register('money-calypso', { layers: ['n11-beats', 'n11-main'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: EXTRA ? undefined : 8, quiz: startQuiz, canResume: function () { return !!sessLoad(); } });   // 8 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
 })();

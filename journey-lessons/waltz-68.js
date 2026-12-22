@@ -12,6 +12,7 @@
   'use strict';
   const J = window.JourneyLesson;
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
+  const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(솔로 메인 유저 — 3연음은 솔로 '기초 리듬 훈련'에서 배움, 퀴즈 없음. 사용자 지정 2026-12-18)
 
   // ── 코드 데이터 — 강의 = E, 퀴즈 = 기초 코드 9가지(D8과 같은 운지). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
   const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄
@@ -398,8 +399,9 @@
         setPat(grid(), PATS.e6g2, false);
         return wait(1500).then(function () { setPat(grid(), PATS.s6, false); return wait(1500); });
       } },
+      EXTRA ? { text: '3개씩 묶이는 느낌은\n' + em('3연음') + '과 같아요', run: none } : null,   // 추가 노드만 — 솔로에서 배운 3연음을 이어받음
       { text: '6/8박자의 강세는\n' + em('강약약중약약') + '이에요!', run: function () { accMarks(grid(), PATS.s6.acc); return wait(600).then(function () { return barPat('s6', true); }); } },
-    ]), { ms: 16880 }),
+    ].filter(Boolean)), { ms: EXTRA ? 19800 : 16880 }),   // 추가 노드 측정값(3연음 문구 추가 후)
     // 5 핵심: 중간 강세는 자유 — 3개씩 묶이는 느낌에 집중(강약약중약약 반복)
     Object.assign(J.chainSteps([
       { text: em('중간') + '강세는 명확히 정해진 방법이 있진 않아요', enter: settle('s6', true), run: function () { return loopPat('s6', true); } },
@@ -419,7 +421,7 @@
     // 8 핵심: 수고 인사 + 배운 것(3/4·6/8 주법) → 퀴즈 안내(주법 + 코드 암기 복습 — 사용자 문구 2026-11-21). 끝 화면 = 왈츠·6/8 주법 칸 둘(악보 대신 — 사용자 지정)
     Object.assign(J.chainSteps([
       { text: '수고하셨어요!\n3/4박자와 6/8박자 주법을 배우셨어요~!', scene: 'n10-sum', enter: clearHit, run: function () { return show('n10-sum'); } },
-      { text: '이제 새로 배운 주법과 코드 암기를\n복습하는 시간을 가져봅시다!', run: none },
+      { text: EXTRA ? '두 노래로 ' + em('3박 묶음 느낌') + '에\n익숙해질 때까지 연습해보세요!' : '이제 새로 배운 주법과 코드 암기를\n복습하는 시간을 가져봅시다!', run: none },   // 추가 학습엔 퀴즈 없음(사용자 지정 2026-12-18)
     ]), { ms: 7200 }),
   ];
   const groups = [[0, 1, 2, 3], [4, 5, 6, 7, 8]];
@@ -1082,5 +1084,5 @@
 
 
 
-  J.register('waltz-68', { layers: ['n10-beats', 'n10-song', 'n10-song2', 'n10-sum'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: 8, quiz: startQuiz, canResume: function () { return !!sessLoad(); } });   // 8 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
+  J.register('waltz-68', { layers: ['n10-beats', 'n10-song', 'n10-song2', 'n10-sum'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: EXTRA ? undefined : 8, quiz: startQuiz, canResume: function () { return !!sessLoad(); } });   // 8 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
 })();

@@ -13,6 +13,7 @@
   'use strict';
   const J = window.JourneyLesson;
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
+  const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(솔로 메인 유저 — 2연음은 솔로 '기초 리듬 훈련'에서 배움, 퀴즈 없음. 사용자 지정 2026-12-18)
 
   // ── 코드 데이터 — 강의 = E, 퀴즈 코드진행 = 작은 별 A키(A·D·E)·G키(G·C·D)·C키(C·F·G). 운지는 앞 노드와 같음. 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
   const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄
@@ -249,8 +250,8 @@
     // 0 핵심(새 내용, D4 4비트를 이어받음): 8비트 = 한 박에 두 번, 한 마디에 여덟 번. 끝 화면 = E + 다운 8칸(2칸마다 박 구분선)
     Object.assign(J.chainSteps([
       { text: '이번 시간에는 주법을\n더 배워볼게요!', run: none },
-      { text: '지난번엔 한 마디에 4번 치는\n' + em('4비트') + '를 배웠어요!', run: none },
-      { text: '이번엔 한 마디에 8번을 치는\n' + em('8비트') + '리듬을 배워볼게요', scene: 'n9-beats:d8', run: function () { return show('n9-beats', prep('d8', false)); } },
+      { text: EXTRA ? '한 박을 둘로 나눈\n' + em('2연음') + ' 기억나시죠?' : '지난번엔 한 마디에 4번 치는\n' + em('4비트') + '를 배웠어요!', run: none },
+      { text: EXTRA ? '2연음을 스트로크로 치면\n한 마디에 8번 치는 ' + em('8비트') + '예요' : '이번엔 한 마디에 8번을 치는\n' + em('8비트') + '리듬을 배워볼게요', scene: 'n9-beats:d8', run: function () { return show('n9-beats', prep('d8', false)); } },
     ]), { ms: 8800 }),
     // 1 핵심(새 내용): 일정한 간격으로 8번 — 계속 재생, 한 마디 뒤 "다음"
     Object.assign(J.chainSteps([   // 3줄 문구를 나눔(2026-11-21 사용자 지정) — 재생은 첫 문구에서 시작해 칸이 끝나도 계속
@@ -260,7 +261,7 @@
     // 2 핵심(새 내용): 강세 위치 = 2·4번째 박(박 = 두 칸 — 사용자 지정: 박은 4분음표). 강세 기호는 D4에서 배운 것. 끝 화면 = 3·7번째 칸 위 강세 기호
     Object.assign(J.chainSteps([
       // 2·4번째 박 칸 강조 → 그 박 첫 칸에 강세 기호(2026-11-21 사용자 문구로 한 문구에 합침)
-      { text: '8비트는 ' + em('한 박') + '에 리듬 ' + em('2개') + '예요!\n' + em('2, 4번째') + ' 박에 강세를 줘 볼게요!', enter: settle('d8', false), run: function () {
+      { text: EXTRA ? em('2, 4번째') + ' 박에 강세를 줘 볼게요!' : '8비트는 ' + em('한 박') + '에 리듬 ' + em('2개') + '예요!\n' + em('2, 4번째') + ' 박에 강세를 줘 볼게요!', enter: settle('d8', false), run: function () {
         hot([1, 3]);
         return wait(1500).then(function () { hot([]); accMarks(grid(), PATS.d8.acc); return wait(1200); });
       } },
@@ -301,7 +302,7 @@
       { text: '작은 별을 8비트 주법을 적용해볼게요!', scene: 'n9-song', enter: clearHit, run: function () { return show('n9-song', function () { setPat($('n9-sg2'), PATS.gh, true); songClear(); }).then(songOnce); } },
       { text: '이렇게 주법을 연주하는 도중에\n코드가 바뀌는 경우가 많아요', run: none },
       { text: '주법은 유지하면서 코드를 전환하는 훈련이 중요해요!', run: none },
-      { text: '이제 배운 주법을 퀴즈로 익혀볼게요!\n물론 코드 암기 복습도 같이요!', run: none },
+      { text: EXTRA ? '손이 기억할 때까지\n' + em('충분히 연습') + '해보세요!' : '이제 배운 주법을 퀴즈로 익혀볼게요!\n물론 코드 암기 복습도 같이요!', run: none },
     ]), { ms: 26875 }),
   ];
   const groups = [[0, 1, 2, 3], [4, 5], [6, 7, 8, 9]];
@@ -858,5 +859,5 @@
 
 
 
-  J.register('strum-expand', { layers: ['n9-beats', 'n9-song'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: 9, quiz: startQuiz, canResume: function () { return !!sessLoad(); } });   // 9 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
+  J.register('strum-expand', { layers: ['n9-beats', 'n9-song'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: EXTRA ? undefined : 9, quiz: startQuiz, canResume: function () { return !!sessLoad(); } });   // 9 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
 })();
