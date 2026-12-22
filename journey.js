@@ -137,22 +137,22 @@ const JNY_LOCK_SVG ='<svg class="journey-lock" viewBox="0 0 24 24" fill="none" s
 
 // 타이머 글자 1초마다 갱신. 다 되면 경로를 다시 그려 열림 상태로
 let _jnyTick = null;
+function jnyTickTimers() {   // 1초마다 + 앱에 돌아온 순간
+  const els = document.querySelectorAll('#journey-nodes .journey-timer');
+  if (!els.length) { clearInterval(_jnyTick); _jnyTick = null; return; }
+  const now = jnyNow();
+  let ended = false;
+  els.forEach(function (el) {
+    const left = Number(el.dataset.openAt) - now;
+    if (left <= 0) ended = true; else el.textContent = jnyFmtLeft(left);
+  });
+  if (ended) jnyRedraw();
+}
 function jnyTickStart() {
   clearInterval(_jnyTick);
   _jnyTick = null;
   if (!document.querySelector('#journey-nodes .journey-timer')) return;
-  _jnyTick = setInterval(function () {
-    const els = document.querySelectorAll('#journey-nodes .journey-timer');
-    if (!els.length) { clearInterval(_jnyTick); _jnyTick = null; return; }
-    if (document.hidden) return;
-    const now = jnyNow();
-    let ended = false;
-    els.forEach(function (el) {
-      const left = Number(el.dataset.openAt) - now;
-      if (left <= 0) ended = true; else el.textContent = jnyFmtLeft(left);
-    });
-    if (ended) renderJourney();
-  }, 1000);
+  _jnyTick = setInterval(function () { if (!document.hidden) jnyTickTimers(); }, 1000);
 }
 
 // 타이머 중인 노드를 누름 → 앱 공용 피크 소모 확인 모달(리하모니·스케일 훈련 진입과 같은 방식: 제목 + 피크 아이콘 "-N" + [취소][시작하기])
@@ -209,6 +209,26 @@ function jnyStarsHtml(x, y, n) {
       '</svg>';
   });
   return h;
+}
+
+// 지도에 그리는 내용의 요약(노드마다 잠금·타이머·완료) — 서버와 맞춘 뒤 달라졌을 때만 다시 그리려고
+let _jnyDrawnSig = null;
+function jnyMapSig() {
+  return jnyBuildFlat().map(function (it, p) {
+    const st = jnyItemState(it, p);
+    return st + (jnyItemDone(it) ? '+' : '') + (st === 'timer' ? '@' + jnyOpenAt(it.d) : '');
+  }).join(',');
+}
+// 보던 중에 다시 그리기 — 열려 있던 말풍선은 다시 엶(새로 클리어한 노드 연출이 시작되면 열지 않음)
+function jnyRedraw() {
+  const i = _jnyBubbleIdx;
+  renderJourney();
+  if (i >= 0 && !_jnyRenderPending && !document.querySelector('#journey-nodes .journey-node--prefill')) jnyOpenBubble(i);
+}
+function jnyRedrawIfChanged() {
+  const nodesEl = document.getElementById('journey-nodes');
+  if (!nodesEl || !nodesEl.parentElement.clientWidth) return;   // 다른 탭 — 홈 탭을 열 때 다시 그림(home.js switchTab)
+  if (jnyMapSig() !== _jnyDrawnSig) jnyRedraw(); else jnyRenderPromoBtn();
 }
 
 function renderJourney() {
@@ -294,6 +314,7 @@ function renderJourney() {
   html += jnyTrainBannersHtml(W, CX, A, G);   // 곡선 반대편 빈 자리의 훈련 연계 배너
   nodesEl.innerHTML = html;   // 다시 그리면 열려 있던 말풍선도 함께 사라진다. 별 호는 보류(노드 늘리기 2026-11-24)
   _jnyBubbleIdx = -1;
+  _jnyDrawnSig = jnyMapSig();
   jnyWatchAnims(nodesEl);
   jnyTickStart();
   renderJourneyProgress();   // 노드 상태(열림·타이머 끝·피크 해제)가 바뀔 때마다 진행도 숫자도 같이
@@ -351,6 +372,7 @@ function jnyLogHomeView() {
 //   · 응답을 기다리는 사이 다른 코드(퀴즈·강의 완료 등)가 쓴 기록을 덮지 않게, 합치기 직전에 기기 기록을 다시 읽는다
 //  비로그인(_peakRpc가 null)·dev 빌드(가짜 진행도 시드가 실제 계정에 올라가지 않게)는 건너뜀. 실패해도 기기 기록 그대로
 let _jnySyncing = false;
+const JNY_SYNC_WAIT_MS = 15000;   // 답이 끝까지 안 오면 이후 동기화가 전부 막히므로 여기까지만 기다림
 async function jnySyncProgress() {
   if (_jnySyncing || jnyDev() || typeof _peakRpc !== 'function') return;
   _jnySyncing = true;
@@ -366,7 +388,7 @@ async function jnySyncProgress() {
       });
     });
     const t0 = Date.now();
-    const r = await _peakRpc('sync_journey_progress', { p_items: items.slice(0, 100) });
+    const r = await Promise.race([_peakRpc('sync_journey_progress', { p_items: items.slice(0, 100) }), new Promise(function (res) { setTimeout(res, JNY_SYNC_WAIT_MS); })]);
     if (!r || !r.ok || !Array.isArray(r.items)) return;
     if (typeof r.now === 'number') {   // 응답 왕복 절반을 빼서 서버 시각 − 기기 시각
       try { localStorage.setItem(JNY_SKEW_KEY, String(Math.round(r.now - (t0 + Date.now()) / 2))); } catch (e) {}
@@ -398,7 +420,7 @@ async function jnySyncProgress() {
       });
       _jnySaveCourse(kind, m);
     });
-    if (document.getElementById('journey-nodes')) renderJourney();   // 다른 기기 진행·서버 시각 반영
+    jnyRedrawIfChanged();   // 다른 기기 진행·서버 시각 반영
   } catch (e) {
   } finally { _jnySyncing = false; }
 }
@@ -1136,6 +1158,13 @@ function closeJourney() {
     location.href = 'home.html';
   }
 }
+
+// 앱 복귀(shared.js onAppReturn): 남은 시간 글자는 바로, 진행도는 60초 넘게 나갔을 때 서버와 다시 맞춤
+if (typeof onAppReturn === 'function') onAppReturn(function (info) {
+  jnyTickTimers();
+  jnyRenderBoost();
+  if (info.awayMs > 60000 && getStoredAuth().token) jnySyncProgress();
+});
 
 document.addEventListener('DOMContentLoaded', () => {
   let _rt = null;
