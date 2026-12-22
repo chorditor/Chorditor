@@ -5618,7 +5618,7 @@ function openViewModal(chord, projectId) {
   viewModalProjectId = projectId;
   analytics.track('chord_view_modal_opened', { chord_name: chord?.name ?? '', project_id: projectId });
 
-  document.getElementById('modal-view-title').textContent = buildChordName(chord);
+  document.getElementById('modal-view-title').textContent = chord.name || '';   // 저장된 이름 그대로(카드·그림과 같은 값)
 
   const cv = document.getElementById('modal-view-canvas');
   VoicingCanvas.draw(cv, chordToVoicing(chord), {
