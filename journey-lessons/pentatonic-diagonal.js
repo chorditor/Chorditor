@@ -48,7 +48,6 @@
   function fretsToMidis(frets) { const out = []; frets.forEach(function (f, i) { if (f >= 0) out.push(OPEN_STRINGS[i] + f); }); return out; }
 
   // ── 주법 — 이 노드 전용 목록. 소리·칸 마크업은 D11(money-calypso.js)과 같음. s = 칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸, g = 굵은 구분선 간격, cell = 한 칸 길이(ms) ──
-  //  ⚠ ca(칼립소, 강세 없음)·s12(6/8 D-DUD-D-DUD-)는 D10·D11의 같은 이름 주법과 별개의 주법(사용자 확정 2026-12-22) — 옛 버전이 아니니 D10·D11에 맞추지 말 것
   //  ⚠ ca(칼립소, 강세 없음)·s6·s12(6/8 D-DUD-D-DUD-)는 D10·D11의 같은 이름 주법과 별개의 주법(사용자 확정 2026-12-22) — 옛 버전이 아니니 공용 표에 맞추지 말 것
   const PATS = Object.assign({}, window.JnyStrum.PATS, {   // 나머지 주법 = 공용 표(journey-strum.js)
     ca: { s: 'D-DU-UDU', acc: [], g: 2, cell: 60000 / 70 / 2, tr: true },

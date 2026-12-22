@@ -9,6 +9,8 @@ const CHROME = process.env.CHROME || 'C:/Program Files/Google/Chrome/Application
 const RUNS = [   // [여정, 일차] — 퀴즈가 있는 노드 파일 중 자체 엔진을 쓰는 것
   ['comping', 1], ['comping', 2], ['comping', 3], ['comping', 4], ['comping', 5], ['comping', 6], ['comping', 7], ['comping', 8], ['comping', 9], ['comping', 10], ['comping', 11],
   ['comping', 12], ['comping', 13], ['comping', 14], ['comping', 15], ['comping', 20], ['comping', 21], ['soloing', 13], ['soloing', 18], ['soloing', 20],
+  ['soloing', 3], ['soloing', 14], ['soloing', 15], ['soloing', 16], ['soloing', 17], ['soloing', 19],
+  ['comping', 16], ['comping', 17], ['comping', 18], ['comping', 19], ['soloing', 5],
 ];
 const SEEDS = [1, 2, 3];   // 3 = 중간에 새로고침해 이어 풀기
 
@@ -31,13 +33,14 @@ function driver(seed) {
   const known = {};   // 문제 → 정답(채점 화면에서 배운 것) — 오답풀이를 끝낼 수 있게
   const sleep = function (ms) { return new Promise(function (r) { window.__tick(ms); setTimeout(r, ms); }); };
   const clean = function (el) { return el ? el.innerHTML.replace(/\s(style|width|height|data-lucide|data-s)="[^"]*"/g, '').replace(/<svg[\s\S]*?<\/svg>/g, '') : ''; };
+  const styles = function () { return Array.prototype.map.call($('jq-content').querySelectorAll('.fb-full-wrapper, .fb-note, .fb-string, .fb-fret-line, .fb-dot, .n3q-wrap, .n3q-dot'), function (e) { return (e.getAttribute('style') || '').replace(/(\d+\.\d{3})\d+/g, '$1'); }).join(';'); };
   const hash = function (str) { let h = 5381; for (let i = 0; i < str.length; i++) h = (h * 33 ^ str.charCodeAt(i)) >>> 0; return h.toString(36); };
   const snap = function (tag) {
     let saved = '';
     for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k.indexOf('jnyQuizSess:') === 0 || k.indexOf('jnyStars') === 0 || k === 'chorditor_peak_refund_pending') saved += k + '=' + localStorage.getItem(k) + ';'; }
     const b = $('jq-btn'), c = $('jq-content');
     log.push([tag, $('jq-title').textContent, b.textContent, b.disabled ? 1 : 0, b.className, $('jq-fill').style.width, $('jq-review-badge').hidden ? 0 : 1,
-      c.textContent.replace(/\s+/g, ' ').trim().slice(0, 90), hash(clean(c)), hash(saved), (window._peakState && window._peakState.balance) || 0,
+      c.textContent.replace(/\s+/g, ' ').trim().slice(0, 90), hash(clean(c)), hash(saved), '모양 ' + hash(styles()), (window._peakState && window._peakState.balance) || 0,
       '그림 ' + window.__drw.length + ':' + hash(window.__drw.splice(0).join(';')), '소리 ' + window.__snd.splice(0).join(' ')].join('|'));
   };
   const click = function (el, x, y) {
@@ -127,7 +130,7 @@ function page(seed) {
   html = html.replace(/<script src="https:\/\/[^"]*supabase[^"]*"><\/script>/, '').replace(/<head>/, '<head><base href="file:///' + encodeURI(ROOT) + '"><script>(' + preamble + ')(' + seed + ')</script>');
   html = html.replace(/<script src="fret-gesture\.js"><\/script>/, '<script src="fret-gesture.js"></script><script>(function(){const a=FretGesture.attach;FretGesture.attach=function(el,o){const g=a(el,o);if(o&&o.enabled)window.__gest=o;const d=g.detach;g.detach=function(){if(window.__gest===o)window.__gest=null;return d.apply(g,arguments)};return g};FretGesture.play=function(){}})();</script>');
   // 소리는 끄고 호출만 흉내
-  html = html.replace(/<script src="guitar-audio\.js"><\/script>/, '<script src="guitar-audio.js"></script><script>Object.keys(GuitarAudio).forEach(function(k){if(typeof GuitarAudio[k]==="function")GuitarAudio[k]=function(){window.__snd.push(k+(arguments.length?JSON.stringify(Array.prototype.slice.call(arguments,0,2)):""));return Promise.resolve()}});</script>');
+  html = html.replace(/<script src="guitar-audio\.js"><\/script>/, '<script src="guitar-audio.js"></script><script>Object.keys(GuitarAudio).forEach(function(k){if(typeof GuitarAudio[k]==="function")GuitarAudio[k]=function(){var a=Array.prototype.slice.call(arguments);if((k==="strumAt"||k==="playNote"||k==="strumNotes")&&a.length>2)a[2]="t";if(k==="strumAt"&&a[6]!=null)a[6]="t";window.__snd.push(k+(a.length?JSON.stringify(a,function(_,v){return typeof v==="number"?Math.round(v*1000)/1000:v}):""));return Promise.resolve()}});</script>');
   // 코드 그림은 캔버스라 글자로 안 남음 → 그리기에 넘긴 값을 기록
   html = html.replace(/<script src="voicing-canvas\.js"><\/script>/, '<script src="voicing-canvas.js"></script><script>(function(){const d=VoicingCanvas.draw;VoicingCanvas.draw=function(cv,v,o){window.__drw.push(JSON.stringify([v,o]));return d.apply(this,arguments)}})();</script>');
   return html.replace('</body>', '<script>window.addEventListener("load",function(){(' + driver + ')(' + seed + ')});</script></body>');
