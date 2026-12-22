@@ -762,12 +762,11 @@ function initPracticeMode() {
 }
 
 // ── 정답/오답 효과음 (chord-name-quiz.js playSound 이식) ─────
-let _quizAudioCtx = null;
 let _quizSfxMaster = null; // 설정>사운드 마스터 볼륨용 최종 게인(엔벨로프 뒤 → 낮은 볼륨서도 클릭 없음)
 function _getQuizAudioCtx() {
-  if (!_quizAudioCtx) _quizAudioCtx = registerAudioContext(new (window.AudioContext || window.webkitAudioContext)());
-  if (_quizAudioCtx.state !== 'running') _quizAudioCtx.resume();
-  return _quizAudioCtx;
+  const ctx = _getSfxCtx();   // 앱 공용 효과음 장치(shared.js) — 파일마다 따로 만들지 않음
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
 }
 function _getQuizSfxBus(ctx) {
   if (!_quizSfxMaster) {

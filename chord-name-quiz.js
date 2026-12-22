@@ -1576,15 +1576,12 @@ let _abandonSent        = false; // quiz_abandoned 중복 발화 방지
 const TRAINING_STATS_KEY = 'training_stats';
 
 // ── 효과음 ────────────────────────────────────────────────────
-let _audioCtx    = null;
 let _sfxMaster   = null; // 설정>사운드 마스터 볼륨용 최종 게인(엔벨로프 뒤 → 낮은 볼륨서도 클릭 없음)
 
 function _getAudioCtx() {
-  if (!_audioCtx) {
-    _audioCtx = registerAudioContext(new (window.AudioContext || window.webkitAudioContext)());
-  }
-  if (_audioCtx.state !== 'running') _audioCtx.resume();
-  return _audioCtx;
+  const ctx = _getSfxCtx();   // 앱 공용 효과음 장치(shared.js) — 파일마다 따로 만들지 않음
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
 }
 
 // 마스터 볼륨 게인 버스 반환(재생 시점 최신값 반영). 엔벨로프는 full-range 유지.

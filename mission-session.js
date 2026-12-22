@@ -580,12 +580,11 @@ function _msQuizPickFeedback(isCorrect, speedSec) {
 }
 
 // 정답/오답 벨 사운드 — chord-name-quiz.js _playBell/playSound 그대로 이식
-let _msSfxAudioCtx  = null;
 let _msSfxMaster    = null;
 function _msGetAudioCtx() {
-  if (!_msSfxAudioCtx) _msSfxAudioCtx = registerAudioContext(new (window.AudioContext || window.webkitAudioContext)());
-  if (_msSfxAudioCtx.state !== 'running') _msSfxAudioCtx.resume();
-  return _msSfxAudioCtx;
+  const ctx = _getSfxCtx();   // 앱 공용 효과음 장치(shared.js) — 파일마다 따로 만들지 않음
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
 }
 function _msGetSfxBus(ctx) {
   if (!_msSfxMaster) { _msSfxMaster = ctx.createGain(); _msSfxMaster.connect(ctx.destination); }

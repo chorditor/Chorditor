@@ -88,10 +88,9 @@
   }
 
   // ── 소리 — 정답(상승)·오답(하강) 벨: 리하모니(chord-combo.js comboPlaySound)와 같은 소리 ──
-  let bellCtx = null;
   function bell(freq, delay, gainVal) {
     try {
-      if (!bellCtx) bellCtx = registerAudioContext(new (window.AudioContext || window.webkitAudioContext)());
+      const bellCtx = _getSfxCtx();   // 앱 공용 효과음 장치(shared.js) — 파일마다 따로 만들지 않음
       if (bellCtx.state !== 'running') bellCtx.resume();
       const t = bellCtx.currentTime + delay;
       const vol = (typeof _getSfxMasterVolume === 'function') ? _getSfxMasterVolume() : 1;

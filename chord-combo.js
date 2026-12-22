@@ -15,15 +15,12 @@ function _ccFormatB5(text) {
 }
 
 // ── 제출 정/오답 효과음 (코드 맞추기 퀴즈 chord-name-quiz.js의 벨/차임 사운드 그대로 이식) ──
-let _comboAudioCtx  = null;
 let _comboSfxMaster = null;
 
 function _comboGetAudioCtx() {
-  if (!_comboAudioCtx) {
-    _comboAudioCtx = registerAudioContext(new (window.AudioContext || window.webkitAudioContext)());
-  }
-  if (_comboAudioCtx.state !== 'running') _comboAudioCtx.resume();
-  return _comboAudioCtx;
+  const ctx = _getSfxCtx();   // 앱 공용 효과음 장치(shared.js) — 파일마다 따로 만들지 않음
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
 }
 
 function _comboGetSfxBus(ctx) {
