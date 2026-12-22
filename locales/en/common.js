@@ -328,3 +328,10 @@ I18N.add('en', {
     '연결을 확인한 뒤 다시 시도해 주세요': 'Check your connection and try again',
   },
 });
+
+// ── 번역 누락 보강 (2026-12-22) ──
+I18N.add('en', {
+  patterns: [
+    [/^(\d+)번째 설명부터$/, 'From step {1}'],
+  ],
+});

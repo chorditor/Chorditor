@@ -190,7 +190,7 @@
         const m = r * 4 + k;
         h += '<button type="button" class="n5-m" data-m="' + m + '" style="--k:' + k + '">' +
           SONG_CH[m].map(function (id, j) { return '<span class="n5-ch" data-s="' + (m * 2 + j) + '">' + id + '</span>'; }).join('') +
-          '<span class="n5-ly">' + SONG_LY[m].split('').map(function (ch) { return ch === ' ' ? ' ' : '<span class="lec-syl" data-i="' + (si++) + '">' + ch + '</span>'; }).join('') + '</span></button>';
+          '<span class="n5-ly">' + SONG_LY[m].split('').map(function (ch) { return ch === ' ' ? ' ' : '<span class="lec-syl" data-i="' + (si++) + '">' + (typeof I18N !== 'undefined' ? I18N.syl('mid', si - 15, ch) : ch) + '</span>'; }).join('') + '</span></button>';
       }
       h += '</div>';
     }

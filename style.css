@@ -26157,6 +26157,9 @@ svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }
 .n4-dz.n9-sdz { display: flex; align-items: center; justify-content: center; }   /* D9 마무리 — 작은 별 악보 한 줄을 위 영역(160px) 가운데에(2026-11-21) */
 .n10-sc .n5-ly { font: var(--type-body-sm); letter-spacing: var(--tracking-base); }   /* D10 생일 축하 노래 — 마디 가사가 길어(최대 7글자) 한 단계 작게, 마디 폭 안에 들어가게(2026-11-21) */
 .n10-sc .n5-ly.n10-lyr { left: auto; right: 4px; }   /* 마디 오른쪽 끝에 붙는 가사(다 | 생일, 다 | 사랑, 신의 | 생일 — 사용자 지정) */
+/* 외국어 가사는 음절이 길어 마디 폭(360px 화면에서 77px)에 들어가게 가장 작은 글자(--font-caption)로 — 2026-12-22 */
+:root:not(:lang(ko)) .n5-sc .n5-ly { font-size: var(--font-caption); }
+:root:not(:lang(ko)) .n10-sc .n5-ly { letter-spacing: -0.08em; }   /* 고요한 밤 영어의 긴 마디(Sleep in heavenly)가 마디 폭에 들어가게 */
 .n10-acc { position: absolute; top: -6px; display: flex; color: #555555; }   /* 마디 중간 코드 전환(D) 강세 기호 — 코드 이름 위, 주법 칸 강세 기호와 같은 색 */
 .n10-acc svg { width: 12px; height: 8px; }   /* 코드 이름(18px) 글자 폭에 맞춘 크기 */
 .n4-dz.n10-sdz3 { height: auto; }   /* D10 고요한 밤 — 악보 3줄(약 224px)이라 위 영역 높이를 악보에 맞춤, 주법 칸은 그 아래 남은 여백 가운데(2026-11-21) */

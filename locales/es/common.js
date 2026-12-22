@@ -329,3 +329,10 @@ I18N.add('es', {
     '연결을 확인한 뒤 다시 시도해 주세요': 'Revisa tu conexión e inténtalo de nuevo',
   },
 });
+
+// ── 번역 누락 보강 (2026-12-22) ──
+I18N.add('es', {
+  patterns: [
+    [/^(\d+)번째 설명부터$/, 'Desde el paso {1}'],
+  ],
+});

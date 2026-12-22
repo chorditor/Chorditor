@@ -456,3 +456,10 @@
     DOWNGRADE_SUFFIX: " If it feels too hard, it's fine to step down a level and start again.",
   };
 })();
+
+// ── 번역 누락 보강 (2026-12-22) ──
+I18N.add('en', {
+  patterns: [
+    [/^이제부터 (.+) 여정이에요$/, 'Your journey is now: {1}'],
+  ],
+});

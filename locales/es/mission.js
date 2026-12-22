@@ -456,3 +456,10 @@
     DOWNGRADE_SUFFIX: ' Si se siente demasiado difícil, está bien bajar un nivel y empezar de nuevo.',
   };
 })();
+
+// ── 번역 누락 보강 (2026-12-22) ──
+I18N.add('es', {
+  patterns: [
+    [/^이제부터 (.+) 여정이에요$/, 'Tu camino ahora es: {1}'],
+  ],
+});

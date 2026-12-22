@@ -186,11 +186,12 @@
   // ── 노래 반주(2026-11-21 사용자 지정) — 생일 축하 노래(3/4, P1)·고요한 밤(6/8, P2) 공용. 악보 표기·가사 나눔은 사용자 표기 그대로.
   //  재생 = 피아노 멜로디 + 이 노드 주법(strokeOf 그대로). 마디 중간에 코드가 바뀌는 칸이 주법상 강세가 아니면 예외로 강세 + 악보 그 코드 위에 강세 기호(사용자 지정).
   //  D5 작은 별과 같이 다음으로 넘어갈 때까지 반복, 마디 터치 = 그 마디부터(안내 문구 없음 — 사용자 지정). 못갖춘마디(박 위치 음수)는 1마디부터 틀 때만 앞에, 반복 땐 마지막 마디 끝에
-  //  cfg: id(악보) · layer · grid(주법 칸) · pat(주법) · unit(박 위치 한 칸 ms — 주법 한 칸 = unit/2) · U(마디당 unit 수) · ch(마디별 unit마다 코드, '-' = 앞 코드) · ly(마디별 가사, [왼쪽, 오른쪽] = 양 끝) · notes(글자별 { beat, len, parts: [[MIDI, 박 위치, 길이]] })
+  //  cfg: id(악보) · song(외국어 가사 이름 — locales/<언어>/journey.js) · layer · grid(주법 칸) · pat(주법) · unit(박 위치 한 칸 ms — 주법 한 칸 = unit/2) · U(마디당 unit 수) · ch(마디별 unit마다 코드, '-' = 앞 코드) · ly(마디별 가사, [왼쪽, 오른쪽] = 양 끝) · notes(글자별 { beat, len, parts: [[MIDI, 박 위치, 길이]] })
   const SONG_GUITAR_TRIM = 0.3, SONG_PIANO_GAIN = 1.4;   // D5와 같은 값(멜로디가 기타에 묻히지 않게)
-  function lyHtml(txt, cls, start) {   // 가사 한 덩어리 — 글자마다 순번(data-i)
+  function lyHtml(song, txt, cls, start) {   // 가사 한 덩어리 — 글자마다 순번(data-i). 외국어는 순번의 음절로 바꿈(띄어쓰기는 음절에 들어 있어 한국어 빈칸은 뺌)
     let si = start;
-    return '<span class="n5-ly' + (cls ? ' ' + cls : '') + '">' + txt.split('').map(function (ch) { return ch === ' ' ? ' ' : '<span class="lec-syl" data-i="' + (si++) + '">' + ch + '</span>'; }).join('') + '</span>';
+    const tr = typeof I18N !== 'undefined' && !!(I18N.data.lyrics && I18N.data.lyrics[song]);
+    return '<span class="n5-ly' + (cls ? ' ' + cls : '') + '">' + txt.split('').map(function (ch) { return ch === ' ' ? (tr ? '' : ' ') : '<span class="lec-syl" data-i="' + (si++) + '">' + (tr ? I18N.syl(song, si - 1, ch) : ch) + '</span>'; }).join('') + '</span>';
   }
   function makeSong(cfg) {
     const p = PATS[cfg.pat], CPU = 2, cell = cfg.unit / CPU, BAR = cfg.U * CPU, TOTAL = cfg.ch.length * cfg.U;   // CPU = unit 하나에 주법 칸 2개
@@ -198,7 +199,7 @@
     function chordAt(m, u) { const b = cfg.ch[m]; for (let k = u; k >= 0; k--) if (b[k] !== '-') return k; return 0; }   // 그 unit에 울리는 코드가 적힌 자리
     function exAcc(u) { return u > 0 && p.acc.indexOf(u * CPU) < 0; }   // 마디 중간 코드 전환인데 주법상 강세 칸이 아님 → 예외 강세
     function html() {   // 악보 — D5 scoreHtml과 같은 마크업(마디 = 버튼). 코드 이름은 그 unit 위치(마디 폭의 1/U씩)
-      let h = '<div class="n5-sc n10-sc" id="' + cfg.id + '" data-sfx="none">', si = 0;   // data-sfx: 마디 터치에 앱 공통 버튼 효과음을 내지 않음(D5와 같음)
+      let h = '<div class="n5-sc n10-sc" id="' + cfg.id + '" data-sfx="none" data-no-i18n>', si = 0;   // data-sfx: 마디 터치에 앱 공통 버튼 효과음을 내지 않음(D5와 같음) / data-no-i18n: 음절 하나씩 찾는 작은 별 가사 번역(.lec-syl)이 이 노래의 같은 글자('아')에 섞이지 않게(외국어 가사는 lyHtml이 순번으로 넣음)
       for (let r = 0; r < cfg.ch.length / 4; r++) {
         h += '<div class="lec6-row"><i class="lec6-ln"></i><i class="lec6-bar is-end is-l"></i><i class="lec6-bar is-end is-r"></i>';
         for (let k = 1; k < 4; k++) h += '<i class="lec6-bar n5-mb" style="--k:' + k + '"></i>';
@@ -210,8 +211,8 @@
               const pos = 'left:calc(' + u + ' * 100% / ' + cfg.U + ' + 4px)';
               return (exAcc(u) ? '<span class="n10-acc" style="' + pos + '">' + ICON_ACC + '</span>' : '') + '<span class="n5-ch" data-s="' + (m * cfg.U + u) + '" style="' + pos + '">' + id + '</span>';
             }).join('');
-          if (typeof ly === 'string') { h += lyHtml(ly, '', si); si += ly.replace(/ /g, '').length; }
-          else { h += lyHtml(ly[0], '', si); si += ly[0].length; h += lyHtml(ly[1], 'n10-lyr', si); si += ly[1].length; }
+          if (typeof ly === 'string') { h += lyHtml(cfg.song, ly, '', si); si += ly.replace(/ /g, '').length; }
+          else { h += lyHtml(cfg.song, ly[0], '', si); si += ly[0].length; h += lyHtml(cfg.song, ly[1], 'n10-lyr', si); si += ly[1].length; }
           h += '</button>';
         }
         h += '</div>';
@@ -282,7 +283,7 @@
     });
   }
   // 생일 축하 노래 — G키 3/4, unit = 4분음표(70bpm), 주법 D-DUDU. 7마디 셋째 박 D = 예외 강세
-  const BDAY = makeSong({ id: 'n10-sc', layer: 'n10-song', grid: 'n10-sg2', pat: 'w6', unit: Q70, U: 3,
+  const BDAY = makeSong({ id: 'n10-sc', song: 'bday', layer: 'n10-song', grid: 'n10-sg2', pat: 'w6', unit: Q70, U: 3,
     ch: ['G - -', 'D - -', 'D - -', 'G - -', 'G - -', 'C - -', 'G - D', 'G - -'].map(function (b) { return b.split(' '); }),
     ly: ['생일 축하합니', ['다', '생일'], '축하합니', ['다', '사랑'], '하는 당', ['신의', '생일'], '축하합니', '다'],
     // [MIDI, 박 위치(1마디 첫 박 = 0, 못갖춘마디는 음수), 박 수] — G키: D4 62 · E4 64 · F#4 66 · G4 67 · A4 69 · B4 71 · C5 72 · D5 74. 반복할 땐 마지막 '다' 뒤에 다음 회 못갖춘마디가 들어가 '다'는 2박
@@ -293,7 +294,7 @@
       [71, 18, 1], [67, 19, 1], [69, 20, .5], [69, 20.5, .5], [67, 21, 2]].map(function (n) { return { beat: n[1], len: n[2], parts: [n] }; }) });
   // 고요한 밤 거룩한 밤 — C키 6/8, unit = 8분음표(점4분음표 30bpm), 주법 D--UDUD--UDU(s12L). 11마디 넷째 8분음표 G는 주법상 중간 강세 칸이라 예외 강세 없음
   //  멜로디 = 보통 쓰는 C키 선율(C4 60 · D4 62 · E4 64 · F4 65 · G4 67 · A4 69 · B4 71 · C5 72 · D5 74 · E5 76 · F5 77). 한 글자에 음 둘 = 붙임줄(모·아·도·릴·다·잔)
-  const SNIGHT = makeSong({ id: 'n10-sc2', layer: 'n10-song2', grid: 'n10-sg3', pat: 's12L', unit: E30, U: 6,
+  const SNIGHT = makeSong({ id: 'n10-sc2', song: 'night', layer: 'n10-song2', grid: 'n10-sg3', pat: 's12L', unit: E30, U: 6,
     ch: ['C - - - - -', 'C - - - - -', 'G - - - - -', 'C - - - - -', 'F - - - - -', 'C - - - - -', 'F - - - - -', 'C - - - - -', 'G - - - - -', 'C - - - - -', 'C - - G - -', 'C - - - - -'].map(function (b) { return b.split(' '); }),
     ly: ['고요한 밤', '거룩한 밤', '어둠에', '묻힌 밤', '주의 부모', '앉아서', '감사 기도', '드릴 때', '아기 잘도 잔', '다', '아기 잘도 잔', '다'],
     notes: seqNotes([

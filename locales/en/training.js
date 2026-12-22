@@ -772,3 +772,15 @@ I18N.add('en', {
     [/^(?:수고하셨습니다! )?완료 버튼을 눌러서 (\d+)장 훈련을 시작해봐요!$/, 'Tap Done to start the Chapter {1} training!'],
   ],
 });
+
+// ── 번역 누락 보강 (2026-12-22) ──
+I18N.add('en', {
+  exact: {
+    "트라이톤 대리 도미넌트": "Tritone-substitute dominant",
+    "대리 도미넌트 · 서브파이브": "Substitute dominant · Sub-V",
+    "프라이머리": "Primary",
+    "(1차적) 도미넌트": "dominant",
+    "세컨더리": "Secondary",
+    "(2차적) 도미넌트": "dominant",
+  },
+});

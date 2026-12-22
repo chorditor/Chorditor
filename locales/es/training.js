@@ -510,7 +510,7 @@
 // ── 리하모니 화성학 미니강의: 작은별 가사 (2026-11-01 추가) ── 음절 하나가 span(.lec-syl) 하나라 자리(scoped)로만 번역
 I18N.add('es', {
   scoped: [
-    ['.lec-syl', { '반': 'Twin', '짝': 'kle ', '작': 'lit', '은': 'tle', '별': 'star', '아': 'How ', '름': 'I ', '답': 'won', '게': 'der', '비': 'what ', '치': 'you ', '네': 'are' }],
+    ['.lec-syl', { '반': 'Bri', '짝': 'lla ', '작': 'be', '은': 'lla', '별': 'luz', '아': 'Lin', '름': 'da ', '답': 'lu', '게': 'ces', '비': 'des', '치': 'de a', '네': 'llá' }],
   ],
 });
 
@@ -770,4 +770,16 @@ I18N.add('es', {
   patterns: [
     [/^(?:수고하셨습니다! )?완료 버튼을 눌러서 (\d+)장 훈련을 시작해봐요!$/, '¡Pulsa Completar para empezar el entrenamiento del capítulo {1}!'],
   ],
+});
+
+// ── 번역 누락 보강 (2026-12-22) ──
+I18N.add('es', {
+  exact: {
+    "트라이톤 대리 도미넌트": "Dominante sustituto de tritono",
+    "대리 도미넌트 · 서브파이브": "Dominante sustituto · Sub-V",
+    "프라이머리": "Primario",
+    "(1차적) 도미넌트": "dominante",
+    "세컨더리": "Secundario",
+    "(2차적) 도미넌트": "dominante",
+  },
 });
