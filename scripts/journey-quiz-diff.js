@@ -41,14 +41,17 @@ function driver(seed) {
     const r = el.getBoundingClientRect(), o = { bubbles: true, cancelable: true, clientX: x == null ? r.left + r.width / 2 : x, clientY: y == null ? r.top + r.height / 2 : y, pointerId: 1, pointerType: 'touch', isPrimary: true, button: 0 };
     el.dispatchEvent(new PointerEvent('pointerdown', o)); el.dispatchEvent(new PointerEvent('pointerup', o)); el.dispatchEvent(new MouseEvent('click', o));
   };
-  const qkey = function () { const c = $('jq-content'); const card = c.querySelector('.combo-v2-info-card, .ms-quiz-question-card'); return $('jq-title').textContent + '#' + (card ? card.textContent : '') + '#' + Array.prototype.map.call(c.querySelectorAll('canvas[data-chord]'), function (v) { return v.dataset.chord; }).join(); };
+  let lastKey = '';
+  const shown = function () { return Array.prototype.map.call($('jq-content').querySelectorAll('.fb-note[data-k]:not(.fb-note--ghost)'), function (n) { return n.dataset.k; }).join(); };   // 같은 문구라도 빈자리가 다른 지판 문제를 구분
+  const qkey = function () { const c = $('jq-content'); const card = c.querySelector('.combo-v2-info-card, .ms-quiz-question-card'); return $('jq-title').textContent + '#' + (card ? card.textContent : '') + '#' + Array.prototype.map.call(c.querySelectorAll('canvas[data-chord]'), function (v) { return v.dataset.chord; }).join() + '#' + shown(); };
   // 터치를 받는 요소 — 감싼 상자가 아니라 안쪽 지판(리스너가 지판에 있음)
   function findBoard() {
     const c = $('jq-content');
     return c.querySelector('#n3q-wrap canvas') || c.querySelector('#n18q-wrap canvas') || c.querySelector('[id$="-neck"]') || c.querySelector('.fb-full-neck') || c.querySelector('#n3q-wrap, .n2-sfb');
   }
   function answer() {
-    const c = $('jq-content'), key = qkey();
+    const c = $('jq-content'), key = lastKey = qkey();
+    if (window.__gest && window.__gest.enabled()) return gesture();
     const cards = Array.prototype.slice.call(c.querySelectorAll('.ms-quiz-choice-card:not(.is-locked), .combo-v2-pair-card:not(.is-ok), .combo-v2-chip--choice:not(.is-ng), [data-v]:not(.combo-v2-blank)'));
     if (cards.length) {
       const fresh = cards.filter(function (x) { return !/(^| )is-/.test(x.className); });   // 이미 고른 짝은 다시 누르면 풀림
@@ -63,12 +66,30 @@ function driver(seed) {
     const n = 1 + Math.floor(R() * 3);
     for (let i = 0; i < n; i++) click(board, r.left + R() * r.width, r.top + R() * r.height);
   }
+  // 기타 필수 스킬 — 손가락 주법은 터치 대신 감지 결과를 직접 넣음(가끔 일부러 틀림)
+  function gesture() {
+    const ev = function (type, s, f, from) { window.__gest.onEvent({ type: type, s: s, f: f, from: from }); }, wrong = R() < 0.25;
+    const k = Object.keys(localStorage).find(function (x) { return x.indexOf('jnyQuizSess:') === 0; }), o = JSON.parse(localStorage.getItem(k)), it = o.qs[o.phase === 'review' ? o.wrong[o.rvPos] : o.idx];
+    if (it.type === 'tab') {
+      const T = { 1: [[3], ['hammer', 5]], 2: [[5], ['pull', 3]], 4: [[3], ['hammer', 5], ['pull', 3]], 5: [[3], ['slide', 5]], 6: [[5], ['slide', 3]] }[it.m];
+      ev('pick', 2, T[0][0]);
+      if (wrong) return ev(T[1][0] === 'slide' ? 'hammer' : 'slide', 2, T[1][1], T[0][0]);
+      for (let i = 1, p = T[0][0]; i < T.length; i++) { ev(T[i][0], 2, T[i][1], p); p = T[i][1]; }
+      return;
+    }
+    for (let g = 0; g < 6; g++) {
+      const d = Array.prototype.map.call($('jq-content').querySelectorAll('.n20-cur'), function (x) { return x.dataset.k.split('-').map(Number); }).sort(function (a, b) { return a[1] - b[1]; });
+      if (d.length < 2) return;
+      const a = it.up ? d[0] : d[1], b = it.up ? d[1] : d[0];
+      ev('pick', a[0], a[1]); ev(it.tech, a[0], b[1], a[1]);
+    }
+  }
   function learn() {
-    const c = $('jq-content'), key = qkey();
+    const c = $('jq-content'), key = lastKey;   // 채점 뒤엔 화면이 바뀌므로 답할 때의 열쇠
     const ok = c.querySelector('.ms-quiz-choice-card--correct');
     if (ok) { known[key] = ok.dataset.v; return; }
     const board = findBoard();
-    const dots = c.querySelectorAll('.n3q-dot.is-ok, .n3q-dot.is-miss, .fb-note--correct, .fb-note.is-ok, .fb-note.is-miss');
+    const dots = c.querySelectorAll('.n3q-dot.is-ok, .n3q-dot.is-miss, .fb-note--correct, .fb-note--missed');
     if (!board || !dots.length) return;
     const r = board.getBoundingClientRect();
     known[key] = Array.prototype.map.call(dots, function (d) { const q = d.getBoundingClientRect(); return [(q.left + q.width / 2 - r.left) / r.width, (q.top + q.height / 2 - r.top) / r.height]; });
@@ -92,6 +113,7 @@ function driver(seed) {
 function page(seed) {
   let html = fs.readFileSync(ROOT + 'journey-lesson.html', 'utf8');
   html = html.replace(/<script src="https:\/\/[^"]*supabase[^"]*"><\/script>/, '').replace(/<head>/, '<head><base href="file:///' + ROOT + '"><script>(' + preamble + ')(' + seed + ')</script>');
+  html = html.replace(/<script src="fret-gesture\.js"><\/script>/, '<script src="fret-gesture.js"></script><script>(function(){const a=FretGesture.attach;FretGesture.attach=function(el,o){const g=a(el,o);if(o&&o.enabled)window.__gest=o;const d=g.detach;g.detach=function(){if(window.__gest===o)window.__gest=null;return d.apply(g,arguments)};return g};FretGesture.play=function(){}})();</script>');
   // 소리는 끄고 호출만 흉내
   html = html.replace(/<script src="guitar-audio\.js"><\/script>/, '<script src="guitar-audio.js"></script><script>Object.keys(GuitarAudio).forEach(function(k){if(typeof GuitarAudio[k]==="function")GuitarAudio[k]=function(){return Promise.resolve()}});</script>');
   return html.replace('</body>', '<script>window.addEventListener("load",function(){(' + driver + ')(' + seed + ')});</script></body>');
