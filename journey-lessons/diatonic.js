@@ -20,13 +20,10 @@
   // ── 소리 데이터(리하모니 1장과 같음) ──
   const SCALE_MIDI = [48, 50, 52, 53, 55, 57, 59, 60];   // 5번줄 3프렛 C3부터 한 옥타브
   const OPEN_STRINGS = [40, 45, 50, 55, 59, 64];          // 6→1번줄
-  const VOICINGS = {   // 오픈 보이싱(줄 6→1, -1 = 안 침) — 퀴즈 빈칸형 진행 소리도 이것으로
-    C: [-1, 3, 2, 0, 1, 0], Dm: [-1, -1, 0, 2, 3, 1], Em: [0, 2, 2, 0, 0, 0], F: [1, 3, 3, 2, 1, 1],
-    G: [3, 2, 0, 0, 0, 3], Am: [-1, 0, 2, 2, 1, 0], Bdim: [-1, 2, 3, 4, 3, -1],
-  };
+  const VOICINGS = window.JQuizTypes.keys.triad.VOICINGS;
   function fretsToMidis(frets) { const out = []; frets.forEach(function (f, i) { if (f >= 0) out.push(OPEN_STRINGS[i] + f); }); return out; }
-  const C_NAMES = ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'Bdim'];
-  const D_NAMES = ['D', 'Em', 'F#m', 'G', 'A', 'Bm', 'C#dim'];
+  const C_NAMES = window.JQuizTypes.keys.triad.NAMES_C;
+  const D_NAMES = window.JQuizTypes.keys.triad.NAMES_D;
   const ROMANS = ['I', 'IIm', 'IIIm', 'IV', 'V', 'VIm', 'VIIdim'];
   const ROWS = { 1: ['C', 'D', 'E', 'F', 'G', 'A', 'B'], 2: ['E', 'F', 'G', 'A', 'B', 'C', 'D'], 3: ['G', 'A', 'B', 'C', 'D', 'E', 'F'] };
   const D_ROWS = { 1: ['D', 'E', 'F#', 'G', 'A', 'B', 'C#'], 2: ['F#', 'G', 'A', 'B', 'C#', 'D', 'E'], 3: ['A', 'B', 'C#', 'D', 'E', 'F#', 'G'] };
@@ -332,231 +329,39 @@
   let qz = null;   // 세션 { star, qs, idx, wrong[], phase: 'main'|'review', rvPos, done, judged, canRetry, paid{}, correct, refunded, short }
   // ── 이어 풀기 — 새로고침·앱 종료·백그라운드 뒤에도 하던 퀴즈를 그 문제부터. 문제(순서·보기·짝)·진행·틀린 목록·피크 지불 기록을 이 기기에 저장 ──
 
-  // 문제 확정 — 퀴즈를 시작할 때 한 번에 전부 만든다. 짝·보기·순서도 여기서 정해 오답풀이·이어 풀기 때 같은 화면
-  const DIA = [
-    { deg: 'I', chord: 'C', w: 5 }, { deg: 'IIm', chord: 'Dm', w: 4 }, { deg: 'IIIm', chord: 'Em', w: 3 }, { deg: 'IV', chord: 'F', w: 5 },
-    { deg: 'V', chord: 'G', w: 5 }, { deg: 'VIm', chord: 'Am', w: 4 }, { deg: 'VIIdim', chord: 'Bdim', w: 1, only3: true },
-  ];
-  function diaByChord(c) { return DIA.filter(function (x) { return x.chord === c; })[0]; }
-  const PAIR3_RATE = 0.7;      // 짝 3개 문제 비율(나머지 4개) — chord-combo.js COMBO_V2_PAIR3_RATE
-  const REVERSE_RATE = 0.2;    // 빈칸형을 반대(도수)로 — chord-combo.js COMBO_V2_REVERSE_RATE
-  // 코드반주 기초(no 1)·C key·다이어토닉 3화음만으로 된 진행(progression-data.js에서 리하모니 _comboV2SwPool과 같은 조건으로 뽑은 21개, 2026-11-17)
-  const PROGS = [['F', 'G', 'C', 'C'], ['Dm', 'G', 'C', 'C'], ['F', 'G', 'Am', 'Am'], ['C', 'F', 'G', 'C'], ['C', 'G', 'Am', 'F'], ['C', 'Am', 'F', 'G'], ['C', 'Am', 'Dm', 'G'],
-    ['F', 'G', 'C', 'Am'], ['F', 'G', 'Am', 'C'], ['F', 'G', 'Em', 'Am'], ['F', 'C', 'Am', 'G'], ['Am', 'C', 'F', 'G'], ['Am', 'C', 'Dm', 'G'], ['Am', 'G', 'F', 'G'],
-    ['Am', 'Em', 'F', 'G'], ['Am', 'F', 'C', 'G'], ['Dm', 'G', 'C', 'Am'], ['Dm', 'G', 'Am', 'C'], ['Dm', 'G', 'Em', 'Am'], ['Em', 'Am', 'F', 'G'], ['Em', 'Am', 'Dm', 'G']];
   function rnd(n) { return Math.floor(Math.random() * n); }
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
-  function weightedPick(items, n) {   // 가중치 비례 비복원 추출(chord-combo.js _comboV2WeightedPick)
-    const pool = items.slice(), out = [];
-    while (out.length < n && pool.length) {
-      let r = Math.random() * pool.reduce(function (a, x) { return a + x.w; }, 0), i = 0;
-      while (i < pool.length - 1 && r >= pool[i].w) { r -= pool[i].w; i++; }
-      out.push(pool.splice(i, 1)[0]);
-    }
-    return out;
-  }
-  function makePair(used) {
-    let pick, key, guard = 0;
-    do {
-      pick = weightedPick(DIA, Math.random() < PAIR3_RATE ? 3 : 4);
-      if (pick.length > 3 && pick.some(function (x) { return x.only3; })) {   // 4개짜리에 VIIdim이 뽑히면 나머지 중 하나를 빼서 3개로
-        const rest = pick.filter(function (x) { return !x.only3; });
-        pick.splice(pick.indexOf(rest[rnd(rest.length)]), 1);
-      }
-      key = pick.map(function (x) { return x.deg; }).sort().join();
-    } while (used.indexOf(key) >= 0 && ++guard < 50);
-    used.push(key);
-    return { type: 'pair', left: shuffle(pick.map(function (x) { return x.deg; })), right: shuffle(pick.map(function (x) { return x.deg; })) };   // 왼쪽(코드 이름)·오른쪽(도수) 순서를 따로 섞음
-  }
-  function makeFill(prev) {
-    const cands = PROGS.filter(function (p) { return p !== prev.p; });
-    const prog = cands[rnd(cands.length)];
-    prev.p = prog;
-    const distinct = prog.filter(function (c, i) { return prog.indexOf(c) === i; }).map(diaByChord);
-    const ans = weightedPick(distinct, 1)[0];
-    const spots = [];
-    prog.forEach(function (c, i) { if (c === ans.chord) spots.push(i); });
-    const reverse = Math.random() < REVERSE_RATE;
-    const val = function (x) { return reverse ? x.deg : x.chord; };
-    const wrong = shuffle(DIA.filter(function (x) { return x !== ans; })).slice(0, 2).map(val);
-    return { type: 'fill', prog: prog.slice(), target: spots[rnd(spots.length)], reverse: reverse, answer: val(ans), choices: shuffle(wrong.concat([val(ans)])) };
-  }
   function makeQuestions(star) {
     const n = QZ_STAR_N[star], nPair = n % 2 ? (n - 1) / 2 + rnd(2) : n / 2;
     const kinds = shuffle(Array.from({ length: n }, function (_, k) { return k < nPair ? 'pair' : 'fill'; }));
     const used = [], prev = { p: null };
-    const qs = kinds.map(function (k) { return k === 'pair' ? makePair(used) : makeFill(prev); });
+    const qs = kinds.map(function (k) { return k === 'pair' ? H.mkPair(used) : H.mkBlank(prev); });
     const nD = Math.round(n * QZ_D_RATE[star]);
     qs.forEach(function (q, i) { q.key = i >= n - nD ? 'D' : 'C'; });   // C key는 앞, D key는 뒤로 확실히 나눔(사용자 지정 2026-11-17). 유형 순서는 kinds에서 이미 섞임
     return J.noRepeat(qs, function (q) { return q.key === 'D' ? 1 : 0; });   // rank = key — 같은 문제 피하려고 옮길 때도 C/D 경계를 넘지 않음   // 같은 문제가 바로 다음에 나오지 않게(엔진 noRepeat — 전 노드 공통)
   }
-  // 도수 표기 — 로마숫자 크게 + 퀄리티(m·dim) 작게(chord-combo.js _comboV2RomanHtml과 같은 마크업, CSS .rm .rn .rq 공용)
-  function roman(deg) { const m = /^([IV]+)(.*)$/.exec(deg); return '<span class="rm"><span class="rn">' + m[1] + '</span>' + (m[2] ? '<span class="rq">' + m[2] + '</span>' : '') + '</span>'; }
   // 화면 표시용 코드 이름 — 문제 데이터(C key 이름)를 그 문제의 key로(같은 도수 자리). key가 없는 예전 저장분은 C
   function nm(c, key) { return key === 'D' ? D_NAMES[C_NAMES.indexOf(c)] : c; }
-  function fmt(v, reverse, key) { return reverse ? roman(v) : nm(v, key); }
-  const VOICINGS_D = {   // D key 다이어토닉 소리(줄 6→1, -1 = 안 침) — 열쇠는 같은 도수의 C key 이름(D·Em·F#m·G·A·Bm·C#dim)
-    C: [-1, -1, 0, 2, 3, 2], Dm: [0, 2, 2, 0, 0, 0], Em: [2, 4, 4, 2, 2, 2], F: [3, 2, 0, 0, 0, 3],
-    G: [-1, 0, 2, 2, 2, 0], Am: [-1, 2, 4, 4, 3, 2], Bdim: [-1, 4, 5, 6, 5, -1],
-  };
-  function degOfChord(c) { return diaByChord(c).deg; }
 
   // ── 소리 — 정답(상승)·오답(하강) 벨: 리하모니(chord-combo.js comboPlaySound)와 같은 소리 ──
   // ── 화면 — 리하모니 문제 화면(#combo-view-quiz-v2) 틀: 헤드(타이틀 + 오답풀기 배지) / 본문 / 하단 버튼 ──
+  const H = window.JQuizTypes.diatonic({ keys: 'triad', blankType: 'fill' });   // 다이어토닉 짝짓기·빈칸 = 공용 유형(journey-quiz-types.js)
   const QZ_TITLES = { pair: '같은 짝끼리 이어주세요', fill: '빈칸에 알맞은 코드를 배치하세요', fillRev: '빈칸에 알맞은 도수를 배치하세요' };   // 리하모니 COMBO_V2_TYPE_META·빈칸형 타이틀과 같은 문구
-  // 안내 카드 — 리하모니 _comboV2BuildInfoCard와 같은 2줄(앞 문구의 "C key"만 진하게). speaker = 좌상단 스피커(빈칸형)
-  function infoCard(head, tail, speaker) {
-    return '<div class="combo-v2-info-card cd-card">' + (speaker ? '<button type="button" class="combo-v2-speaker" aria-label="코드 진행 듣기"><i data-lucide="volume-2"></i></button>' : '') +
-      '<p class="combo-v2-info-text"><span>' + head.replace(/^(\S+ key)/, '<strong>$1</strong>') + '</span><span>' + tail + '</span></p></div>';
-  }
   // ── 소리 — 빈칸형 정답 진행(안내 카드 스피커, 문제 진입 후 자동 1회). 리하모니 comboV2PlayProgression과 같은 빠르기(120 BPM, 코드당 2박)
-  //  하드컷(CLAUDE.md 0-7): 문제 전환(render)·제출(채점)·다시 풀기·오답풀이 진입·완주·이탈. 스피커를 다시 누르면 멈춤. 예약은 세대 번호로 무시
-  const PLAY_STEP_SEC = 60 / 120 * 2, AUTOPLAY_MS = 250;
-  const play = { gen: 0, on: false, timer: null, auto: null };
   function stopSound() {
-    play.gen++;
-    clearTimeout(play.timer); clearTimeout(play.auto);
-    play.timer = play.auto = null;
-    play.on = false;
-    document.querySelectorAll('#jq-content .combo-v2-speaker.is-playing').forEach(function (el) { el.classList.remove('is-playing'); });
+    H.stop();
     if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();
   }
-  function playProg() {
-    if (play.on) { stopSound(); return; }
-    const it = cur();
-    if (!qz || it.type !== 'fill' || typeof GuitarAudio === 'undefined') return;
-    const names = it.prog.map(function (c, i) { return i === it.target && !it.reverse ? it.answer : c; });   // 반대 문제는 칸이 코드 이름 그대로
-    const gen = ++play.gen;
-    Promise.resolve().then(function () { return GuitarAudio.resume && GuitarAudio.resume(); }).then(function () { return GuitarAudio.ready && GuitarAudio.ready(); }).catch(function () {}).then(function () {
-      if (gen !== play.gen || !qz || qz.quit || qz.over || cur() !== it) return;   // 기다리는 사이 정리·이탈·문제 전환
-      const t0 = Tone.now() + 0.08;
-      S.sequence(names.map(function (c, i) { return { m: fretsToMidis((it.key === 'D' ? VOICINGS_D : VOICINGS)[c]), at: i * PLAY_STEP_SEC, dur: PLAY_STEP_SEC * 0.92, rel: 0.35 }; }), t0, S.quizOut);
-      play.on = true;
-      const btn = $('jq-content').querySelector('.combo-v2-speaker');
-      if (btn) btn.classList.add('is-playing');
-      play.timer = setTimeout(function () {   // 정상 종료: 소리는 이미 페이드로 끝남 → 상태만 되돌림
-        play.on = false; play.timer = null;
-        if (btn) btn.classList.remove('is-playing');
-      }, names.length * PLAY_STEP_SEC * 1000 + 400);
-    });
-  }
 
-  let pairSel = null, pairs = [], fillSel = null;
   function render() {
-    pairSel = null; pairs = []; fillSel = null;
     const it = cur(), box = $('jq-content');
     $('jq-review-badge').hidden = qz.phase !== 'review';
-    if (it.type === 'pair') {
-      $('jq-title').textContent = QZ_TITLES.pair;
-      const col = function (side) {
-        return '<div class="combo-v2-pair-col" data-side="' + side + '">' + it[side].map(function (d) {
-          return '<button type="button" class="combo-v2-pair-card cd-card" data-pair="' + d + '">' + (side === 'left' ? nm(DIA.filter(function (x) { return x.deg === d; })[0].chord, it.key) : roman(d)) + '</button>';
-        }).join('') + '</div>';
-      };
-      box.innerHTML = infoCard((it.key || 'C') + ' key 다이어토닉 코드를', '짝지어 주세요') + '<div class="combo-v2-pairs jq-pairs">' + col('left') + col('right') + '</div>';
-      box.querySelector('.jq-pairs').addEventListener('click', function (e) { const c = e.target.closest('.combo-v2-pair-card'); if (c && !c.classList.contains('is-ok')) pairTap(c); });   // 오답풀이 재도전 중 맞힌 짝은 그대로
-    } else {
-      $('jq-title').textContent = it.reverse ? QZ_TITLES.fillRev : QZ_TITLES.fill;
-      // 보통: 칸에 코드 이름 / 아래 도수 힌트. 반대: 칸에 도수 / 아래 코드 이름 힌트(chord-combo.js _comboV2SwBuild)
-      const blanks = it.prog.map(function (c, i) {
-        const t = i === it.target, deg = degOfChord(c);
-        return '<div class="combo-v2-blank ' + (t ? 'is-target' : 'is-fixed') + '"><div class="combo-v2-blank-slot">' + (t ? '' : '<span class="combo-v2-fixed-text">' + (it.reverse ? roman(deg) : nm(c, it.key)) + '</span>') + '</div>' +
-          '<div class="combo-v2-blank-deg' + (it.reverse ? ' is-chord' : '') + '">' + (it.reverse ? nm(c, it.key) : roman(deg)) + '</div></div>';
-      }).join('');
-      box.innerHTML = infoCard((it.key || 'C') + ' key 다이어토닉 코드에서', it.reverse ? '빈칸에 알맞은 도수를 채워주세요' : '빈칸에 알맞은 코드를 채워주세요', true) +
-        '<div class="combo-v2-blanks-wrap"><div class="combo-v2-blanks" id="jq-blanks">' + blanks + '</div></div>' +
-        '<div class="combo-v2-choices" id="jq-choices">' + it.choices.map(function (v) { return '<button type="button" class="combo-v2-chip combo-v2-chip--choice cd-card" data-v="' + v + '">' + fmt(v, it.reverse, it.key) + '</button>'; }).join('') + '</div>';
-      if (window.lucide) lucide.createIcons();
-      box.querySelector('.combo-v2-speaker').addEventListener('click', playProg);
-      $('jq-choices').addEventListener('click', function (e) { const b = e.target.closest('.combo-v2-chip--choice'); if (b) fillChoose(b); });
-      play.auto = setTimeout(function () { play.auto = null; if (qz && !qz.judged && cur() === it) playProg(); }, AUTOPLAY_MS);   // 문제 진입 후 자동 1회(리하모니 COMBO_V2_AUTOPLAY_MS)
-    }
+    $('jq-title').textContent = it.type === 'fill' && it.reverse ? QZ_TITLES.fillRev : QZ_TITLES[it.type];
+    H.render(it, box);
     qBtn('제출하기', false);
   }
 
   // ── 피크 — 답할 때 1개 차감(사용자 지정 2026-11-12: 문제가 나올 때가 아니라 답을 낼 때. 진입만으로는 빠지지 않음) ──
-  // ① 짝 맞추기 — 리하모니 연결형과 같은 조작: 카드 탭 → 반대편 카드 탭 = 짝, 짝인 카드를 다시 탭하면 풀림. 다 짝지으면 제출
-  const PAIR_COLORS = ['var(--icon-blue)', 'var(--icon-purple)', 'var(--icon-yellow)', 'var(--icon-pink)'];   // 리하모니 COMBO_V2_PAIR_COLORS
-  function pairTap(card) {
-    if (qz.judged) return;
-    if (typeof _playConfirmSfx === 'function') _playConfirmSfx();
-    const side = function (c) { return c.parentNode.dataset.side; };
-    const ex = pairs.find(function (p) { return p.a === card || p.b === card; });
-    if (ex) {
-      [ex.a, ex.b].forEach(function (c) { c.classList.remove('is-paired'); c.style.removeProperty('--pair-c'); });
-      pairs.splice(pairs.indexOf(ex), 1);
-    } else if (pairSel && side(pairSel) !== side(card)) {
-      const used = pairs.map(function (p) { return p.color; });
-      const color = PAIR_COLORS.find(function (c) { return used.indexOf(c) < 0; }) || PAIR_COLORS[0];
-      const a = side(card) === 'left' ? card : pairSel, b = a === card ? pairSel : card;
-      [a, b].forEach(function (c) { c.classList.remove('is-sel'); c.classList.add('is-paired'); c.style.setProperty('--pair-c', color); });
-      pairs.push({ a: a, b: b, color: color });
-      pairSel = null;
-    } else {
-      if (pairSel) pairSel.classList.remove('is-sel');
-      pairSel = card;
-      card.classList.add('is-sel');
-      return;
-    }
-    if (pairSel) { pairSel.classList.remove('is-sel'); pairSel = null; }
-    qBtn('제출하기', pairs.length === cur().left.length);
-  }
-  function pairJudge() {
-    let all = true;
-    pairs.forEach(function (p) {
-      const ok = p.a.dataset.pair === p.b.dataset.pair;
-      if (!ok) all = false;
-      [p.a, p.b].forEach(function (c) { c.classList.remove('is-paired'); c.classList.add(ok ? 'is-ok' : 'is-ng'); });
-    });
-    $('jq-content').querySelector('.jq-pairs').classList.add('is-locked');
-    verdict(all);
-  }
-  // ② 빈칸 — 보기를 탭하면 빈칸에 칩이 바로 들어감(다른 보기 = 선택 변경), 제출하기로 채점(리하모니 교체형·빈칸형과 같음)
-  function fillTarget(popped) {
-    const it = cur(), slot = $('jq-blanks').querySelector('.is-target .combo-v2-blank-slot');
-    slot.innerHTML = fillSel == null ? '' : '<div class="combo-v2-chip cd-card' + (popped ? ' combo-block--pop' : '') + '">' + fmt(fillSel, it.reverse, it.key) + '</div>';
-  }
-  function fillChoose(b) {
-    if (qz.judged || b.classList.contains('is-miss') || b.dataset.v === fillSel) return;   // 오답풀이에서 이미 틀린 보기는 다시 못 고름
-    if (typeof _playConfirmSfx === 'function') _playConfirmSfx();
-    fillSel = b.dataset.v;
-    $('jq-choices').querySelectorAll('.combo-v2-chip--choice').forEach(function (c) { c.classList.toggle('is-sel', c === b); });
-    fillTarget(true);
-    qBtn('제출하기', true);
-  }
-  function fillJudge() {
-    const it = cur(), ok = fillSel === it.answer;
-    const chip = $('jq-blanks').querySelector('.is-target .combo-v2-chip');
-    if (chip) chip.classList.add(ok ? 'is-ok' : 'is-ng');
-    const deg = $('jq-blanks').querySelector('.is-target .combo-v2-blank-deg');   // 채점 후 정답 도수를 칩 색과 같은 색으로(반대 문제는 코드 이름 힌트 색만)
-    if (deg) { if (!it.reverse) deg.innerHTML = roman(degOfChord(it.answer)); deg.classList.add(ok ? 'is-ok' : 'is-ng'); }
-    $('jq-choices').classList.add('is-locked');
-    verdict(ok);
-  }
-  // 오답풀이 재도전(CLAUDE.md 0-8) — 같은 화면에서: 연결형은 맞힌 짝을 남기고 틀린 짝만 풀림(표시 없음), 빈칸형은 틀린 보기를 연한 오답색으로 막고 빈칸을 비움
-  function retry() {
-    stopSound();
-    const it = cur();
-    if (!$('jq-content').querySelector(it.type === 'pair' ? '.jq-pairs' : '#jq-blanks')) { K.api.render(); return; }   // 이어 풀기로 막 들어옴(화면이 없음) — 같은 문제를 새로 그림
-    qz.judged = false;
-    qz.canRetry = false;
-    if (it.type === 'pair') {
-      pairs = pairs.filter(function (p) {
-        if (p.a.dataset.pair === p.b.dataset.pair) return true;
-        [p.a, p.b].forEach(function (c) { c.classList.remove('is-ng'); c.style.removeProperty('--pair-c'); });
-        return false;
-      });
-      $('jq-content').querySelector('.jq-pairs').classList.remove('is-locked');
-    } else {
-      $('jq-choices').querySelectorAll('.combo-v2-chip--choice').forEach(function (b) { if (b.dataset.v === fillSel) { b.classList.remove('is-sel'); b.classList.add('is-miss'); } });
-      fillSel = null;
-      $('jq-choices').classList.remove('is-locked');
-      const deg = $('jq-blanks').querySelector('.is-target .combo-v2-blank-deg');   // 채점 때 채운 정답 도수를 원래 힌트로(정답이 남지 않게)
-      if (deg) { deg.classList.remove('is-ok', 'is-ng'); if (!it.reverse) deg.innerHTML = roman(degOfChord(it.prog[it.target])); }
-      fillTarget(false);
-    }
-    qBtn('제출하기', false);
-  }
 
 
   // ── 오버레이 — 리하모니 화성학(chord-combo.js)과 같은 시스템: 오답풀이 안내 / 완주(트로피·칭찬·색종이) ──
@@ -568,9 +373,8 @@
       make: function (star) {  return makeQuestions(star); },
       render: function () { render(); },
       title: function (it) { return QZ_TITLES[it.type]; },
-      submit: function () { const it = cur(); stopSound(); if (it.type === 'pair') pairJudge();
-      else if (fillSel != null) fillJudge(); },
-      retry: function () { retry(); },
+      submit: function () { H.submit(cur()); },
+      retry: function () { H.retry(); },
       stop: stopSound, stopCuts: true,
     });
   }
