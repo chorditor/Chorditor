@@ -6696,6 +6696,7 @@ canvas {
   color: var(--text-primary);
 }
 .dm-cal {
+  min-height: calc(var(--acc-cell-size) + 4px);   /* 조회 실패로 칸이 없어도 달력 자리 유지 */
   --acc-cell-size: 44px;
   margin-top: var(--space-3);
   touch-action: pan-x pan-y;   /* 달력 위에서 시작한 세로 스와이프도 페이지가 스크롤되게(기본 pan-x는 막음) */

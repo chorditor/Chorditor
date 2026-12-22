@@ -4742,13 +4742,14 @@ async function advanceAttendance(onDone) {
 async function loadAttendanceState() {
   const _s = await _freshSession();
   const token = _s?.access_token || null, userId = _s?.user?.id || null;
-  let day, last, makeup, amonth;
+  let day, last, makeup, amonth, failed = false;
   if (token && userId) {
     try {
       const resp = await fetch(
         `${SUPABASE_URL}/rest/v1/subscriptions?user_id=eq.${userId}&select=att_day,att_last_date,att_makeup_left,att_month`,
         { headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${token}` } }
       );
+      failed = !resp.ok;
       if (resp.ok) {
         const rows = await resp.json();
         if (rows.length) {
@@ -4758,8 +4759,10 @@ async function loadAttendanceState() {
           amonth = rows[0].att_month == null ? null : rows[0].att_month;
         }
       }
-    } catch (_) {}
+    } catch (_) { failed = true; }
   }
+  // 로그인 상태의 조회 실패는 "0칸"이 아니라 "모름" — 로그인 유저의 출석은 기기에 저장하지 않아 기기 값을 쓰면 도장이 사라져 보인다
+  if (failed) return { failed: true };
   if (day == null) {
     const a = _localAttGet();
     day = a.day; last = a.last; makeup = a.makeup; amonth = a.month;
@@ -4809,7 +4812,8 @@ function dmTier() { return Math.max(0, PERSONA_STAGES.indexOf(getUserPersona()))
 // 첫 접속은 홈보다 이 페이지가 먼저 열려서, 새 기기·재설치·다른 기기에서의 승급 직후엔 로컬 값(기본 unboxing)이 낡았을 수 있다.
 // setUserPersona()는 DB에 되쓰기하므로 쓰지 않고 로컬에만 반영. 비로그인·실패·3초 초과는 로컬 값 그대로.
 async function dmSyncPersona() {
-  const { token, userId } = getStoredAuth();
+  const session = await _freshSession();   // 앱을 1시간 넘게 켜 둔 뒤에도 만료된 토큰을 보내지 않게
+  const token = session?.access_token, userId = session?.user?.id;
   if (!token || !userId) return;
   const ctl = new AbortController();
   const timer = setTimeout(function () { ctl.abort(); }, 3000);
@@ -4866,11 +4870,12 @@ async function dmEnsureAttended() {
     const res = await advanceAttendance();
     if (!res) throw new Error('attendance_rpc_failed');   // 서버에 안 찍힘 → 아래 catch가 되돌려 다음 기회에 재시도
     const t = dmLoad();
+    if (t.date !== s.date) return;   // 기다리는 사이 날짜가 바뀜 — 어제 도장을 오늘 상태에 적지 않음
     t.stamp = res ? { day: res.day, advanced: !!res.advanced, reward: res.reward || 0, seen: false } : null;
     dmSave(t);
     if (typeof analytics !== 'undefined') analytics.track('daily_mission_attended', { day: res && res.day, advanced: !!(res && res.advanced), persona: getUserPersona() });
   } catch (_) {
-    const t = dmLoad(); t.attended = false; dmSave(t);   // 실패하면 다음 기회(다음 완료·페이지 진입)에 다시 시도
+    const t = dmLoad(); if (t.date !== s.date) return; t.attended = false; dmSave(t);   // 실패하면 다음 기회(다음 완료·페이지 진입)에 다시 시도
   }
 }
 
@@ -4883,6 +4888,7 @@ async function dmSyncServer() {
     const r = await _peakRpc('sync_daily_mission', { p_done: done, p_play_sec: Math.floor(s.play || 0) });
     if (!r || !r.ok) return false;
     const t = dmLoad();   // 응답을 기다리는 사이에 바뀌었을 수 있어 다시 읽어서 병합
+    if (t.date !== s.date || (r.date && r.date !== s.date)) return false;   // 날짜가 바뀐 뒤 온 답은 버림(어제 미션이 오늘 것이 되지 않게)
     (r.done || []).forEach(function (k) { if (DM_KINDS.indexOf(k) >= 0) t.done[k] = true; });
     t.play = Math.max(t.play || 0, r.play_sec || 0);
     if (t.play >= DM_PLAY_GOAL_SEC) t.done.play = true;
