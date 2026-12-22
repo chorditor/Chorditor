@@ -104,12 +104,12 @@ const doc = {
 
 // ── 엔진 흉내(journey-lesson.js 값 그대로) ──
 const CAPTION_LEAD_MS = 500, AUTO_GAP_MS = 200, MIN_STEP_MS = 2000, CAPTION_GAP_MIN_MS = 2000, STEP_FAILSAFE_MS = 20000, LINE_MS = 1100, FADE_MS = 400, LEAD_MS = 220;
-function captionGapMs(text) { const n = String(text || '').replace(/<[^>]*>/g, '').replace(/\s+/g, '').length; return Math.min(2500, Math.max(1000, 400 + n * 35)); }   // 엔진 journey-lesson.js와 동일
+function captionGapMs(text) { const n = String(text || '').replace(/<[^>]*>/g, '').replace(/\s+/g, '').length; return Math.min(4000, Math.max(2000, 400 + n * 100)); }   // 엔진 journey-lesson.js와 동일
 const later = (fn, ms) => sched(fn, ms);
 const wait = (ms) => new Promise((r) => sched(r, ms));
 function capOf(s) {   // 엔진 stepCapMs와 동일
   if (s.seq) return Math.max(MIN_STEP_MS, (s.text.split('\n').length - 1) * LINE_MS + 700);
-  const gap = s.gap != null ? Math.min(2500, Math.max(1000, s.gap)) : captionGapMs(s.text);
+  const gap = s.gap != null ? Math.min(4000, Math.max(2000, s.gap)) : captionGapMs(s.text);
   return Math.max(CAPTION_LEAD_MS, gap - AUTO_GAP_MS);
 }
 function chainSteps(list) {
@@ -139,7 +139,7 @@ const spin = (el, apply, delay) => new Promise((res) => { const a1 = mkAnim({ du
 const J = {
   $: (id) => doc.getElementById(id), em: (s) => '<span class="lec-em">' + s + '</span>', an: (s) => s, wait, later, anim: (el, f, o) => mkAnim(o), fx, swap, spin, chainSteps,
   strum() {}, note() {}, piano() {}, audioT0: () => 0, songMix() {}, leadMs: () => LEAD_MS, skipping: () => false, EASE_IN: '', EASE_OUT: '', FADE_MS, CAPTION_LEAD_MS,
-  register: (id, d) => { J.def = d; }, setQuizBack() {}, goHome() {}, capLine() {}, now: () => now,
+  register: (id, d) => { J.def = d; }, setQuizBack() {}, goHome() {}, capLine() {}, zoomable() {}, now: () => now,
 };
 const GA = new Proxy({}, { get: (t, k) => (k === 'ready' || k === 'pianoReady' || k === 'resume' ? () => Promise.resolve() : () => {}) });
 const win = { JourneyLesson: J, innerWidth: 360, innerHeight: 760, devicePixelRatio: 1, addEventListener() {}, removeEventListener() {}, getComputedStyle: () => ({ opacity: '1', animationName: 'none', getPropertyValue: () => '' }), matchMedia: () => ({ matches: false, addEventListener() {} }) };

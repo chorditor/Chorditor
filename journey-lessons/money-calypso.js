@@ -52,9 +52,9 @@
   // 칼립소 소리 = 코드반주 훈련(chordplay-practice.js _masterTick) 값 그대로(사용자 지정 2026-11-16 — 고정 1초로 울리면 헛 스트로크 칸에서 저음이 중간에 끊김):
   //  스트로크마다 마디(코드) 끝까지 울림 → 코드가 바뀌는 순간 스스로 끝남 / 줄 사이 0.005초(STRUM_STROKE_SEC) / 끝 릴리스 0.1초(STRUM_NOTE_RELEASE) / 세기 보통(강세 없음 'orig')
   const TR_IV = 0.005, TR_REL = 0.1;
-  function hit(c, kind, mode, ms, tr) {
-    if (tr) { J.strum(strokeMidis(c, kind), J.audioT0(), ms / 1000, TR_REL, mode, TR_IV); return; }
-    J.strum(strokeMidis(c, kind), J.audioT0(), ms ? ms / 1000 + 0.05 : 1.0, 0.3, mode);
+  function hit(c, kind, mode, ms, tr, cut) {   // cut: 코드가 바뀔 때까지 남은 시간(초) — 바뀌는 순간 앞 코드를 끊음(엔진 chordCut)
+    if (tr) { J.strum(strokeMidis(c, kind), J.audioT0(), ms / 1000, TR_REL, mode, TR_IV, cut); return; }
+    J.strum(strokeMidis(c, kind), J.audioT0(), ms ? ms / 1000 + 0.05 : 1.0, 0.3, mode, null, cut);
   }
 
   // ── 주법 — s = 칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸(0부터), g = 굵은 구분선 간격(코드반주 훈련 strumGroupSize와 같은 값, 0 = 없음), cell = 한 칸 길이(ms) ──
@@ -87,7 +87,7 @@
     if (ch === 'U') return ['u3', 'weak', 0];
     return accOn ? [p.weak || 'w4', 'weak', 0] : ['all', undefined, 0];
   }
-  function play(p, i, accOn, name) { const s = strokeOf(p, i, accOn); if (s) hit(chords()[name], s[0], s[1], s[2], s[3]); }
+  function play(p, i, accOn, name, cut) { const s = strokeOf(p, i, accOn); if (s) hit(chords()[name], s[0], s[1], s[2], s[3], cut); }
 
   // ── 스트로크 기호 — D4(strum-play.js STRUM_ICON_DOWN/UP)와 같은 도형 ──
   const SVG_OPEN = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
@@ -287,7 +287,7 @@
     const p = PATS[sid], n = p.s.length;
     return loopTicks(p.cell, function (t) {
       const i = t % n, bar = Math.floor(t / n) % 4;
-      play(p, i, accOn, PROG[bar]);
+      play(p, i, accOn, PROG[bar], PROG[(bar + 1) % 4] === PROG[bar] ? null : (n - i) * p.cell / 1000);
       if (i === 0) sweepLater('n11-sg');
       const ka = Math.ceil(CAR_AHEAD / p.cell);   // 몇 칸 앞에서 예약할지(한 칸보다 길게 앞당길 수 있게)
       if (i === n - ka) { const nb = (bar + 1) % 4; later(function () { carGo(nb); }, Math.max(0, J.leadMs() + ka * p.cell - CAR_AHEAD)); }   // 다음 마디 코드로 캐러셀을 소리보다 조금 먼저 돌림(2026-11-21 사용자 지정)

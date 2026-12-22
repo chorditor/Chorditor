@@ -200,7 +200,7 @@
       const t0 = J.audioT0(), lead = J.leadMs(), SLOT = 750;
       for (let k = 0; k < 8; k++) {
         const i = k % 7;
-        J.strum(fretsToMidis(VOICINGS[C_NAMES[i]]), t0 + k * SLOT / 1000, k === 7 ? 1.7 : 0.72, k === 7 ? 1.0 : 0.4);
+        J.strum(fretsToMidis(VOICINGS[C_NAMES[i]]), t0 + k * SLOT / 1000, k === 7 ? 1.7 : 0.72, k === 7 ? 1.0 : 0.4, null, null, k === 7 ? null : SLOT / 1000);
         later(function () { hot(i); }, lead + k * SLOT);
       }
       later(function () { hot(-1); }, lead + 8 * SLOT + 400);
@@ -224,7 +224,7 @@
         const t0 = J.audioT0(), lead = J.leadMs(), BEAT_MS = SONG_BEAT * 1000;
         const syl = Array.prototype.slice.call(ly.querySelectorAll('.lec-syl'));
         SONG_CHORDS.forEach(function (ch) {
-          J.strum(fretsToMidis(VOICINGS[ch[0]]), t0 + ch[1] * SONG_BEAT, ch[2] * SONG_BEAT * 0.95, 0.6, 'weak');
+          J.strum(fretsToMidis(VOICINGS[ch[0]]), t0 + ch[1] * SONG_BEAT, ch[2] * SONG_BEAT * 0.95, 0.6, 'weak', null, ch[2] * SONG_BEAT);
           later(function () { hot(SONG_COL[ch[0]]); }, lead + ch[1] * BEAT_MS);
         });
         SONG_MELODY.forEach(function (m, i) {
@@ -496,7 +496,7 @@
     Promise.resolve().then(function () { return GuitarAudio.resume && GuitarAudio.resume(); }).then(function () { return GuitarAudio.ready && GuitarAudio.ready(); }).catch(function () {}).then(function () {
       if (gen !== play.gen || !qz || qz.quit || qz.over || cur() !== it) return;   // 기다리는 사이 정리·이탈·문제 전환
       const t0 = Tone.now() + 0.08;
-      names.forEach(function (c, i) { GuitarAudio.strumAt(fretsToMidis((it.key === 'D' ? VOICINGS_D : VOICINGS)[c]), 0.012, t0 + i * PLAY_STEP_SEC, PLAY_STEP_SEC * 0.92, 0.35); });
+      names.forEach(function (c, i) { const d = J.chordCut(PLAY_STEP_SEC * 0.92, 0.35, i < names.length - 1 ? PLAY_STEP_SEC : null); GuitarAudio.strumAt(fretsToMidis((it.key === 'D' ? VOICINGS_D : VOICINGS)[c]), 0.012, t0 + i * PLAY_STEP_SEC, d[0], d[1]); });
       play.on = true;
       const btn = $('jq-content').querySelector('.combo-v2-speaker');
       if (btn) btn.classList.add('is-playing');

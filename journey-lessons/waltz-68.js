@@ -49,7 +49,7 @@
     return order.filter(function (s) { return c.frets[s] !== null; }).map(function (s) { return OPEN_MIDI[s] + c.frets[s]; });
   }
   // ms: 강세가 다음 강세까지 울릴 길이(D4·D9와 같은 이유 — 약박에서 안 치는 저음이 중간에 '뚝' 끊기지 않게). 0이면 1초
-  function hit(c, kind, mode, ms) { J.strum(strokeMidis(c, kind), J.audioT0(), ms ? ms / 1000 + 0.05 : 1.0, 0.3, mode); }
+  function hit(c, kind, mode, ms, cut) { J.strum(strokeMidis(c, kind), J.audioT0(), ms ? ms / 1000 + 0.05 : 1.0, 0.3, mode, null, cut); }   // cut: 코드가 바뀔 때까지 남은 시간(초) — 바뀌는 순간 앞 코드를 끊음(엔진 chordCut)
 
   // ── 주법 — s = 칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸(0부터), g = 굵은 구분선 간격(코드반주 훈련 strumGroupSize와 같은 값, 0 = 없음), cell = 한 칸 길이(ms) ──
   //  이 노드(사용자 지정 2026-11-16): w3 = 3/4 DDD / w6 = 3/4 D-DUDU / s6 = 6/8 DDD DDD / s12 = 6/8 D--UDUD--UDU(2026-11-21 변경)
@@ -296,7 +296,10 @@
           b = ct / CPU;
           let st = strokeOf(p, i, true);
           if (st && i % CPU === 0 && cfg.ch[m][u] !== '-' && exAcc(u)) st = ['all', 'acc', (BAR - i) * cell];   // 예외 강세(다음 마디 첫 칸까지 울림)
-          if (st) hit(chords()[cfg.ch[m][chordAt(m, u)]], st[0], st[1], st[2]);
+          const chAt = function (x) { x %= TOTAL * CPU; const mm = Math.floor(x / BAR); return cfg.ch[mm][chordAt(mm, Math.floor(x % BAR / CPU))]; };
+          let toChange = 1;   // 코드가 바뀔 때까지 칸 수
+          while (toChange < 2 * BAR && chAt(ct + toChange) === chAt(ct)) toChange++;
+          if (st) hit(chords()[chAt(ct)], st[0], st[1], st[2], toChange * cell / 1000);
           if (i === 0) sweepLater(cfg.grid);
           pianoAt(b, true);   // 못갖춘마디 음은 반복 땐 마지막 마디 끝에
         }

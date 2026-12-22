@@ -49,7 +49,7 @@
   }
   // beats: 강박이 다음 강박까지 울릴 박 수(강약 패턴). 약박에서 안 치는 줄(5·6번줄 저음)이 1초 고정 길이로 둘째 박 중간에 사라져 강박이 '뚝' 끊기던 문제(사용자 지적 2026-11-15).
   //  약박이 다시 치는 줄은 같은 음 재타격 때 엔진(guitar-audio.js _doStrum)이 앞 음을 풀어 줌 — 길게 잡아도 겹쳐 쌓이지 않음
-  function hit(c, kind, mode, beats) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode); }
+  function hit(c, kind, mode, beats, cut) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode, null, cut); }   // cut: 코드가 바뀔 때까지 남은 시간(초) — 바뀌는 순간 앞 코드를 끊음(엔진 chordCut)
   function ring(id) { J.strum(strokeMidis(chords()[id], 'all'), J.audioT0(), 2.2, 1.0); }   // 코드 소리 한 번(길게)
 
   // ── 다이어그램 — 't' 전환 층(큰 것, 점 4개는 DOM으로 캔버스 위에 겹침 — D4와 같음). 작은 별 층은 A·D·E 세 개를 전환 없이 나란히(점까지 캔버스에 그림, 사용자 지정) ──
@@ -211,6 +211,7 @@
       '<div class="jl-layer jl-rise n4-full n5-song" id="n8-song"><div class="n4-stack"><div class="n4-dz n5-dzs">' + trioHtml(TRIO) + '</div><div class="n4-sz">' + scoreHtml() + '</div></div></div>' +
       '</div>';
     snapDiag('t', 'F'); paintTrio();
+    J.zoomable(stage.querySelector('#n8-song .n5-trio'), function (cv, id, w) { drawV(cv, chords()[id], w, true); }, FB_CX / VoicingCanvas.BASE_W);   // 다이어그램 터치 = 크게 보기
     $('n8-replay').addEventListener('click', replayRun);
     $('n8-sc').addEventListener('click', function (e) {
       const b = e.target.closest('.n5-m');
@@ -318,7 +319,10 @@
       //  법칙이 아니라 이 반주의 선택: 일반적으로 코드가 바뀔 때 강박으로 전환을 확실히 하지만 때에 따라 약박·업 스트로크도 씀(D5 강의 7번 칸에서 그렇게 설명)
       const strong = b % 4 === 0 || chordAt(b) !== chordAt(b - 1);
       const toNext = b % 4 === 0 && chordAt(b + 2) !== id ? 2 : 4 - b % 4;   // 다음 강박까지 박 수(코드가 바뀌는 3박째 강박 또는 다음 마디 첫 박)
-      if (strong) hit(chords()[id], 'all', 'acc', toNext); else hit(chords()[id], 'w4', 'weak');
+      let toChange = 1;   // 코드가 바뀔 때까지 박 수
+      while (toChange < 8 && chordAt((b + toChange) % SONG_BEATS) === id) toChange++;
+      const cut = toChange * BEAT_MS / 1000;
+      if (strong) hit(chords()[id], 'all', 'acc', toNext, cut); else hit(chords()[id], 'w4', 'weak', 0, cut);
       NOTES.forEach(function (nt) { if (nt.beat === b) J.piano(nt.midi, J.audioT0(), nt.len * BEAT_MS / 1000 * 0.95); });
       later(function () { if (alive()) songMark(b); }, J.leadMs());
       songTickAt = now;

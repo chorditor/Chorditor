@@ -103,7 +103,7 @@
     const t0 = J.audioT0(), lead = J.leadMs(), SLOT = 750, seq = C_NAMES.map(function (c, i) { return i === 4 ? five : c; });
     for (let k = 0; k < 8; k++) {
       const i = k % 7;
-      J.strum(fretsToMidis(VOICINGS[seq[i]]), t0 + k * SLOT / 1000, k === 7 ? 1.7 : 0.72, k === 7 ? 1.0 : 0.4);
+      J.strum(fretsToMidis(VOICINGS[seq[i]]), t0 + k * SLOT / 1000, k === 7 ? 1.7 : 0.72, k === 7 ? 1.0 : 0.4, null, null, k === 7 ? null : SLOT / 1000);
       later(function () { hot(i); }, lead + k * SLOT);
     }
     later(function () { hot(-1); }, lead + 8 * SLOT + 400);
@@ -642,7 +642,7 @@
     Promise.resolve().then(function () { return GuitarAudio.resume && GuitarAudio.resume(); }).then(function () { return GuitarAudio.ready && GuitarAudio.ready(); }).catch(function () {}).then(function () {
       if (gen !== play.gen || !qz || qz.quit || qz.over || cur() !== it) return;   // 기다리는 사이 정리·이탈·문제 전환
       const t0 = Tone.now() + 0.08, V = it.key === 'D' ? VOICINGS_D : VOICINGS;
-      names.forEach(function (c, i) { GuitarAudio.strumAt(fretsToMidis(V[c]), 0.012, t0 + i * PLAY_STEP_SEC, PLAY_STEP_SEC * 0.92, 0.35); });
+      names.forEach(function (c, i) { const d = J.chordCut(PLAY_STEP_SEC * 0.92, 0.35, i < names.length - 1 ? PLAY_STEP_SEC : null); GuitarAudio.strumAt(fretsToMidis(V[c]), 0.012, t0 + i * PLAY_STEP_SEC, d[0], d[1]); });
       play.on = true;
       const btn = $('jq-content').querySelector('.combo-v2-speaker');
       if (btn) btn.classList.add('is-playing');

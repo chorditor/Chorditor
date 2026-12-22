@@ -56,7 +56,7 @@
   // mode: 'acc' 강세 / 'weak' 약세 / 없음 = 원래 세기
   // beats: 강박이 다음 강박까지 울릴 박 수(강약 패턴). 약박에서 안 치는 줄(5·6번줄 저음)이 1초 고정 길이로 둘째 박 중간에 사라져 강박이 '뚝' 끊기던 문제(사용자 지적 2026-11-15).
   //  약박이 다시 치는 줄은 같은 음 재타격 때 엔진(guitar-audio.js _doStrum)이 앞 음을 풀어 줌 — 길게 잡아도 겹쳐 쌓이지 않음
-  function hit(c, kind, mode, beats, iv) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode, iv); }   // iv: 줄 사이 간격(초) — 생략 시 엔진 기본
+  function hit(c, kind, mode, beats, iv, cut) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode, iv, cut); }   // cut: 코드가 바뀔 때까지 남은 시간(초) — 바뀌는 순간 앞 코드를 끊음(엔진 chordCut)   // iv: 줄 사이 간격(초) — 생략 시 엔진 기본
   //  기호 설명용 느린 스트로크(2026-11-20 사용자 지정: 다운·업 방향의 느낌을 알 수 있게 6줄 전부, 속도만 느리게). 재생 경로는 코드반주 훈련(chordplay-practice.js)·4비트 연습과 같은 strumAt —
   //  줄 사이 간격(STRUM_STROKE_SEC 0.005초)만 키움. 엔진이 줄 간격을 ±50% 흔들므로 너무 크게 잡으면 들쭉날쭉(0.1초에서 그랬음)해서 0.04초
   const SLOW_IV = 0.04;
@@ -365,7 +365,8 @@
     return loadDrums().then(function () {   // 8비트 드럼(2026-11-20 사용자 지정 — 페이즈 5 다운·업 연습 둘 다)
       return loopTicks(BEAT_MS, function (n) {
         const b = Math.floor(n / 4) % 2, i = n % 4, id = seq[b], c = chords()[id];
-        if (kind === 'U') hit(c, 'u3', 'weak'); else if (i === 0) hit(c, 'all', 'acc', 4); else hit(c, 'w4', 'weak');
+        const cut = (4 - i) * BEAT_MS / 1000;   // 마디마다 코드가 바뀜
+        if (kind === 'U') hit(c, 'u3', 'weak', 0, null, cut); else if (i === 0) hit(c, 'all', 'acc', 4, null, cut); else hit(c, 'w4', 'weak', 0, null, cut);
         drumBeat(i);
         if (i === 0) sweepLater('n4-sgf');
         if (i === 3) later(function () { seqMove('f', seq[(b + 1) % 2], 0.4); }, BEAT_MS * 0.1);

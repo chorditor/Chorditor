@@ -26128,6 +26128,14 @@ svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }
 .n5-trio { display: flex; height: 100%; }   /* A·D·E 세 다이어그램 — 무대 폭 3등분, 전환 없음 */
 .n5-tc { flex: 1 1 0; min-width: 0; position: relative; }
 .n5-tc canvas { position: absolute; top: 0; left: 50%; display: block; }   /* 지판 가운데가 칸 가운데에 오도록 JS가 margin-left로 당김 */
+/* 여정 작은 별 — 다이어그램 크게 보기(journey-lesson.js zoomable, 2026-12-22): 누를 수 있는 줄 + 위쪽 12px 안내 + 화면 덮개 */
+.jl-zoomable .n5-tc { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.jl-zoom-hint { position: absolute; left: 0; right: 0; bottom: 100%; text-align: center; font: 400 12px/1.2 var(--font-family); letter-spacing: var(--tracking-base); color: var(--text-muted); pointer-events: none; transition: opacity 0.4s; }
+.jl-zoom-hint.is-seen { opacity: 0; }
+.jl-zoom { position: fixed; inset: 0; z-index: 310; touch-action: none; }
+.jl-zoom::before { content: ''; position: absolute; inset: 0; background: var(--bg); opacity: 0; transition: opacity 0.3s; }
+.jl-zoom.is-on::before { opacity: 0.88; }   /* 뒤 악보의 지금 코드 표시가 옅게 비침 — 노래는 계속 재생 */
+.jl-zoom canvas { position: absolute; display: block; transform-origin: 0 0; transition: transform 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
 /* 여정 D7 마이너 코드 — 장조에서 바뀌는 손가락 점만 파랑(JS morph·compare) / 정리 층 세 다이어그램의 반음 낮아진 자리 고리(Em은 손가락을 뗀 빈자리) */
 .n4-dot.n7-hot { background: var(--blue); }
 .jl-layer[id^="n7-"]:not(.is-on) { pointer-events: none; }   /* D7 — 안 보이는 비교 층(n7-cmp, 맨 위)이 터치를 받지 않게(§4-30) */

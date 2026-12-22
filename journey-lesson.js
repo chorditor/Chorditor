@@ -61,9 +61,10 @@
   const MIN_STEP_MS = 2000;     // 한 줄씩 뜨는 문구(seq)의 최소 시간에만 씀
   // 문구 시간(문구가 뜬 뒤 다음 문구가 뜨기까지) = 0.4초 + 글자당 35ms, 상한 1.5초 → 2026-12-22 하한 1초·상한 2.5초(아래)(사람은 글을 빨리 읽음 — 속도감 개선 2026-12-18, 사용자 지정. 이전: 1초 + 글자당 120ms, 2~6초).
   //  태그·공백 제외. 단계의 gap(노드가 지정한 간격)도 상한을 넘지 않음. 연출이 도는 문구는 연출이 끝날 때까지 떠 있음(상한은 글자만 있는 문구의 기다림)
-  //  하한 1초는 문구 선행(CAPTION_LEAD_MS) + 쉼(AUTO_GAP_MS) = 0.7초보다 길어서 글자만 있는 문구는 1초~2.5초
+  //  하한은 문구 선행(CAPTION_LEAD_MS) + 쉼(AUTO_GAP_MS) = 0.7초보다 길어서 글자만 있는 문구는 하한~상한
   //  2026-12-22 사용자 지정: 하한 1초·상한 2.5초(1.5초는 너무 빠르게 느껴짐) — 400 + 35ms × 글자 수를 [1000, 2500]으로 묶음(17자 이하 1초, 60자 이상 2.5초)
-  const CAPTION_GAP_BASE_MS = 400, CAPTION_GAP_PER_CHAR_MS = 35, CAPTION_GAP_MIN_MS = 1000, CAPTION_GAP_MAX_MS = 2500;
+  //  2026-12-22 사용자 지정(노드22 페이즈1처럼 글자만 있는 칸이 너무 빨랐음): 글자당 100ms, 하한 2초·상한 4초 — 400 + 100ms × 글자 수를 [2000, 4000]으로 묶음(16자 이하 2초, 36자 이상 4초)
+  const CAPTION_GAP_BASE_MS = 400, CAPTION_GAP_PER_CHAR_MS = 100, CAPTION_GAP_MIN_MS = 2000, CAPTION_GAP_MAX_MS = 4000;
   function clampGap(ms) { return Math.min(CAPTION_GAP_MAX_MS, Math.max(CAPTION_GAP_MIN_MS, ms)); }
   function captionGapMs(text) {
     const n = String(text || '').replace(/<[^>]*>/g, '').replace(/\s+/g, '').length;
@@ -213,10 +214,18 @@
 
   // ── 소리 ──
   function audioT0() { return Tone.now() + AUDIO_LEAD_S; }
-  function strum(midis, t, dur, rel, mode, iv) {   // mode: 'weak'이면 약한 세기(벨로시티 0.4~0.72, 기본은 0.45~1.0) / iv: 줄 사이 간격(초, 없으면 0.012 — D11 칼립소는 코드반주 훈련 값 0.005)
+  // 코드가 바뀌는 순간 앞 코드를 끊음(2026-12-22 사용자 지정) — 실제 기타도 코드를 바꾸는 찰나에 줄이 뮤트됨. 다음 코드까지 cut초 남은 음의 [길이, 릴리스]를 돌려줌.
+  //  예약한 음은 나중에 골라 끊을 수 없어(cutAt은 새 코드까지 막음) 칠 때 길이를 미리 줄임. 줄마다 조금씩 늦게 울리는 만큼(CHORD_CUT_LEAD) 일찍 놓아 마지막 줄도 다음 코드 전에 끝나게
+  const CHORD_CUT_LEAD = 0.06, CHORD_CUT_REL = 0.04;
+  function chordCut(dur, rel, cut) {
+    if (cut == null || dur + (rel || 0) + CHORD_CUT_LEAD <= cut) return [dur, rel];
+    return [Math.min(dur, Math.max(0.05, cut - CHORD_CUT_LEAD)), CHORD_CUT_REL];
+  }
+  function strum(midis, t, dur, rel, mode, iv, cut) {   // mode: 'weak'이면 약한 세기(벨로시티 0.4~0.72, 기본은 0.45~1.0) / iv: 줄 사이 간격(초, 없으면 0.012 — D11 칼립소는 코드반주 훈련 값 0.005) cut: 다음 코드로 바뀔 때까지 남은 시간(초, 없으면 안 끊음 — chordCut)
     if (fast()) return;
+    const d = chordCut(dur, rel, cut);
     L.sounded = true;
-    GuitarAudio.strumAt(midis, iv == null ? 0.012 : iv, t, dur, rel, mode);
+    GuitarAudio.strumAt(midis, iv == null ? 0.012 : iv, t, d[0], d[1], mode);
   }
   function note(midi, t, dur, rel) {
     if (fast()) return;
@@ -321,7 +330,7 @@
     qEl.classList.add('test-question--in');
   }
   // 칸의 문구 최소 시간 — 한 줄씩 뜨는 문구(seq)는 마지막 줄이 다 뜬 뒤에야 다음으로 / gap: 여정 추가(단계별 문구 간격) /
-  //  문구가 있는 단계는 다음 문구(자동 진행 간격 AUTO_GAP_MS 뒤)가 문구 시간(captionGapMs, 하한 1초·상한 2.5초) 뒤에 뜨도록 — 묶음(chainSteps)의 중간 문구가 씀. goGroup과 진행 바 칸 길이(register)가 같이 씀
+  //  문구가 있는 단계는 다음 문구(자동 진행 간격 AUTO_GAP_MS 뒤)가 문구 시간(captionGapMs, 하한 2초·상한 4초) 뒤에 뜨도록 — 묶음(chainSteps)의 중간 문구가 씀. goGroup과 진행 바 칸 길이(register)가 같이 씀
   function stepCapMs(st) {
     if (st.seq) return Math.max(MIN_STEP_MS, (st.text.split('\n').length - 1) * LINE_MS + 700);
     const gap = st.gap != null ? clampGap(st.gap) : captionGapMs(st.text);   // 노드가 정한 간격도 하한·상한 안으로
@@ -373,7 +382,7 @@
         if (tok !== L.tok || gen !== L.gen || L.step !== i) return;
         if (hasPbar()) {   // 단계가 끝나면 마커를 이 칸의 끝(세로선)에 멈춤(예측 길이와 달라도 맞춤) + 끝까지 들은 단계로 기록
           const end = segRange(i)[1];
-          pbarFreeze(); pbarSet(end, fast() ? 0 : 200); pbarDivs(end);   // > 로 건너뛰었으면 다른 이동처럼 한 번에, 평소엔 남은 틈만 짧게
+          pbarFreeze(); pbarSet(end, fast() || Date.now() - (L.pbarSkipAt || 0) < 100 ? 0 : 200); pbarDivs(end);   // > 로 건너뛰었으면 다른 이동처럼 한 번에, 평소엔 남은 틈만 짧게
           if (i > L.heard) { L.heard = i; heardSave(L.ch, i); }
           pbarNav();
         }
@@ -435,6 +444,18 @@
     const fill = $('lec-pbar-fill'), tw = $('lec-pbar-track').getBoundingClientRect().width;
     pbarSet(tw ? fill.getBoundingClientRect().width / tw : 0, 0);
   }
+  // 화면 터치로 당긴 시간(ms)만큼 마커를 즉시 앞으로 옮기고, 남은 길이는 평소 속도로 이어 참(2026-12-22 사용자 지정).
+  //  예전엔 문구만 당겨지고 마커는 원래 속도로 가다가 칸이 끝날 때 남은 길이를 한꺼번에 뛰었음 — 재생 위치와 화면 표시가 따로 움직임
+  function pbarAdvance(ms) {
+    if (!hasPbar() || L.step < 0 || L.group < 0) return;
+    const r = segRange(L.step), len = r[1] - r[0], dur = LECTURES[L.ch].durs[L.step];
+    if (!(dur > 0) || !(len > 0)) return;
+    const tw = $('lec-pbar-track').getBoundingClientRect().width, now = tw ? $('lec-pbar-fill').getBoundingClientRect().width / tw : r[0];
+    const f = Math.min(r[1], Math.max(r[0], now) + len * ms / dur);
+    pbarSet(f, 0);
+    if (f < r[1]) pbarSet(r[1], dur * (r[1] - f) / len);
+    L.pbarSkipAt = Date.now();
+  }
   // 지금 페이즈의 칸(경계 세로선 + 터치 영역)을 새로 그림
   function pbarBuild() {
     const ids = LECTURES[L.ch].groups[L.group];
@@ -488,7 +509,65 @@
   }
   // 노드가 엔진 밖에서 따로 돌리는 소리(D15 자유 연주 반주 — BackingTrack의 드럼·베이스·피아노, 자체 타이머)를 엔진의 하드컷 지점에서 같이 끊음.
   //  노드 register의 onCut(멱등이어야 함). 하드컷 지점 = 칸 이동(advance)·이동/다시 시작(halt)·건너뛰기(skipGroup)·닫기/이탈(close). 앱 전환 일시정지는 오디오 시계가 멈춰 함께 멈춤(lecAudioClock)
+  // ── 다이어그램 확대(2026-12-22 사용자 지정, 작은 별 화면) — 위의 작은 코드 다이어그램을 누르면 그 그림이 제자리에서 화면 가운데로 커짐. 아무 데나 누르면 제자리로.
+  //  강의·노래는 계속 진행(사용자 지정). 덮개는 body에 붙여 누른 터치가 강의(문구 당기기·마디 터치)로 가지 않음.
+  //  닫힘 = 덮개 터치 / 뒤로가기 / 화면 크기 변화 / 앱 전환 / 엔진 하드컷 지점(nodeCut: 칸 이동·건너뛰기·닫기·이탈). 상태는 zoom 하나(열림·닫히는 중·없음)라 연타해도 덮개는 하나
+  const ZOOM_MS = 300, ZOOM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  let zoom = null, zoomHintSeen = false;
+  function zoomFrom(r, left, top, w) { return 'translate(' + (r.left - left) + 'px,' + (r.top - top) + 'px) scale(' + (r.width / w) + ')'; }
+  function zoomClose(now) {
+    const z = zoom;
+    if (!z) return false;
+    const done = function () { clearTimeout(z.timer); z.el.remove(); z.src.style.visibility = ''; if (zoom === z) zoom = null; };
+    if (now) { done(); return true; }
+    if (z.closing) return true;
+    z.closing = true;
+    z.el.classList.remove('is-on');
+    z.cv.style.transform = zoomFrom(z.src.getBoundingClientRect(), z.left, z.top, z.w);
+    z.timer = setTimeout(done, ZOOM_MS);
+    return true;
+  }
+  function zoomOpen(src, draw, cx) {
+    if (zoom) return;
+    const vw = window.innerWidth, max = window.matchMedia('(min-width: 481px)').matches ? 340 : window.matchMedia('(min-width: 412px)').matches ? 300 : 245;
+    const w = Math.min(vw - 32, max), el = document.createElement('div'), cv = document.createElement('canvas');
+    el.className = 'jl-zoom';
+    el.setAttribute('data-sfx', 'none');
+    el.appendChild(cv);
+    draw(cv, src.dataset.c, w);   // 큰 크기로 새로 그림(작은 그림을 늘리면 흐려짐)
+    const h = w * VoicingCanvas.BASE_H / VoicingCanvas.BASE_W, left = vw / 2 - cx * w, top = (window.innerHeight - h) / 2;   // 지판 가운데 = 화면 가운데
+    cv.style.left = left + 'px';
+    cv.style.top = top + 'px';
+    cv.style.transform = zoomFrom(src.getBoundingClientRect(), left, top, w);
+    const z = zoom = { el: el, cv: cv, src: src, left: left, top: top, w: w, at: Date.now(), closing: false, timer: 0 };
+    el.addEventListener('click', function (e) { e.stopPropagation(); if (Date.now() - z.at >= ZOOM_MS) zoomClose(); });   // 커지는 중의 연타는 무시
+    document.body.appendChild(el);
+    src.style.visibility = 'hidden';   // 그 그림이 옮겨 간 것처럼
+    void cv.offsetWidth;
+    el.classList.add('is-on');
+    cv.style.transform = 'none';
+    zoomHintSeen = true;
+    document.querySelectorAll('.jl-zoom-hint').forEach(function (n) { n.classList.add('is-seen'); });
+  }
+  // 노드가 build에서 부름 — trio = 다이어그램 줄(.n5-trio), draw(canvas, 코드 id, 폭) = 그 노드의 그리기(점·손가락 번호 포함), cx = 캔버스 폭에서 지판 가운데 비율
+  function zoomable(trio, draw, cx) {
+    if (!trio) return;
+    const hint = document.createElement('span');
+    hint.className = 'jl-zoom-hint' + (zoomHintSeen ? ' is-seen' : '');
+    hint.textContent = '코드를 터치하면 크게 볼 수 있어요';
+    trio.parentNode.appendChild(hint);
+    trio.classList.add('jl-zoomable');
+    trio.addEventListener('click', function (e) {
+      const c = e.target.closest('.n5-tc');
+      if (!c) return;
+      e.stopPropagation();   // 화면 터치(문구 당기기·멈춤 풀기)로 이어지지 않게
+      zoomOpen(c.querySelector('canvas'), draw, cx);
+    });
+  }
+  window.addEventListener('resize', function () { zoomClose(true); });
+
   function nodeCut() {
+    zoomClose(true);
     const lec = LECTURES[L.ch];
     if (lec && lec.onCut) { try { lec.onCut(); } catch (e) { console.error('[journey-lesson] onCut 오류', e); } }
   }
@@ -805,6 +884,7 @@
   // 건너뛰기를 멈추고 남은 가상 예약을 실제 타이머로 되돌림 — 남은 시간(at − 가상 시각)을 그대로 지켜 계속 재생 루프 등이 평소처럼 이어짐
   function stopLineSkip() {
     if (L.mode !== 'line') return;
+    pbarAdvance(Math.max(0, L.vnow - Date.now()));
     L.clockOff += Math.max(0, L.vnow - Date.now());   // 당긴 시간만큼 강의 시계를 앞으로(clockNow — 반복 재생이 끊김 없이 이어짐)
     L.mode = 'play';
     // 당기는 동안 노드가 직접 예약한 기타·피아노 소리(엔진 strum을 거치지 않음)는 모두 지금 시각에 몰려 있음 → 한꺼번에 울리지 않게 하드컷. 다음 문구 소리는 문구 선행 뒤에 시작
@@ -969,6 +1049,7 @@
   // 탑바 X / Android 뒤로가기(#back-btn → shared.js handleNativeBack): 강의 중이면 확인 모달(그동안 강의는 계속 진행), 아니면 바로 홈으로
   window.journeyLessonBack = function () {
     if (typeof _playTap === 'function') _playTap();
+    if (zoomClose()) return;   // 확대 그림이 떠 있으면 뒤로가기 = 확대 닫기
     if (L.open) {
       if (typeof isLeavePracticeOpen === 'function' && isLeavePracticeOpen()) return;
       showLeavePracticeModal(function () {
@@ -1071,7 +1152,7 @@
   // 페이지 이동으로 강의를 정리한 뒤 브라우저가 이 페이지를 얼려 두었다가 뒤로가기로 되살리면(bfcache) 닫힌 빈 강의 화면이 남음 → 새로 불러 처음부터(나가면 처음부터 — 나가기 모달 안내와 같은 정책)
   //  앱 전환으로 멈춰 둔 강의(iOS는 이때도 pagehide)는 정리하지 않았으므로 그대로 이어짐(visibilitychange가 멈춤 이유를 뺌)
   window.addEventListener('pageshow', function (e) { if (e.persisted && L.leftByHide) location.reload(); });
-  document.addEventListener('visibilitychange', function () { if (document.hidden) hold('hidden'); else release('hidden'); });   // 유저가 멈춘 상태면('user'가 남음) 돌아와도 멈춘 채
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { zoomClose(true); hold('hidden'); } else release('hidden'); });   // 유저가 멈춘 상태면('user'가 남음) 돌아와도 멈춘 채
   $('lec-pbar-play')?.addEventListener('click', function () { if (L.holds.has('user')) userResume(); else userPause(); });
 
   // ── 노드 파일 연결 — 코스·일차 → journey-lessons/<파일>.js. 양쪽 코스의 같은 노드(D1 등)는 같은 파일을 가리킨다 ──
@@ -1174,7 +1255,8 @@
     clearNext: clearNext,   // 완주 화면 "다음 학습" 버튼 준비(showClear가 장면을 띄우기 직전에 부름)
     setQuizBack: function (fn) { quizBack = fn || null; },
     $: $, em: em, an: an, wait: wait, later: later, anim: anim, fx: fx, swap: swap, spin: spin, chainSteps: chainSteps,
-    strum: strum, note: note, piano: piano, audioT0: audioT0,
+    zoomable: zoomable,
+    strum: strum, chordCut: chordCut, note: note, piano: piano, audioT0: audioT0,
     // 동요 소리 균형(기타 출력 줄임 + 피아노 게인) — 칸이 끝나거나 이탈·건너뛰기에서 엔진이 기타 출력을 되돌림(releaseTrim). 피아노 게인은 샘플러가 새로 만들어질 때 기본값으로
     songMix: function (trim, gain) { if (fast() || typeof GuitarAudio === 'undefined') return; GuitarAudio.setOutputTrim(trim); GuitarAudio.setPianoGain(gain); L.trimmed = true; },
     leadMs: function () { return LEAD_MS; },

@@ -42,7 +42,7 @@
   }
   // beats: 강박이 다음 강박까지 울릴 박 수(강약 패턴). 약박에서 안 치는 줄(5·6번줄 저음)이 1초 고정 길이로 둘째 박 중간에 사라져 강박이 '뚝' 끊기던 문제(사용자 지적 2026-11-15).
   //  약박이 다시 치는 줄은 같은 음 재타격 때 엔진(guitar-audio.js _doStrum)이 앞 음을 풀어 줌 — 길게 잡아도 겹쳐 쌓이지 않음
-  function hit(c, kind, mode, beats) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode); }
+  function hit(c, kind, mode, beats, cut) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode, null, cut); }   // cut: 코드가 바뀔 때까지 남은 시간(초) — 바뀌는 순간 앞 코드를 끊음(엔진 chordCut)
   function ring(id) { J.strum(strokeMidis(chords()[id], 'all'), J.audioT0(), 2.2, 1.0); }   // 코드 소리 한 번(길게)
 
   // ── 다이어그램 — 't' 전환 층(큰 것, 점 4개는 DOM으로 캔버스 위에 겹침 — D4와 같음). 작은 별 층은 A·D·E 세 개를 전환 없이 나란히(점까지 캔버스에 그림, 사용자 지정) ──
@@ -200,6 +200,7 @@
       '<div class="jl-layer jl-rise n4-full n5-song" id="n5-song"><div class="n4-stack"><div class="n4-dz n5-dzs"><div class="n5-trio">' + TRIO.map(function (id) { return '<div class="n5-tc"><canvas data-c="' + id + '"></canvas></div>'; }).join('') + '</div></div><div class="n4-sz">' + scoreHtml() + '</div></div></div>' +
       '</div>';
     snapDiag('t', 'D'); paintTrio();
+    J.zoomable(stage.querySelector('#n5-song .n5-trio'), function (cv, id, w) { drawV(cv, chords()[id], w, true); }, FB_CX / VoicingCanvas.BASE_W);   // 다이어그램 터치 = 크게 보기
     $('n5-replay').addEventListener('click', replayRun);
     $('n5-sc').addEventListener('click', function (e) {
       const b = e.target.closest('.n5-m');
@@ -307,7 +308,10 @@
       //  법칙이 아니라 이 반주의 선택: 일반적으로 코드가 바뀔 때 강박으로 전환을 확실히 하지만 때에 따라 약박·업 스트로크도 씀(D5 강의 7번 칸에서 그렇게 설명)
       const strong = b % 4 === 0 || chordAt(b) !== chordAt(b - 1);
       const toNext = b % 4 === 0 && chordAt(b + 2) !== id ? 2 : 4 - b % 4;   // 다음 강박까지 박 수(코드가 바뀌는 3박째 강박 또는 다음 마디 첫 박)
-      if (strong) hit(chords()[id], 'all', 'acc', toNext); else hit(chords()[id], 'w4', 'weak');
+      let toChange = 1;   // 코드가 바뀔 때까지 박 수
+      while (toChange < 8 && chordAt((b + toChange) % SONG_BEATS) === id) toChange++;
+      const cut = toChange * BEAT_MS / 1000;
+      if (strong) hit(chords()[id], 'all', 'acc', toNext, cut); else hit(chords()[id], 'w4', 'weak', 0, cut);
       NOTES.forEach(function (nt) { if (nt.beat === b) J.piano(nt.midi, J.audioT0(), nt.len * BEAT_MS / 1000 * 0.95); });
       later(function () { if (alive()) songMark(b); }, J.leadMs());
       songTickAt = now;
@@ -340,10 +344,14 @@
     // P1 D코드 — 도입을 이 페이즈 첫 칸에 합침(사용자 지정)
     // 0 핵심: 오늘 목표(코드 하나 더 → 작은 별) → D코드의 운지 모양(점·손가락 번호 xxx231). 끝 화면 = D 다이어그램
     //   추가 노드(솔로 메인): D코드는 이미 배움 → 배운 코드로 작은 별 + D코드 복습(같은 운지)
-    //   추가 노드: 손가락 번호·D 소리 칸은 이미 아는 내용이라 뺌(사용자 지정 2026-12-18) — 칸 1 없음, 뒤 칸 번호가 하나씩 당겨짐(groups·replayCut 참고)
+    //   추가 노드: 손가락 번호·D 소리 칸은 이미 아는 내용이라 뺌(사용자 지정 2026-12-18) — D 소리 칸과 전환 안내 칸(첫 칸에 합침) 없음, 뒤 칸 번호가 둘씩 당겨짐(groups·replayCut 참고)
     Object.assign(J.chainSteps(EXTRA ? [
-      { text: '이번 시간에는 배운 코드로\n' + em('작은 별') + '을 연주해볼게요!', run: none },
-      { text: '작은 별에는 A, E코드와 함께\n' + em('D코드') + '가 쓰여요', scene: 'n5-trans:D', run: function () { return show('n5-trans', function () { snapDiag('t', 'D'); }); } },
+      // 문구·D코드 자동 재생 사용자 지정(2026-12-22). 전환 안내까지 한 칸(추가 노드만)
+      { text: '이번 시간에는 ' + em('D코드') + '를 학습한 후\n동요 ' + em('작은 별') + '을 연주해볼 거예요!', run: none },
+      { text: em('D코드') + '는 아래와 같아요\n한 번 잡아보세요!', scene: 'n5-trans:D', run: function () {
+        return show('n5-trans', function () { snapDiag('t', 'D'); }).then(function () { ring('D'); return wait(J.leadMs() + 2000); });
+      } },
+      { text: '지난 시간에 배운 A, E코드와\n전환하는 감각을 먼저 배워봅시다!', run: none },
     ] : [
       { text: '이번 시간에는 코드 하나를 더 배워서\n' + em('작은 별') + '을 연주해보도록 할게요!', run: none },
       { text: em('D코드') + '는 이렇게 생긴 코드예요!', scene: 'n5-trans:D', run: function () { return show('n5-trans', function () { snapDiag('t', 'D'); }); } },
@@ -352,11 +360,12 @@
   ].concat(EXTRA ? [] : [
     // 1 핵심: D코드의 소리. 끝 화면 = D 다이어그램 + D 소리
     { text: '소리를 들어봅시다!', ms: 3000, run: function () { ring('D'); return wait(J.leadMs() + 2000); } },
-  ], [
+  ], EXTRA ? [] : [
 
     // P2 코드 전환(A ↔ D, D ↔ E)
     // 2 핵심: 이번 페이즈의 목적 — A↔E에 이어 A↔D, D↔E. 끝 화면 = D 그대로
-    { text: EXTRA ? '지난 시간처럼 손가락을 ' + em('재활용') + '해서\nA와 D, D와 E코드를 전환해볼게요!' : 'A와 D, D와 E코드를\n전환해보는 연습도 해볼게요!', run: none },   // 문구 사용자 지정(2026-11-20)
+    { text: 'A와 D, D와 E코드를\n전환해보는 연습도 해볼게요!', run: none },   // 문구 사용자 지정(2026-11-20)
+  ], [
     // 3 핵심: A → D 순서(4번 떼기 → 2·3번 이동 → 1번 놓기 → O·X·이름). 끝 화면 = D + D 소리
     { text: em('A코드') + '에서 ' + em('D코드') + '의 전환은\n이렇게 해주세요', ms: 5000, scene: 'n5-trans:AD', settle: function () { replayShow('A', 'D'); }, run: function () {
       return show('n5-trans', function () { snapDiag('t', 'A'); }).then(function () { return wait(600); }).then(function () { return demoMove('D'); });
@@ -396,7 +405,7 @@
       { text: '이제 퀴즈를 풀면서 새로 배운 것을 복습해봐요!', run: none },
     ])), { ms: 6000 }),
   ]);
-  const groups = EXTRA ? [[0], [1, 2, 3, 4, 5], [6, 7, 8]] : [[0, 1], [2, 3, 4, 5, 6], [7, 8, 9]];   // 추가 노드는 칸 1(D 소리)이 없음
+  const groups = EXTRA ? [[0, 1, 2, 3, 4], [5, 6, 7]] : [[0, 1], [2, 3, 4, 5, 6], [7, 8, 9]];   // 추가 노드는 D 소리 칸이 없고 전환 안내를 첫 칸에 합쳤으며, D코드 도입과 전환을 한 페이즈로 합침(사용자 지정 2026-12-22)
 
   // ── 퀴즈가 쓰는 D3 도구 ──
   // 캔버스 하나에 코드 그리기 — D3(chord-first.js) paint 그대로(퀴즈 paintQ가 씀). w = 화면 폭(px), mc = 줄별 O·X 표시 색(선택)

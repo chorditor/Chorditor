@@ -4,7 +4,7 @@
 //   목적(사용자 지정): 4비트(D4)에서 넓혀 8비트 주법 세 가지를 익힘 —
 //     ① 8비트 다운 스트로크, 2·4번째 박 강세(박 = 4분음표 — 8비트에선 두 칸이 한 박) ② 8비트 다운업, 1·3번째 박 강세
 //     ③ 헛 스트로크(동작은 하지만 줄은 치지 않음) 첫 개념 — D-DUD-DU, 1·3번째 박 강세
-//   흐름: 8비트 = 한 박에 두 번 → 다운 8번 → 2·4박 강세 → 다운업 → 1·3박 강세 → 헛 스트로크 정의 → D-DUD-DU
+//   흐름(2026-12-22 개편): 왜 배우나 → 8비트 다운 → 2·4박 강세 → 다운업 → 1·3박 강세 → D-DUD-DU 먼저 듣기 → 헛 스트로크 정의 → 작은 별 → 마무리
 //   화면: 위 = E 다이어그램(점까지 캔버스), 아래 = 주법 칸 8개(코드반주 훈련 .strum-play-grid 그대로 — 2칸마다 굵은 박 구분선 .strum-beat-grid--g2,
 //         헛 스트로크 = 훈련과 같은 흐린 기호 .strum-ico--ghost). 강세 기호(D4 .n4-vm, 악보 표준 >)는 칸마다 하나씩(JS placeVm). 층·요소 id는 n9-*
 //   연습 코드 E, 70bpm(D4와 같음 — 사용자 승인)
@@ -41,7 +41,8 @@
   const BEAT_MS = 60000 / 70;   // 70bpm(D4와 같음). 박 = 4분음표, 8비트 한 칸 = 반 박
   const HALF_MS = BEAT_MS / 2;
   // beats: 강박이 다음 강박까지 울릴 박 수(D4·D5와 같은 이유 — 약박에서 안 치는 5·6번줄 저음이 중간에 '뚝' 끊기지 않게)
-  function hit(c, kind, mode, beats) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode); }
+  function hit(c, kind, mode, beats, iv, cut) { J.strum(strokeMidis(c, kind), J.audioT0(), beats ? beats * BEAT_MS / 1000 + 0.05 : 1.0, 0.3, mode, iv, cut); }   // cut: 코드가 바뀔 때까지 남은 시간(초) — 바뀌는 순간 앞 코드를 끊음(엔진 chordCut)   // iv: 줄 사이 간격(초) — 생략 시 엔진 기본
+  const SLOW_IV = 0.04;   // 줄이 하나씩 들리는 느린 시범(D4와 같은 값)
 
   // ── 주법 — s = 8칸(D 다운 / U 업 / - 헛 스트로크), acc = 강세 칸(0부터, 박의 첫 칸) ──
   //  d8 = 8비트 다운(2·4번째 박 강세 = 3·7번째 칸) / du = 8비트 다운업(1·3번째 박 = 1·5번째 칸) / gh = D-DUD-DU(1·3번째 박) — 사용자 지정
@@ -166,15 +167,13 @@
   // 박 짚기 — 그 박의 두 칸 기호만 파랑(칸 채색은 쓰지 않음 — 가이드 §4-5). beats = 박 번호(0부터)
   function hot(beats) { grid().querySelectorAll('.strum-beat-cell').forEach(function (el, i) { el.classList.toggle('is-hot', beats.indexOf(Math.floor(i / 2)) >= 0); }); }
 
-  // ── 박자 — 한 마디 보여 주기(barPat) / 계속 재생(loopPat). 한 칸 = 반 박 ──
-  function barPat(pid, accOn) {
-    const p = PATS[pid];
-    return (function step(i) {
-      if (i >= 8) return wait(400);
-      play(p, i, accOn);
-      if (i === 0) sweepLater('n9-sg');
-      return wait(HALF_MS).then(function () { return step(i + 1); });
-    })(0);
+  function hotCells(cells) { grid().querySelectorAll('.strum-beat-cell').forEach(function (el, i) { el.classList.toggle('is-hot', cells.indexOf(i) >= 0); }); }   // 칸 번호로 짚기(0부터)
+
+  // ── 박자 — 정한 마디만 들려주기(barsPat) / 계속 재생(loopPat). 한 칸 = 반 박 ──
+  function barsPat(pid, accOn, bars) {
+    const p = PATS[pid], n8 = bars * 8;
+    return loopTicks(HALF_MS, function (n) { const i = n % 8; play(p, i, accOn); if (i === 0) sweepLater('n9-sg'); }, n8, n8)
+      .then(function () { return wait(HALF_MS + J.leadMs()); }).then(clearHit);
   }
   // 다음으로 넘어갈 때까지 계속 재생(D4 loopTicks 그대로). fn(n) = n번째 틱 / ready = 이만큼 재생하면 "다음" 켜짐(그 뒤로도 계속) / stop = 이만큼 재생하면 멈춤(없으면 계속)
   function loopTicks(ms, fn, ready, stop) {
@@ -199,7 +198,7 @@
   }
 
   // ── 작은 별 1줄 + 헛 스트로크(2026-11-21 사용자 지정) — D5(little-star.js) A키 악보 첫 줄(반짝반짝 작은 별 아름답게 비치네)·멜로디·가사 강조를 그대로 가져와
-  //  반주만 4비트 다운 대신 이 노드의 D-DUD-DU(1·3박 강세, strokeOf 그대로)로. 코드는 칸(2박)마다 SONG_CH_A. 4마디를 한 번만 재생(사용자 지정 2026-11-21) — 끝나면 다음 문구
+  //  반주만 4비트 다운 대신 이 노드의 D-DUD-DU(1·3박 강세, strokeOf 그대로)로. 코드는 칸(2박)마다 SONG_CH_A. 4마디를 다음으로 넘어갈 때까지 반복(2026-12-22)
   const SONG1_LY = ['반짝반짝', '작은 별', '아름답게', '비치네'];
   const SONG1_MEL = [[[57, 1], [57, 1], [64, 1], [64, 1]], [[66, 1], [66, 1], [64, 2]], [[62, 1], [62, 1], [61, 1], [61, 1]], [[59, 1], [59, 1], [57, 2]]];   // D5 M1~M4(A키 MIDI, 박 수)
   const SONG1_NOTES = [];   // { midi, beat(줄 처음부터), len } — 가사 글자 순번과 같은 순서
@@ -226,86 +225,107 @@
     });
   }
   function songClear() { q('#n9-sc .n5-ch, #n9-sc .lec-syl').forEach(function (el) { el.classList.remove('is-hot', 'is-on', 'is-sung'); }); }
-  const SONG1_TICKS = 32;   // 4마디 × 8칸
-  function songOnce() {   // 4마디 한 번 — 마지막 칸 소리·강조까지 끝난 뒤 강조를 지우고 끝남(엔진이 칸 이동 때 예약을 지움)
+  function songLoop() {   // 4마디를 다음으로 넘어갈 때까지 반복(2026-12-22 사용자 지정 — 전엔 한 번만). 한 마디 뒤부터 다음 문구로 진행
     if (J.skipping()) return Promise.resolve();
     if (typeof J.songMix === 'function') J.songMix(SONG_GUITAR_TRIM, SONG_PIANO_GAIN);
     songClear();
     return loopTicks(HALF_MS, function (n) {
       const i = n % 8, m = Math.floor(n / 8) % 4, b = m * 4 + i / 2;   // i = 마디 안 칸(반 박), b = 줄 처음부터 박(칸이 짝수일 때 정수)
       const st = strokeOf(PATS.gh, i, true);
-      if (st) hit(chords()[SONG_CH_A[m][i < 4 ? 0 : 1]], st[0], st[1], st[2]);
+      const chAt = function (x) { return SONG_CH_A[Math.floor(x / 8) % 4][x % 8 < 4 ? 0 : 1]; };
+      let toChange = 1;   // 코드가 바뀔 때까지 칸 수
+      while (toChange < 16 && chAt(n + toChange) === chAt(n)) toChange++;
+      if (st) hit(chords()[chAt(n)], st[0], st[1], st[2], null, toChange * HALF_MS / 1000);
       if (i % 2 === 0) {
         SONG1_NOTES.forEach(function (nt) { if (nt.beat === b) J.piano(nt.midi, J.audioT0(), nt.len * BEAT_MS / 1000 * 0.95); });
         later(function () { songMark(b); }, J.leadMs());
       }
       if (i === 0) sweepLater('n9-sg2');
-    }, SONG1_TICKS, SONG1_TICKS).then(function () { return wait(HALF_MS + J.leadMs() + 300); }).then(function () { songClear(); clearHit(); });
+    }, 8);
   }
 
   // ── 단계 — 칸 하나 = 멈춤 지점. 각 칸의 "핵심"은 주석 ──
   //  강의 최종 목적: 8비트 주법 세 가지(다운 2·4박 강세 / 다운업 1·3박 강세 / D-DUD-DU)를 기호로 읽고 치며, 헛 스트로크를 처음 안다
+  //  2026-12-22 사용자 지정으로 문구·흐름 전면 개편(메인·추가 노드 공통, 페이즈 4개). 연습 칸은 설명 도중부터 재생을 시작해 자유 연습까지 끊지 않음(학습자가 자연스럽게 따라 치게)
   const steps = [
     // P1 8비트 다운
-    // 0 핵심(새 내용, D4 4비트를 이어받음): 8비트 = 한 박에 두 번, 한 마디에 여덟 번. 끝 화면 = E + 다운 8칸(2칸마다 박 구분선)
-    Object.assign(J.chainSteps([
-      { text: '이번 시간에는 주법을\n더 배워볼게요!', run: none },
-      { text: EXTRA ? '한 박을 둘로 나눈\n' + em('2연음') + ' 기억나시죠?' : '지난번엔 한 마디에 4번 치는\n' + em('4비트') + '를 배웠어요!', run: none },
-      { text: EXTRA ? '2연음을 스트로크로 치면\n한 마디에 8번 치는 ' + em('8비트') + '예요' : '이번엔 한 마디에 8번을 치는\n' + em('8비트') + '리듬을 배워볼게요', scene: 'n9-beats:d8', run: function () { return show('n9-beats', prep('d8', false)); } },
-    ]), { ms: 8800 }),
-    // 1 핵심(새 내용): 일정한 간격으로 8번 — 계속 재생, 한 마디 뒤 "다음"
-    Object.assign(J.chainSteps([   // 3줄 문구를 나눔(2026-11-21 사용자 지정) — 재생은 첫 문구에서 시작해 칸이 끝나도 계속
-      { text: '먼저 ' + em('E코드') + '로 ' + em('8비트 다운 스트로크') + '리듬에\n익숙해져볼게요!', enter: settle('d8', false), run: function () { return loopPat('d8', false); } },
+    // 0 핵심: 왜 배우는지 — 오른손 리듬이 곡의 느낌을 살림. 글자만
+    J.chainSteps([
+      { text: '다양한 리듬으로 곡의 느낌을 살리려면\n' + em('오른손 스트로크 리듬') + '이 중요해요!', run: none },
+      { text: '이번 시간엔 다양한 스트로크의\n기초를 더 학습해볼게요', run: none },
+    ]),
+    // 1 핵심(새 내용): 8비트 = 한 마디에 8번. ②부터 계속 재생
+    J.chainSteps([
+      { text: em('8비트') + '는 한 마디에\n8번 치는 리듬이에요', scene: 'n9-beats:d8', run: function () { return show('n9-beats', prep('d8', false)); } },
+      { text: '먼저 다운 스트로크를 8비트로\n연주할 수 있도록 해봅시다', run: function () { return loopPat('d8', false); } },
       { text: '원하는 만큼 연습하고\n넘어가 주세요!', run: none },
-    ]), { ms: 5920 }),
-    // 2 핵심(새 내용): 강세 위치 = 2·4번째 박(박 = 두 칸 — 사용자 지정: 박은 4분음표). 강세 기호는 D4에서 배운 것. 끝 화면 = 3·7번째 칸 위 강세 기호
-    Object.assign(J.chainSteps([
-      // 2·4번째 박 칸 강조 → 그 박 첫 칸에 강세 기호(2026-11-21 사용자 문구로 한 문구에 합침)
-      { text: EXTRA ? em('2, 4번째') + ' 박에 강세를 줘 볼게요!' : '8비트는 ' + em('한 박') + '에 리듬 ' + em('2개') + '예요!\n' + em('2, 4번째') + ' 박에 강세를 줘 볼게요!', enter: settle('d8', false), run: function () {
+    ]),
+    // 2 핵심(새 내용): 강세만 넣어도 리듬감 — 2·4번째 박(3·7번째 칸), 나머지는 6~4번줄. ③부터 계속 재생
+    J.chainSteps([
+      { text: '여기에 간단히 ' + em('강세') + '를 주는 것만으로도\n리듬감 있는 연주를 할 수 있어요!', enter: settle('d8', false), run: none },
+      { text: '2, 4번째 박, 그러니까 8개 중\n' + em('3, 7번째 다운') + '을 강하게 쳐볼 거예요', run: function () {
         hot([1, 3]);
-        return wait(1500).then(function () { hot([]); accMarks(grid(), PATS.d8.acc); return wait(1200); });
+        return wait(1500).then(function () { hotCells([2, 6]); accMarks(grid(), PATS.d8.acc); return wait(1200); });
       } },
-      // 약박 줄 — D4(나머지 박은 1~4번줄)와 달리 이번엔 낮은 줄(사용자 지정 2026-11-15). 한 마디 시연
-      { text: '강세가 아닌 박자는 ' + em('6~4번줄') + '만 쳐주세요!', run: function () { return barPat('d8', true); } },
-    ]), { ms: 8310 }),   // ms = 가상 시계 측정값(마지막 구성 단계의 한 마디 시연이 길어 진행 바 칸 길이를 맞춤)
-    // 3 핵심: 2·4박 강세 반복(강세 = 모든 줄, 나머지 = 6~4번줄)
-    { text: '이제 원하는 만큼 연습하고\n넘어가 주세요!', ms: 4000, enter: settle('d8', true), run: function () { return loopPat('d8', true); } },
+      { text: '강세가 아닌 나머지는\n' + em('6~4번줄') + '만 스트로크 해주세요', run: function () { hotCells([]); return loopPat('d8', true); } },
+      { text: '이제 원하는 만큼 연습하고\n넘어가 주세요!', run: none },
+    ]),
 
     // P2 8비트 다운업
-    // 4 핵심(새 내용): 다운·업을 번갈아, 손은 쉬지 않고 움직임(업 = D4에서 배운 1~3번줄 약하게). 끝 화면 = D U D U… 8칸
-    Object.assign(J.chainSteps([
-      { text: '다음은 ' + em('8비트 다운업') + '이에요', scene: 'n9-beats:du', run: function () { return show('n9-beats', prep('du', false)); } },
-      { text: '다운 다음에 업을 번갈아 치면서\n손을 ' + em('쉬지 않고 위아래로') + ' 움직여요', run: function () { return barPat('du', false); } },
-    ]), { ms: 7900 }),   // ms = 가상 시계 측정값
-    // 5 핵심(새 내용): 강세 = 1·3번째 박(1·5번째 칸) — 계속 재생
-    { text: '이번 강세는 ' + em('1번째, 3번째 박') + '이에요\n원하는 만큼 연습하고 넘어가 주세요', ms: 5000, enter: settle('du', false), run: function () {
-      accMarks(grid(), PATS.du.acc);
-      return wait(600).then(function () { return loopPat('du', true); });
-    } },
+    // 3 핵심(새 내용): 다운업 반복 = 대부분 주법의 기본기, 다운은 전체·업은 1~3번줄. ② 두 마디(강세 없이 — 다운이 모든 줄이라 ③의 말과 소리가 맞음) ③ 다운·업 한 번씩 느리게
+    J.chainSteps([
+      { text: '이번엔 ' + em('다운과 업') + '을\n반복해볼 거예요', scene: 'n9-beats:du', run: function () { return show('n9-beats', prep('du', false)); } },
+      { text: '다운업을 반복하는 이 동작이\n대부분 주법의 ' + em('기본기') + '가 돼요!', run: function () { return barsPat('du', false, 2); } },
+      { text: '기본적으로 다운은 ' + em('줄 전체') + '를,\n업은 ' + em('1~3번줄') + '만 치는 게 정석이에요', run: function () {
+        hotCells([0, 2, 4, 6]); hit(chords().E, 'all', null, null, SLOW_IV);
+        return wait(J.leadMs() + 1200).then(function () { hotCells([1, 3, 5, 7]); hit(chords().E, 'u3', null, null, SLOW_IV); return wait(J.leadMs() + 1200); })
+          .then(function () { hotCells([]); });
+      } },
+    ]),
+    // 4 핵심: 1·3번째 박 강세, 힘 빼고 일정한 리듬. ②부터 끊김 없이 계속 재생
+    J.chainSteps([
+      { text: '강세는 ' + em('1, 3번째 박') + '에 넣어볼게요!', enter: settle('du', false), run: function () {
+        hot([0, 2]);
+        return wait(1000).then(function () { hot([]); accMarks(grid(), PATS.du.acc); return wait(600); });
+      } },
+      { text: '이제 다운업을 반복하면서\n' + em('손목에 힘을 빼려고') + ' 노력해보세요', run: function () { return loopPat('du', true); } },
+      { text: '처음엔 소리가 투박한 게 당연해요', run: none },
+      { text: em('일정한 리듬') + '만 놓치지 않으면\n다음으로 넘어가도 돼요!', run: none },
+      { text: '이제 원하는 만큼 연습해주세요!', run: none },
+    ]),
 
-    // P3 헛 스트로크
-    // 6 핵심(새 내용, 다운업에서 이어짐): 헛 스트로크 = 손은 그대로 움직이는데 줄은 치지 않음. 끝 화면 = 2·6번째 칸 업 기호가 흐림(D-DUD-DU)
-    Object.assign(J.chainSteps([
-      { text: '다운업을 할 때 손은\n계속 움직였죠?', enter: settle('du', true), run: none },
-      { text: '손은 그대로 움직이는데 줄은 치지 않는 것을\n' + em('헛 스트로크') + '라고 해요', run: function () { setPat(grid(), PATS.gh, true); return wait(1000); } },
-    ]), { ms: 5000 }),
-    // 7 핵심: 동작은 유지하고 소리만 뺌 — 한 마디 시연(흐린 칸에선 소리 없음)
-    { text: '흐린 칸에서도 손은\n' + em('업 동작') + '을 해주세요', ms: 5000, enter: settle('gh', true), run: function () { return barPat('gh', true); } },
-    // 8 핵심: 헛 스트로크 감각이 다양한 주법의 핵심(사용자 문구 2026-11-21) → D-DUD-DU 반복
-    Object.assign(J.chainSteps([
-      { text: '헛 스트로크의 감각을 제대로 익히는 것이', enter: settle('gh', true), run: none },
-      { text: '다양한 주법을 마스터할 수 있는 핵심이에요!', run: none },
-      { text: '헛 스트로크를 연습해봐요!\n원하는 만큼 연습하고 넘어가 주세요!', run: function () { return loopPat('gh', true); } },
-    ]), { ms: 9320 }),
-    // 9 핵심(적용): 작은 별(A키 첫 줄)에 8비트 헛 스트로크 주법 — 주법을 유지하며 코드 전환 → 퀴즈 안내(사용자 지정 2026-11-21). 작은 별은 다음 칸(퀴즈)으로 갈 때까지 계속 재생
-    Object.assign(J.chainSteps([
-      { text: '작은 별을 8비트 주법을 적용해볼게요!', scene: 'n9-song', enter: clearHit, run: function () { return show('n9-song', function () { setPat($('n9-sg2'), PATS.gh, true); songClear(); }).then(songOnce); } },
-      { text: '이렇게 주법을 연주하는 도중에\n코드가 바뀌는 경우가 많아요', run: none },
-      { text: '주법은 유지하면서 코드를 전환하는 훈련이 중요해요!', run: none },
-      { text: EXTRA ? '손이 기억할 때까지\n' + em('충분히 연습') + '해보세요!' : '이제 배운 주법을 퀴즈로 익혀볼게요!\n물론 코드 암기 복습도 같이요!', run: none },
-    ]), { ms: 26875 }),
-  ];
-  const groups = [[0, 1, 2, 3], [4, 5], [6, 7, 8, 9]];
+    // P3 헛 스트로크 — 주법부터 들려주고 설명
+    // 5 핵심: 먼저 듣고 느끼기. ② 다운업에서 두 칸이 흐려진 뒤 완성된 주법 계속 재생
+    J.chainSteps([
+      { text: '이제부턴 실전에서 가장 중요한\n' + em('헛 스트로크') + '의 개념을 알려드릴게요', enter: settle('du', true), run: none },
+      { text: '방금 배운 8비트 다운업에서\n' + em('일부 박자를 빼봤어요'), run: function () { setPat(grid(), PATS.gh, true); return wait(1000).then(function () { return loopPat('gh', true); }); } },
+      { text: '어떤가요? 주법이\n훨씬 자연스러워졌죠?', run: none },
+    ]),
+    // 6 핵심(새 내용): 헛 스트로크 = 손은 움직이고 줄은 치지 않음. ①② 소리 없이 흐린 칸 짚기, ③부터 계속 재생
+    J.chainSteps([
+      { text: '하지만 리듬을 생략한다고 해서\n오른손까지 쉬게 두진 않아요', enter: settle('gh', true), run: function () { hotCells([1, 5]); return none(); } },
+      { text: '다음 동작을 위해 손만 움직이고\n줄은 안 치는 게 ' + em('헛 스트로크') + '예요', run: none },
+      { text: em('강세와 헛 스트로크') + ',\n이 2가지가 핵심이에요', run: function () { hotCells([]); return loopPat('gh', true); } },
+      { text: '이어서 작은 별로 연습해볼 테니\n지금 리듬을 익힌 후 넘어가 주세요!', run: none },
+    ]),
+
+    // P4 작은 별
+    // 7 핵심(적용): 주법을 유지하며 코드 전환. ②부터 다음으로 넘어갈 때까지 반복
+    J.chainSteps([
+      { text: '방금까진 코드 하나로 연습했지만\n코드를 바꾸면서 치는 건 또 달라요', scene: 'n9-song', enter: clearHit, run: function () { return show('n9-song', function () { setPat($('n9-sg2'), PATS.gh, true); songClear(); }); } },
+      { text: '작은 별로 ' + em('코드 전환과 주법') + '을\n동시에 연습하는 감각을 길러봅시다!', run: songLoop },
+      { text: '손이 기억할 때까지\n' + em('충분히 연습') + '해보세요!', run: none },
+    ]),
+    // 8 핵심: 마무리(재생 멈춤 — 앞 칸 소리는 엔진이 칸 이동 때 끊음)
+    J.chainSteps([
+      { text: '오늘은 주법을 확장하는\n' + em('중요한 기본기') + '를 배웠어요', enter: function () { songClear(); clearHit(); }, run: none },
+      { text: '이걸 기반으로 다음번엔 더 다양한\n주법을 배워볼게요. 고생하셨어요!', run: none },
+    ]),
+  ].concat(EXTRA ? [] : [
+    // 9 메인만: 퀴즈 안내(다시듣기에선 뺌 — replayCut)
+    { text: '이제 배운 주법을 퀴즈로 익혀볼게요!\n물론 코드 암기 복습도 같이요!', run: none },
+  ]);
+  const groups = [[0, 1, 2], [3, 4], [5, 6], EXTRA ? [7, 8] : [7, 8, 9]];
 
   // ── 작은 별 — D5 A키 진행(SONG_CH_A)을 키마다 옮김(D6 G키, D8 C키와 같은 대응). 퀴즈 코드진행 문제가 씀 ──
   const SONG_CH_A = [['A', 'A'], ['D', 'A'], ['D', 'A'], ['E', 'A'], ['A', 'D'], ['A', 'E'], ['A', 'D'], ['A', 'E'], ['A', 'A'], ['D', 'A'], ['D', 'A'], ['E', 'A']];
