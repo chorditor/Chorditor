@@ -51,9 +51,14 @@ async function recordRevenueEvent(supabase: any, event: Record<string, any>, eve
 }
 
 serve(async (req: Request) => {
-  // RevenueCat Authorization 헤더 검증
+  // RevenueCat Authorization 헤더 검증. 이 함수는 --no-verify-jwt로 배포돼 이 검사가 유일한 인증 —
+  // 인증 값이 설정돼 있지 않으면 아무것도 처리하지 않는다(500 → RevenueCat이 재시도, 설정 후 처리됨)
+  if (!WEBHOOK_AUTH) {
+    console.error('[Webhook] REVENUECAT_WEBHOOK_AUTH 미설정 — 이벤트 처리 거부')
+    return new Response('Webhook auth not configured', { status: 500 })
+  }
   const auth = req.headers.get('Authorization') ?? ''
-  if (WEBHOOK_AUTH && auth !== WEBHOOK_AUTH) {
+  if (auth !== WEBHOOK_AUTH) {
     return new Response('Unauthorized', { status: 401 })
   }
 
@@ -102,11 +107,6 @@ serve(async (req: Request) => {
   // 구독 상태(cancel_at_period_end 등)를 잘못 바꾼다.
   const productId: string = event.product_id ?? ''
   if (productId.startsWith('peakbox_')) {
-    // 상자 지급은 위조되면 곧 돈이므로 인증 값이 설정돼 있지 않으면 처리하지 않는다(500 → RevenueCat이 재시도, 설정 후 처리됨)
-    if (!WEBHOOK_AUTH) {
-      console.error('[Webhook] REVENUECAT_WEBHOOK_AUTH 미설정 — 피크상자 이벤트 처리 거부')
-      return new Response('Webhook auth not configured', { status: 500 })
-    }
     // 앱은 구매 전에 Supabase 유저 id로 RevenueCat 로그인 — 익명 id($RCAnonymousID…)면 지급할 계정이 없음(재시도해도 같아서 200)
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(appUserId)) {
       console.error(`[Webhook] 피크상자 ${eventType} | 계정 아님(${appUserId}) — 수동 확인 필요 | ${productId}`)
