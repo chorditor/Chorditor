@@ -73,7 +73,7 @@ function jnyStars(i) { return JNY_VIEW.stars(i); }
 //  지도 항목에 x: true. 타이머·피크상자 없음, 진행도(배너·승급시험)에 안 들어감, 순서는 지킴(앞 추가 노드를 끝내야 다음이 열림)
 const JNY_XVIEW = jnyCourseView((JNY_COURSE_KIND === 'soloing' ? 'comping' : 'soloing') + JNY_EXTRA_SUFFIX);
 const JNY_MAIN_LEN = JNY_VIEW.flat.length + 1;   // 정식 구역 칸 수(정식 노드 + 완결 노드 하나) — 그 뒤 칸이 추가 노드
-// 완결 노드(type 'final', 사용자 지정 2026-12-17) — 정식 노드 끝(21-3 다음)에 하나. 챌린지 노드를 넣을 자리(지금은 '준비 중'). 추가 학습 끝엔 없음(설명만이라 — 2026-12-17)
+// 완결 노드(type 'final', 사용자 지정 2026-12-17) — 정식 노드 끝(21-3 다음)에 하나. 챌린지 노드(journey-lessons/challenge.js). 추가 학습 끝엔 없음(설명만이라 — 2026-12-17)
 //  메인 여정을 전부 클리어하면 열림. 진행도·피크상자 셈에는 안 들어감(JNY_VIEW 밖에서 붙임). 번호 없이 깃발 아이콘
 function jnyMainDone() { const c = JNY_VIEW.progressCount(); return c.all > 0 && c.done >= c.all; }
 // ⚠ DEV ONLY(사용자 지정 2026-12-17) — dev 빌드(APP_VERSION에 '_dev')는 잠금 순서를 우회: 추가 학습 구역을 늘 보이고, 잠긴 설명·퀴즈 노드도 눌러서 바로 들어감
@@ -911,7 +911,7 @@ function jnyOpenBubble(i) {
   const nodesEl = document.getElementById('journey-nodes');
   const node = nodesEl?.querySelector('.journey-node[data-idx="' + i + '"]');
   const fi = JNY_FLAT[i];   // i = 지도 노드 순번(JNY_FLAT)
-  const fin = !!fi && fi.type === 'final';   // 완결 노드 — 제목 '챌린지' + 비활성 버튼(잠김: 열림 조건 / 열림: 준비 중)
+  const fin = !!fi && fi.type === 'final';   // 완결 노드 — 제목 '챌린지' + [퀴즈 풀기](잠김: 비활성 + 열림 조건). 기록이 없어 '다시 풀기'로 바뀌지 않음
   const v = jnyViewOf(fi), item = fi && (fin ? { title: '챌린지' } : v.list[fi.d]);
   if (!node || !item || fi.type === 'box') return;
   jnyCloseBubble();
@@ -933,7 +933,9 @@ function jnyOpenBubble(i) {
   el.innerHTML = '<div class="journey-bubble-head"><div class="journey-bubble-title">' + item.title + '</div>'
     + (fi.type === 'quiz' ? '<div class="journey-bubble-prog"><span>퀴즈</span> ' + fi.k + '</div>' : '') + '</div>'
     + (fin
-      ? '<button type="button" class="cd-btn cd-btn--gray journey-bubble-btn journey-bubble-btn--lock" disabled>' + (jnyFinalOpen() ? '준비 중이에요' : '여정을 모두 마치면 열려요') + '</button>'
+      ? (jnyFinalOpen()
+        ? '<button type="button" class="cd-btn cd-btn--blue journey-bubble-btn" onclick="jnyStartChallenge()">퀴즈 풀기</button>'
+        : '<button type="button" class="cd-btn cd-btn--gray journey-bubble-btn journey-bubble-btn--lock" disabled>여정을 모두 마치면 열려요</button>')
       : lockedLec
       ? '<button type="button" class="cd-btn cd-btn--gray journey-bubble-btn journey-bubble-btn--lock" disabled>' + jnyLockCond(fi.d, v) + '</button>'
       : fi.type === 'quiz'
@@ -957,6 +959,17 @@ function jnyStartNode(i, mode, k, x) {
   const shell = document.querySelector('.app-shell');
   if (shell) shell.classList.add('project-exit');
   setTimeout(() => { location.href = url; }, 260);
+}
+
+// 챌린지 — 강의 없이 바로 퀴즈. 주소 = 고른 여정(course) + challenge=1
+function jnyStartChallenge() {
+  if (jnyBoostEndGate()) return;
+  if (!jnyFinalOpen()) return;
+  jnyCloseBubble();
+  jnyTrack('journey_node_started', { node_id: 'challenge', day: null, mode: 'quiz', quiz_k: 3, extra: false });
+  const shell = document.querySelector('.app-shell');
+  if (shell) shell.classList.add('project-exit');
+  setTimeout(() => { location.href = 'journey-lesson.html?course=' + JNY_VIEW.content + '&challenge=1'; }, 260);
 }
 
 // ── 지도로 돌아왔을 때: 방금 클리어한 노드로 스크롤 + 새로 열린 노드 연출(노드 늘리기 2026-11-24 — 퀴즈 1을 마치면 지도로 나옴) ──

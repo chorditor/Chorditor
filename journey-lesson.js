@@ -1270,6 +1270,10 @@
     const cover = $('page-cover');
     if (cover) requestAnimationFrame(function () { cover.classList.add('cover-out'); setTimeout(function () { cover.style.display = 'none'; }, 200); });
     if (!file) { console.warn('[journey-lesson] 노드 없음', q.toString()); return; }
+    if (file === 'challenge') {   // 챌린지는 그 여정을 전부 마친 뒤에만(지도 버튼과 같은 조건, dev 빌드는 열림) — 주소로 직접 들어온 경우 홈으로
+      const c = jnyCourseView(course).progressCount();
+      if (!jnyDev() && !(c.all > 0 && c.done >= c.all)) { location.replace('home.html'); return; }
+    }
     if (typeof jnyRefreshQuizRefund === 'function') jnyRefreshQuizRefund();   // 퀴즈 환급량(실험 그룹) — 홈을 거치지 않고 들어온 경우 대비(shared.js)
     const sc = document.createElement('script');
     sc.src = 'journey-lessons/' + file + '.js';
