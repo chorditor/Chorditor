@@ -2301,10 +2301,10 @@ window.positionFadeTop = positionFadeTop;
 // (예전엔 여기서 .top-bar에 로고+CHORDITOR 브랜드 span을, .app-shell에 좌측 사이드바 nav를 주입했음)
 function injectAppChrome() {}
 
-// ── 출석 화면(2026-12-23 디자인 확정) — 흰 화면: 회색 불꽃이 커지며 켜짐 → 제목 → 달력에 오늘 도장 → [확인]. 지금은 🐞 디버그 메뉴에서만 연다.
+// ── 출석 화면(2026-12-23 디자인 확정) — 흰 화면: 회색 불꽃이 커지며 켜짐 → 제목 → 달력이 1번 칸에서 오늘 칸으로 움직임 → 도장 → [확인]. 지금은 🐞 디버그 메뉴에서만 연다.
 //  day = 이번 달 몇 번째 출석인지. opts.onClose = 닫힌 뒤 이어서 할 일. 화면 터치 = 남은 등장 건너뛰기
-const ATT_SCREEN_STAMP_MS = 1300;   // 달력에 도장을 내리기 시작하는 시각(style.css .att-screen 지연값: 불꽃 0.4 → 제목 1.0 → 달력 1.2)
-const ATT_SCREEN_ALL_MS = 2600;     // [확인]이 나타나는 시각
+const ATT_SCREEN_SCROLL_AT_MS = 2800;   // 달력이 1번 칸에서 오늘 칸으로 움직이기 시작하는 시각(style.css .att-screen 지연값: 불꽃 0.4~1.1 → 제목 1.5 → 아랫줄 1.9 → 달력 2.4)
+const ATT_SCREEN_READY_AFTER_MS = 1300;  // 도장을 내리기 시작한 뒤 [확인]이 나타나기까지
 let _attScreen = null;              // 떠 있는 화면 { close }
 function attendShowScreen(day, opts) {
   if (_attScreen) return;
@@ -2333,7 +2333,18 @@ function attendShowScreen(day, opts) {
   if (typeof lucide !== 'undefined') lucide.createIcons();
   const grid = el.querySelector('.att-screen-cal');
   const today = grid.querySelector('[data-day="' + day + '"]');
-  grid.scrollLeft = today.offsetLeft - grid.offsetLeft - grid.clientWidth / 2 + today.offsetWidth / 2;   // 오늘 칸을 가운데
+  const scrollTo = Math.max(0, Math.min(grid.scrollWidth - grid.clientWidth, today.offsetLeft - grid.offsetLeft - grid.clientWidth / 2 + today.offsetWidth / 2));   // 오늘 칸을 가운데(처음·끝 칸은 움직일 수 있는 데까지)
+  const scrollMs = scrollTo ? Math.min(1000, 500 + scrollTo * 0.6) : 0;   // 멀수록 조금 길게, 최대 1초
+  let raf = 0;
+  const scroll = () => {
+    const t0 = performance.now();
+    const step = () => {
+      const p = Math.min(1, (performance.now() - t0) / scrollMs);
+      grid.scrollLeft = scrollTo * (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+      if (p < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+  };
 
   const timers = [];
   let stamped = false, sounded = false, ready = false, skipAt = -Infinity, closed = false;
@@ -2349,6 +2360,8 @@ function attendShowScreen(day, opts) {
   const allIn = () => { ready = true; el.classList.add('att-screen--ready'); };
   const skip = () => {   // 남은 등장을 바로 끝냄
     timers.forEach(clearTimeout);
+    cancelAnimationFrame(raf);
+    grid.scrollLeft = scrollTo;
     stamp();
     timers.forEach(clearTimeout);
     sound();
@@ -2359,11 +2372,14 @@ function attendShowScreen(day, opts) {
     if (closed) return;
     closed = true;
     timers.forEach(clearTimeout);
+    cancelAnimationFrame(raf);
     window.removeEventListener('pagehide', close);
     el.remove();
     _attScreen = null;
   };
-  timers.push(setTimeout(stamp, ATT_SCREEN_STAMP_MS), setTimeout(allIn, ATT_SCREEN_ALL_MS));
+  const stampAt = scrollMs ? ATT_SCREEN_SCROLL_AT_MS + scrollMs - 300 : ATT_SCREEN_SCROLL_AT_MS;   // 도장은 0.4초 뒤부터 보이므로(style.css stamp-press) 움직임이 멈춘 직후에 내려옴
+  if (scrollMs) timers.push(setTimeout(scroll, ATT_SCREEN_SCROLL_AT_MS));
+  timers.push(setTimeout(stamp, stampAt), setTimeout(allIn, stampAt + ATT_SCREEN_READY_AFTER_MS));
   window.addEventListener('pagehide', close);
   let armed = false;   // 이 화면에서 시작한 터치만 받음 — 손을 뗄 때 여는 버튼은 그 터치의 click이 막 뜬 이 화면에 닿아 연출을 건너뛰었다
   el.addEventListener('pointerdown', () => { armed = true; });
