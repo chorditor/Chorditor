@@ -5199,6 +5199,86 @@ async function dailyMissionAddPlay(sec) {
   } catch (_) {}
 }
 
+// ── 출석 (1.5.3, 2026-12-23) ─────────────────────────────────
+// 콘텐츠 하나를 끝내면 그날 출석: 여정 노드 / 코드맞추기 / 스케일 퀴즈 / 리하모니 화성학 1회, 또는 코드반주 누적 5분.
+//   attendReport(kind) → 요청 번호·날짜를 먼저 저장 → attendSend() → attend_v3(같은 번호면 서버가 처음 결과를 다시 줌)
+//   보여주는 것은 attendGate(다음 동작) 한 곳 — 완료 화면 직전에서 부른다. 서버 답이 늦게 와도 여기서는 화면을 띄우지 않는다.
+// 상태(계정별): day = 마지막으로 보고한 날 / pend = 아직 답을 못 받은 요청 / show = 아직 안 보여준 출석 화면 / box = 화면 뒤에 도착한 상자 / play = 코드반주 누적 초
+const ATT_PLAY_GOAL_SEC = 300;
+const ATT_SEND_WAIT_MS = 15000;
+function _attUid() { const a = getStoredAuth(); return (a && a.userId) || 'anon'; }
+function attendLoad(uid) {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem('att_state_' + (uid || _attUid()))); } catch (_) {}
+  return Object.assign({ day: null, pend: [], show: null, box: 0, play: null }, o);
+}
+function _attSave(o, uid) { try { localStorage.setItem('att_state_' + (uid || _attUid()), JSON.stringify(o)); } catch (_) {} }
+function attendDoneToday() { return attendLoad().day === _kstToday(); }   // 이 기기에서 오늘 콘텐츠를 끝냈는가
+function attendPlaySec() { const p = attendLoad().play; return p && p.date === _kstToday() ? p.sec : 0; }
+
+function attendReport(kind) {
+  try {
+    const st = attendLoad(), today = _kstToday();
+    if (st.day === today) return;
+    const id = _newRequestId();
+    st.day = today;
+    st.pend.push({ id: id, day: today, kind: kind });
+    st.show = { id: id, date: today, data: null };
+    _attSave(st);
+    attendSend();
+  } catch (_) {}
+}
+
+// 코드반주: 재생이 멈출 때마다 초를 누적(기기에만), 5분이 되면 출석
+function attendAddPlay(sec) {
+  try {
+    if (!(sec > 0)) return;
+    const st = attendLoad(), today = _kstToday();
+    st.play = { date: today, sec: (st.play && st.play.date === today ? st.play.sec : 0) + sec };
+    _attSave(st);
+    if (st.play.sec >= ATT_PLAY_GOAL_SEC) attendReport('play');
+  } catch (_) {}
+}
+
+// 못 받은 요청을 오래된 것부터 보냄. 동시에 여러 번 불러도 한 줄로만 — 답을 받은 뒤에만 pend에서 지움
+let _attSending = null;
+function attendSend() {
+  if (!_attSending) _attSending = _attSendAll().finally(function () { _attSending = null; });
+  return _attSending;
+}
+async function _attSendAll() {
+  try {
+    const uid = _attUid();
+    for (;;) {
+      if (_attUid() !== uid) return;
+      let st = attendLoad(uid);
+      // 어제보다 오래된 것은 버림 — 서버가 오늘 출석으로 처리해 버린다
+      const keep = st.pend.filter(function (p) { return p.day === _kstToday() || p.day === _kstYesterday(); });
+      if (keep.length !== st.pend.length) { st.pend = keep; _attSave(st, uid); }
+      const req = st.pend[0];
+      if (!req) return;
+      let r = await Promise.race([_peakRpc('attend_v3', { p_id: req.id, p_day: req.day }), new Promise(function (done) { setTimeout(function () { done(null); }, ATT_SEND_WAIT_MS); })]);
+      if (!r && !getStoredAuth().token) r = Object.assign({ ok: true }, _localAdvance());   // 비로그인/dev
+      if (!r || !r.ok || _attUid() !== uid) return;   // 못 받음 — 남겨 두고 다음 기회에
+      st = attendLoad(uid);   // 기다리는 사이 바뀌었을 수 있어 다시 읽음
+      st.pend = st.pend.filter(function (p) { return p.id !== req.id; });
+      const data = { day: r.day, reward: r.advanced ? (r.reward || 0) : 0, advanced: !!r.advanced, already: !!r.already, stale: !!r.stale };
+      const skip = !r.advanced;   // 이미 출석함·25칸·지난달 — 아직 안 띄웠으면 띄우지 않음
+      if (st.show && st.show.id === req.id) st.show = skip ? null : Object.assign(st.show, { data: data });
+      else if (data.reward > 0) st.box = data.reward;   // 화면은 이미 지나감 — 상자 안내만 다음 기회에
+      const open = typeof attendScreenData === 'function' && attendScreenData(req.id, data);   // 떠 있는 화면이면 달력을 그림
+      if (open) st.box = 0;
+      _attSave(st, uid);
+      if (data.reward > 0) _peakState = { ..._peakState, peakbox_count: (_peakState.peakbox_count || 0) + data.reward };
+      if (r.day != null) _attState = { day: r.day, makeup_left: r.makeup_left, full: !!r.full, loaded: true };
+      renderPeakboxBadge();
+      if (!r.stale && typeof analytics !== 'undefined') analytics.track('daily_mission_attended', { day: r.day, advanced: !!r.advanced, persona: getUserPersona(), trigger: req.kind });
+    }
+  } catch (_) {}
+}
+document.addEventListener('DOMContentLoaded', attendSend);
+onAppReturn(attendSend);
+
 // 접속 시 출석 플로우 오케스트레이터 (home 진입에서 호출).
 // 자동출석(접속=도장) 폐지됨 — 도장은 데일리미션 완료 트리거로 이전 예정(백엔드 작업 별도).
 // 매일 랜덤피크 지급도 접속 시 자동지급 폐지 — claimDailyAttendance는 다른 트리거에서
