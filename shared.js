@@ -4863,24 +4863,43 @@ function dmLevelEligible(kind, level) {
   return false;
 }
 
-// 미션 2개 이상 완료 + 아직 오늘 도장 전이면 출석 도장을 찍는다(한 번만). 연출용 결과는 stamp에 남겨 attendance.html이 보여준다.
-async function dmEnsureAttended() {
+// 미션 2개 이상 완료 + 아직 오늘 도장 전이면 출석 도장을 찍는다(하루 한 번은 서버가 보장 — 다시 보내도 안전). 연출용 결과는 stamp에 남겨 attendance.html이 보여준다.
+//  '출석함'(attended)은 서버가 답한 뒤에만 적는다 — 보내기 전에 적으면 답이 오기 전에 화면이 닫혔을 때 그날 다시 보내지 않아 출석이 빠졌다.
+//  보내는 중인지는 저장하지 않고 이 화면의 메모리에만 둔다. 앱이 뒤에 있으면 상한 타이머도 멈추므로, 보낸 지 오래된 요청은 '보내는 중'으로 치지 않는다.
+const DM_ATTEND_WAIT_MS = 15000;
+let _dmAttending = null;   // { p, day, at }
+function _dmStamped(s) { return !!(s.attended && s.stamp); }   // 도장 정보 없이 '출석함'만 있는 옛 기록 = 요청이 도중에 끊긴 것
+function dmEnsureAttended() {
   const s = dmLoad();
-  if (s.attended || dmDoneCount(s) < DM_REQUIRED) return;
-  s.attended = true;
-  dmSave(s);
-  try {
-    const res = await advanceAttendance();
-    if (!res) throw new Error('attendance_rpc_failed');   // 서버에 안 찍힘 → 아래 catch가 되돌려 다음 기회에 재시도
-    const t = dmLoad();
-    if (t.date !== s.date) return;   // 기다리는 사이 날짜가 바뀜 — 어제 도장을 오늘 상태에 적지 않음
-    t.stamp = res ? { day: res.day, advanced: !!res.advanced, reward: res.reward || 0, seen: false } : null;
-    dmSave(t);
-    if (typeof analytics !== 'undefined') analytics.track('daily_mission_attended', { day: res && res.day, advanced: !!(res && res.advanced), persona: getUserPersona() });
-  } catch (_) {
-    const t = dmLoad(); if (t.date !== s.date) return; t.attended = false; dmSave(t);   // 실패하면 다음 기회(다음 완료·페이지 진입)에 다시 시도
-  }
+  if (_dmStamped(s) || dmDoneCount(s) < DM_REQUIRED) return Promise.resolve(null);
+  const a = _dmAttending;
+  if (a && a.day === s.date && Date.now() - a.at < DM_ATTEND_WAIT_MS) return a.p;   // 동시에 부르면 같은 요청을 기다림
+  const cur = { day: s.date, at: Date.now() };
+  _dmAttending = cur;
+  cur.p = _dmAttend(s.date).finally(function () { if (_dmAttending === cur) _dmAttending = null; });
+  return cur.p;
 }
+async function _dmAttend(day) {
+  try {
+    const res = await Promise.race([advanceAttendance(), new Promise(function (done) { setTimeout(function () { done(null); }, DM_ATTEND_WAIT_MS); })]);
+    if (!res) return null;   // 못 찍음 — 적어 둔 것이 없으니 다음 기회에 다시
+    const t = dmLoad();
+    if (t.date !== day || _dmStamped(t)) return null;   // 날짜가 바뀌었거나 다른 요청이 먼저 적음
+    t.attended = true;
+    t.stamp = { day: res.day, advanced: !!res.advanced, reward: res.reward || 0, seen: false };
+    dmSave(t);
+    if (typeof analytics !== 'undefined') analytics.track('daily_mission_attended', { day: res.day, advanced: !!res.advanced, persona: getUserPersona() });
+    return res;
+  } catch (_) { return null; }
+}
+// 못 찍은 도장 다시 요청 — 화면을 열 때와 앱에 돌아왔을 때. 할 것이 없으면 기기 기록만 읽고 끝난다.
+function dmRetryAttend() {
+  dmEnsureAttended().then(function (res) {
+    if (res && res.reward > 0 && typeof refreshPeakState === 'function') refreshPeakState();   // 상자를 받았으면 탑바 숫자도 다시
+  });
+}
+document.addEventListener('DOMContentLoaded', dmRetryAttend);
+onAppReturn(dmRetryAttend);
 
 // 서버(sync_daily_mission — supabase/daily_mission.sql)와 맞춤: 기기 상태를 보내고(완료 목록은 합집합, 누적 초는 큰 값) 병합 결과를 기기에 반영.
 // 재설치·다른 기기에서도 오늘 진행도가 이어지게 한다. 비로그인·실패는 기기 값만으로 동작하고, 다음 호출 때 전체 상태를 다시 보내므로 놓친 것이 없다.

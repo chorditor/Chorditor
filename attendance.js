@@ -89,12 +89,18 @@ let _attDeferred = false;
 let _missionsHtml = '', _statusKey = '', _monthText = '', _makeupKey = '';
 let _calStamped = null, _calToday = null;
 
+function _attUnstamped() {
+  const s = dmLoad();
+  return dmDoneCount(s) >= DM_REQUIRED && !_dmStamped(s);
+}
+
 function renderAttendanceStatus() {
   const el = document.getElementById('attendance-status');
   if (!el) return;
   const n = dmDoneCount(dmLoad());
   const text = _attDoneToday ? '오늘은 출석을 완료했어요'
-    : (n >= 1 ? (DM_REQUIRED - n) + '개만 더 완료하면 출석해요' : '아직 오늘 출석을 못했어요');
+    : _attUnstamped() ? '연결을 확인한 뒤 다시 시도해 주세요'   // 미션은 끝냈는데 서버에 못 찍음
+    : (n >= 1 && n < DM_REQUIRED ? (DM_REQUIRED - n) + '개만 더 완료하면 출석해요' : '아직 오늘 출석을 못했어요');   // 2개 이상 = 도장 연출 직전
   let hintText = '';
   if (_attInfo && !_attInfo.full) {
     if (_attInfo.makeup_left > 0) hintText = '이번 달 아무 때나 ' + _attInfo.makeup_left + '회 더 보충출석할 수 있어요';
@@ -103,6 +109,7 @@ function renderAttendanceStatus() {
   } else if (!_attInfo && _attLoadFailed) {
     hintText = '연결을 확인한 뒤 다시 시도해 주세요';
   }
+  if (hintText === text) hintText = '';   // 연결 안내를 두 줄로 보이지 않게
   const key = text + '|' + hintText + '|' + _attDoneToday;
   if (key === _statusKey) return;
   _statusKey = key;
@@ -394,7 +401,7 @@ function _attBusyEnd() {
 // 앱 복귀(shared.js onAppReturn): 날짜가 바뀌었거나 지난 조회가 실패했으면 바로, 아니면 60초 넘게 나갔을 때 갱신
 onAppReturn(({ awayMs }) => {
   const stale = _attDrawnDay && _attDrawnDay !== _kstToday();
-  if (stale || _attLoadFailed || awayMs > 60000) _attRefresh();
+  if (stale || _attLoadFailed || _attUnstamped() || awayMs > 60000) _attRefresh();
 });
 
 // ── DOMContentLoaded ─────────────────────────────────────────
