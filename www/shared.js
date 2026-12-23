@@ -5226,8 +5226,8 @@ async function _attSendAll() {
     for (;;) {
       if (_attUid() !== uid) return;
       let st = attendLoad(uid);
-      // 어제보다 오래된 것은 버림 — 서버가 오늘 출석으로 처리해 버린다
-      const keep = st.pend.filter(function (p) { return p.day === _kstToday() || p.day === _kstYesterday(); });
+      // 7일 전까지는 끝낸 날로 인정(attend_v3와 같은 기한). 그보다 오래된 것은 버림 — 서버가 오늘 출석으로 처리해 버린다
+      const oldest = attDateAdd(_kstToday(), -7), keep = st.pend.filter(function (p) { return p.day >= oldest; });
       if (keep.length !== st.pend.length) { st.pend = keep; _attSave(st, uid); }
       const req = st.pend[0];
       if (!req) return;

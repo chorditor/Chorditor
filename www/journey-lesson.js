@@ -1039,7 +1039,9 @@
       else goHome();
     };
     if (typeof attendReport === 'function') attendReport('journey');
-    if (typeof attendGate === 'function') attendGate(next); else next();   // 퀴즈·홈으로 가기 직전에 출석
+    // 출석 화면: 퀴즈가 이어지면 여기서 끼어들지 않고 퀴즈 완주 직전에(journey-quiz-kit.js), 중간에 나가면 홈 진입 때. 퀴즈가 없으면 홈으로 가기 직전
+    const quizNext = !!(def && typeof def.quiz === 'function');
+    if (!quizNext && typeof attendGate === 'function') attendGate(next); else next();
   }
   let quizBack = null;   // 퀴즈 중 X·뒤로가기 처리(노드 퀴즈가 setQuizBack으로 등록, 끝나면 null)
   // 탑바 X / Android 뒤로가기(#back-btn → shared.js handleNativeBack): 강의 중이면 확인 모달(그동안 강의는 계속 진행), 아니면 바로 홈으로
