@@ -1261,7 +1261,9 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     const q = new URLSearchParams(location.search);
-    const file = (JL_NODE_FILES[q.get('course')] || {})[q.get('day')];
+    const course = q.get('course');
+    // 챌린지(여정 완료 뒤 전체 복습) — 일차가 없음, 강의 없이 바로 퀴즈(journey-lessons/challenge.js)
+    const file = q.get('challenge') === '1' ? (course === 'comping' || course === 'soloing' ? 'challenge' : '') : (JL_NODE_FILES[course] || {})[q.get('day')];
     if (window.lucide) lucide.createIcons();
     const shell = document.querySelector('.app-shell');
     if (shell) shell.classList.add('project-enter');

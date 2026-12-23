@@ -6,6 +6,7 @@
 //
 //   JQuizKit.start(def)
 //     def = { nodeId, clearName, make(star) → qs[], render(it, ui), title(it)?, stop()? }
+//     star = 난이도 고정(챌린지 — 여정 별과 무관) / record: false = 완주를 여정 기록(jnyStars·jnyDoneAt → 서버 동기화)에 남기지 않고 완주 화면에 퀴즈 단계도 안 씀
 //     ui  = { box, review, infoCard(head, mid, tail), cardHtml(sub, name, ask, bubble, items, big), bindChoices(answer), submit(fn), ready(on), verdict(ok, delay) }
 //       · 보기 카드: box에 cardHtml(...)을 넣고 bindChoices(정답 값) — 누르면 바로 채점(정답 초록·오답 빨강, 보기 잠김)
 //       · 지판 고르기 등 제출형: submit(fn) — '제출하기'(처음엔 꺼짐), ready(true)로 켬, 누르면 fn() → 노드가 채점 표시 후 verdict(ok)
@@ -133,7 +134,9 @@
   function starsGet(id) { try { return JSON.parse(localStorage.getItem(STARS_KEY) || '{}')[id] || 0; } catch (e) { return 0; } }
   function starsSet(n) {
     const id = D.nodeId;
-    if (typeof analytics !== 'undefined') analytics.track('journey_quiz_cleared', { node_id: id, quiz_k: n, first_clear: n > starsGet(id), course_kind: new URLSearchParams(location.search).get('course') });   // 분석(2026-11-26 여정 텍소노미, 2026-12-02 수정): 깰 때마다 1건, first_clear = 처음 깬 단계인지(별 저장 전에 계산)
+    const rec = D.record !== false;
+    if (typeof analytics !== 'undefined') analytics.track('journey_quiz_cleared', { node_id: id, quiz_k: n, first_clear: rec ? n > starsGet(id) : null, course_kind: new URLSearchParams(location.search).get('course') });   // 분석(2026-11-26 여정 텍소노미, 2026-12-02 수정): 깰 때마다 1건, first_clear = 처음 깬 단계인지(별 저장 전에 계산)
+    if (!rec) return;   // 학습 여부 판단용 분석 이벤트는 위에서 남기고, 여정 진행 기록만 건너뜀
     try { const o = JSON.parse(localStorage.getItem(STARS_KEY) || '{}'); o[id] = Math.max(o[id] || 0, n); localStorage.setItem(STARS_KEY, JSON.stringify(o)); } catch (e) {}
     // 퀴즈 노드 3(별 3)을 처음 클리어한 시각 = 묶음 완료 — 다음 설명 노드의 6시간 타이머 기준(journey.js jnyOpenAt, 2026-11-24 노드 늘리기). 처음 한 번만
     try { const t = JSON.parse(localStorage.getItem(jnyKey('jnyDoneAt')) || '{}'); if (n >= 3 && !t[id]) { t[id] = Date.now(); localStorage.setItem(jnyKey('jnyDoneAt'), JSON.stringify(t)); } } catch (e) {}
@@ -152,7 +155,8 @@
   function sessLoad(id) {
     try {
       const o = jnyQuizSessRead(id);
-      if (!o || o.node !== id || o.star !== window.JourneyLesson.quizStar(starsGet(id)) || !Array.isArray(o.qs)) return null;
+      const want = D && D.nodeId === id && D.star ? D.star : window.JourneyLesson.quizStar(starsGet(id));
+      if (!o || o.node !== id || o.star !== want || !Array.isArray(o.qs)) return null;
       if (TYPES[id] && !o.qs.every(function (q) { return q && TYPES[id].indexOf(q.type) >= 0; })) return null;
       if (ACCEPT[id] && !ACCEPT[id](o)) return null;   // 노드별 추가 확인(D.accept)
       return o;
@@ -414,7 +418,7 @@
     if (typeof flushPendingRefund === 'function') flushPendingRefund('journey');
     stopSound();
     $('combo-v2-clear-title').textContent = '완주!';
-    $('combo-v2-clear-level').textContent = D.clearName + ' · 퀴즈 ' + qz.star;
+    $('combo-v2-clear-level').textContent = D.record === false ? D.clearName : D.clearName + ' · 퀴즈 ' + qz.star;
     $('combo-v2-clear-refund').hidden = isPro() || !qz.refunded;
     $('combo-v2-clear-praise').textContent = qz.wrong.length ? '틀린 문제도 끝까지 풀어냈어요. 정말 잘했어요!' : '한 문제도 안 틀렸어요. 완벽해요!';
     if (window.JourneyLesson.clearNext) window.JourneyLesson.clearNext(qz.star);   // 완주 화면 [다음 퀴즈 풀기]/[다음 강의 듣기] 표시·문구(journey-lesson.js) — 등장 순서에 들어가도록 장면을 띄우기 전에
@@ -448,7 +452,7 @@
     D = def;
     if (D.accept) ACCEPT[D.nodeId] = D.accept;
     const J = window.JourneyLesson;
-    const star = window.JourneyLesson.quizStar(starsGet(D.nodeId));   // 순차: 다음 별(별 3 이후엔 별 3 반복)
+    const star = D.star || window.JourneyLesson.quizStar(starsGet(D.nodeId));   // 순차: 다음 별(별 3 이후엔 별 3 반복) / 고정 난이도(챌린지)
     qz = { star: star, qs: D.make(star), idx: 0, wrong: [], phase: 'main', rvPos: 0, done: 0, judged: false, canRetry: false, over: false, paid: {}, correct: 0, refunded: 0, short: false, at: Date.now() };
     if (D.bind) D.bind(qz);   // 노드가 진행 상태를 읽을 수 있게
     const saved = sessLoad(D.nodeId);
