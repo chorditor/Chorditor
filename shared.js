@@ -2316,7 +2316,7 @@ function attStreak(dates, today) {
 }
 // 달력 한 칸. rec = 그날 출석 기록({reward}) 또는 없음
 function attCalCell(date, rec, today) {
-  const cls = 'acal-day' + (rec ? ' on' : '') + (date === today ? ' now' : '') + (date > today ? ' fut' : '');
+  const cls = 'acal-day' + (rec ? ' on' : '') + (rec && rec.reward > 0 ? ' gift' : '') + (date === today ? ' now' : '') + (date > today ? ' fut' : '');
   const num = Number(date.slice(8));
   return '<button type="button" class="' + cls + '" data-date="' + date + '"><i>'
     + (rec && rec.reward > 0 ? '<img src="image/gift.png" alt="' + num + '">' : num) + '</i></button>';
@@ -2358,7 +2358,7 @@ function attendShowScreen(opts) {
     if (stamped || !todayCell) return;
     stamped = true;
     todayCell.classList.add('on', 'pop');
-    if (todayRec.reward > 0) todayCell.querySelector('i').innerHTML = '<img src="image/gift.png" alt="">';
+    if (todayRec.reward > 0) { todayCell.classList.add('gift'); todayCell.querySelector('i').innerHTML = '<img src="image/gift.png" alt="">'; }
     later(sound, ATT_SCREEN_SOUND_OFFSET_MS);
   };
   const draw = d => {   // 이번 주 7일 — 새로 찍는 날은 오늘 칸을 비워 두고, 이미 출석한 날이면 찍힌 모습 그대로
