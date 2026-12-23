@@ -133,52 +133,22 @@
   function dotsHtml() { return [1, 2, 3, 4].map(function (n) { return '<span class="n4-dot" data-f="' + n + '" style="width:' + QD.dot / VoicingCanvas.BASE_W * 100 + '%">' + n + '</span>'; }).join(''); }
   function cwrap(k) { const d = DIAG[k]; return '<div class="n4-cw" id="' + d.wrap + '"><canvas class="n4-base"></canvas><canvas class="n4-cur" id="' + d.cv + '"></canvas><canvas class="n4-old"></canvas><div class="n4-dots" id="' + d.dots + '">' + dotsHtml() + '</div></div>'; }
 
-  // ── 작은 별 — D5와 같은 곡을 G키로 옮김(사용자 지정): 코드 A→G · D→C · E→D, 멜로디 전부 2반음 아래(G3 = 55부터).
-  //  SONG_CH_A = D5 A키 진행(퀴즈 코드진행 문제의 A키 문제에도 씀), SONG_CH = G키 진행(강의 악보·재생) ──
-  const SONG_CH_A = [['A', 'A'], ['D', 'A'], ['D', 'A'], ['E', 'A'], ['A', 'D'], ['A', 'E'], ['A', 'D'], ['A', 'E'], ['A', 'A'], ['D', 'A'], ['D', 'A'], ['E', 'A']];
-  const TO_G = { A: 'G', D: 'C', E: 'D' };
-  const SONG_CH = SONG_CH_A.map(function (bar) { return bar.map(function (c) { return TO_G[c]; }); });
-  const TRANSPOSE = -2;   // A → G
-  const LY1 = ['반짝반짝', '작은 별', '아름답게', '비치네'], LY2 = ['동쪽 하늘', '에서도', '서쪽 하늘', '에서도'];
-  const SONG_LY = LY1.concat(LY2, LY1);
-  const M1 = [[57, 1], [57, 1], [64, 1], [64, 1]], M2 = [[66, 1], [66, 1], [64, 2]], M3 = [[62, 1], [62, 1], [61, 1], [61, 1]], M4 = [[59, 1], [59, 1], [57, 2]];
-  const M5 = [[64, 1], [64, 1], [62, 1], [62, 1]], M6 = [[61, 1], [61, 1], [59, 2]];
-  const SONG_MEL = [M1, M2, M3, M4, M5, M6, M5, M6, M1, M2, M3, M4];   // 마디별 [MIDI(A키), 박 수] — 가사 한 글자 = 한 음. 재생할 때 TRANSPOSE만큼 옮김
-  const SONG_BEATS = SONG_CH.length * 4;
-  const NOTES = [];   // { midi, beat(곡 처음부터), len } — 가사 글자 순번과 같은 순서
-  SONG_MEL.forEach(function (bar, m) { let b = m * 4; bar.forEach(function (nt) { NOTES.push({ midi: nt[0] + TRANSPOSE, beat: b, len: nt[1] }); b += nt[1]; }); });
-  function chordAt(b) { return SONG_CH[Math.floor(b / 4)][b % 4 < 2 ? 0 : 1]; }
-  // 악보 — 한 줄 4마디씩 3줄(사용자 표기 그대로). 마디 하나 = 버튼(터치하면 그 마디부터 재생). 코드는 칸(2박) 시작 위치, 가사는 마디 시작에 왼쪽 정렬(리하모니 악보와 같은 규칙)
-  function scoreHtml() {
-    let h = '<div class="n5-sc" id="n6-sc" data-sfx="none">', si = 0;   // data-sfx: 마디 터치에 앱 공통 버튼 효과음(pop)을 내지 않음(사용자 지정 — shared.js _sfxKind)
-    for (let r = 0; r < 3; r++) {
-      h += '<div class="lec6-row"><i class="lec6-ln"></i><i class="lec6-bar is-end is-l"></i><i class="lec6-bar is-end is-r"></i>';
-      for (let k = 1; k < 4; k++) h += '<i class="lec6-bar n5-mb" style="--k:' + k + '"></i>';
-      for (let k = 0; k < 4; k++) {
-        const m = r * 4 + k;
-        h += '<button type="button" class="n5-m" data-m="' + m + '" style="--k:' + k + '">' +
-          SONG_CH[m].map(function (id, j) { return '<span class="n5-ch" data-s="' + (m * 2 + j) + '">' + id + '</span>'; }).join('') +
-          '<span class="n5-ly">' + SONG_LY[m].split('').map(function (ch) { return ch === ' ' ? ' ' : '<span class="lec-syl" data-i="' + (si++) + '">' + (typeof I18N !== 'undefined' ? I18N.syl('mid', si - 15, ch) : ch) + '</span>'; }).join('') + '</span></button>';
-      }
-      h += '</div>';
-    }
-    return h + '</div>';
-  }
+  // ── 작은 별 — 곡·악보·재생은 공용(journey-songs.js, 반복 연습과 같이 씀). 이 노드 = G키 ──
+  const SONG = window.JnySongs.star({ key: 'G', id: 'n6-sc', layer: 'n6-song', chords: function () { return chords(); } });
+  const SONG_CH = window.JnySongs.starBars('G');
+  const SONG_CH_A = window.JnySongs.starBars('A');   // A키 진행 — 퀴즈 코드진행 문제의 A키 문제에 씀
 
   let resizeOn = false;
   function build(stage) {
     stage.classList.add('is-jny');   // 무대·문구 위치는 다른 노드와 같음(220px, 본문 가운데 정렬)
     stage.innerHTML = '<div class="jl-layers">' +
       '<div class="jl-layer n4-full" id="n6-trans"><div class="n4-stack"><div class="n4-dz">' + cwrap('t') + '</div><div class="n4-sz n4-rz"><button type="button" class="n4-replay" id="n6-replay" aria-label="다시보기" hidden>' + ICON_REPLAY + '<span>다시보기</span></button></div></div></div>' +   // 다시보기 = D4·D5와 같은 버튼(.n4-replay, 위 영역 아래 끝 + 32px)
-      '<div class="jl-layer n4-full n5-song" id="n6-song"><div class="n4-stack"><div class="n4-dz n5-dzs"><div class="n5-trio">' + TRIO.map(function (id) { return '<div class="n5-tc"><canvas data-c="' + id + '"></canvas></div>'; }).join('') + '</div></div><div class="n4-sz">' + scoreHtml() + '</div></div></div>' +
+      '<div class="jl-layer n4-full n5-song" id="n6-song"><div class="n4-stack"><div class="n4-dz n5-dzs"><div class="n5-trio">' + TRIO.map(function (id) { return '<div class="n5-tc"><canvas data-c="' + id + '"></canvas></div>'; }).join('') + '</div></div><div class="n4-sz">' + SONG.html() + '</div></div></div>' +
       '</div>';
     snapDiag('t', 'C'); paintTrio();
     J.zoomable(stage.querySelector('#n6-song .n5-trio'), function (cv, id, w) { drawV(cv, chords()[id], w, true); }, FB_CX / VoicingCanvas.BASE_W);   // 다이어그램 터치 = 크게 보기
     $('n6-replay').addEventListener('click', replayRun);
-    $('n6-sc').addEventListener('click', function (e) {
-      const b = e.target.closest('.n5-m');
-      if (b && songLive()) songJump(+b.dataset.m);
-    });
+    SONG.bind();
     if (!resizeOn) {
       resizeOn = true;
       window.addEventListener('resize', function () { Object.keys(DIAG).forEach(function (k) { paintDiag(k); }); paintTrio(); fitSz(); });
@@ -243,63 +213,7 @@
   }
   function none() { return Promise.resolve(); }
 
-  // ── 작은 별 재생 — 70bpm(사용자 지정), 4비트 다운 스트로크 강약약약(D4와 같은 줄 선택) + 피아노 멜로디 + 가사·코드 칸 강조 + 다이어그램 전환 ──
-  //  다음으로 넘어갈 때까지 계속(끝 마디 다음은 1마디). 마디 터치 = 그 마디부터 다시(사용자 지정). 시계(performance.now)로 다음 박을 보정(D4 loopTicks와 같음)
-  //  모든 지연은 J.later — "다음"·이탈·일시정지에서 엔진이 한꺼번에 정리. 다시 틀 때는 세대 번호(songGen)로 이전 예약을 무시.
-  //  다이어그램은 G·C·D 세 개 고정(전환 없음 — D5와 같음)
-  const BEAT_MS = 60000 / 70;
-  const SONG_GUITAR_TRIM = 0.3, SONG_PIANO_GAIN = 1.4;   // 리하모니 강의 작은별과 같은 값(멜로디가 기타에 묻히지 않게)
-  let songGen = 0, songTickAt = 0;
-  function songLive() { return songTickAt && J.now() - songTickAt < 2 * BEAT_MS; }   // 재생이 돌고 있는 칸에서만 마디 터치가 먹음("다음"이 타이머를 지우면 멈춤)
-  function songMark(b) {   // 지금 박 b의 코드 칸 파랑 + 가사(부른 글자 진하게, 지금 글자 파랑)
-    const slot = Math.floor(b / 2);
-    q('.n5-ch').forEach(function (el) { el.classList.toggle('is-hot', +el.dataset.s === slot); });
-    q('#n6-sc .lec-syl').forEach(function (el) {
-      const nt = NOTES[+el.dataset.i];
-      el.classList.toggle('is-on', nt.beat <= b && b < nt.beat + nt.len);
-      el.classList.toggle('is-sung', nt.beat + nt.len <= b);
-    });
-  }
-  function songClear() {
-    setCls(q('.n5-ch'), 'is-hot', false);
-    setCls(q('#n6-sc .lec-syl'), 'is-on', false);
-    setCls(q('#n6-sc .lec-syl'), 'is-sung', false);
-  }
-  function songLoop(startBar, ready) {
-    if (J.skipping()) return Promise.resolve();
-    const gen = ++songGen, alive = function () { return gen === songGen; };
-    if (typeof J.songMix === 'function') J.songMix(SONG_GUITAR_TRIM, SONG_PIANO_GAIN);
-    songClear();
-    const start = startBar * 4, at = function (n) { return chords()[chordAt((start + n) % SONG_BEATS)]; };
-    return S.loop(BEAT_MS, function (n) {
-      const b = (start + n) % SONG_BEATS, id = chordAt(b);
-      // 강박 = 마디 첫 박 + 코드가 바뀌는 박(마디 안에서 3박째에 코드가 바뀌면 강약강약, 한 마디가 한 코드면 강약약약 — 사용자 지정 2026-11-15).
-      //  법칙이 아니라 이 반주의 선택: 일반적으로 코드가 바뀔 때 강박으로 전환을 확실히 하지만 때에 따라 약박·업 스트로크도 씀(D5 강의 7번 칸에서 안내)
-      const strong = b % 4 === 0 || chordAt(b) !== chordAt(b - 1);
-      const toNext = b % 4 === 0 && chordAt(b + 2) !== id ? 2 : 4 - b % 4;   // 다음 강박까지 박 수(코드가 바뀌는 3박째 강박 또는 다음 마디 첫 박) — 그때까지 울림
-      S.play(strong ? ['all', 'acc', toNext * BEAT_MS] : ['w4', 'weak', 0], at, n, BEAT_MS);
-      NOTES.forEach(function (nt) { if (nt.beat === b) J.piano(nt.midi, J.audioT0(), nt.len * BEAT_MS / 1000 * 0.95); });
-      later(function () { if (alive()) songMark(b); }, J.leadMs());
-      songTickAt = J.now();
-    }, ready, null, alive);
-  }
-  // 재생을 멈춤(이후 예약 무시)
-  function songStop() {
-    songGen++; songTickAt = 0;
-    songClear();
-  }
-  // 마디 터치 — 울리고 있는 소리(기타·피아노, 이미 예약된 음 포함)를 전부 즉시 끊고(사용자 지정) 그 마디부터 다시.
-  //  하드컷은 샘플러를 새로 만들므로 준비가 끝난 뒤 시작(준비 전에 예약하면 늦게 몰려 울림). 기다리는 사이 칸이 바뀌었거나 다른 마디를 또 눌렀으면 시작하지 않음
-  function songJump(m) {
-    songStop();
-    const gen = songGen;
-    if (typeof GuitarAudio === 'undefined') return;
-    GuitarAudio.panic(); GuitarAudio.resetPiano();
-    Promise.all([GuitarAudio.ready(), GuitarAudio.pianoReady()]).then(function () {
-      if (gen !== songGen || J.skipping() || !$('n6-song').classList.contains('is-on')) return;
-      songLoop(m, 0);
-    });
-  }
+  const songStop = SONG.stop, songLoop = SONG.loop;
 
   // ── 단계 — 칸 하나 = 멈춤 지점. 각 칸의 "핵심"은 주석 ──
   //  강의 최종 목적: C·G 운지를 외우고, C ↔ G를 2·3번 덩어리로 바꾸고, 이미 아는 작은 별을 G키(G·C·D)로 친다

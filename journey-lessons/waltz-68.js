@@ -29,9 +29,8 @@
   //  이 노드(사용자 지정 2026-11-16): w3 = 3/4 DDD / w6 = 3/4 D-DUDU / s6 = 6/8 DDD DDD / s12 = 6/8 D--UDUD--UDU(2026-11-21 변경)
   //  D9 주법(퀴즈 주법 듣기에 같이 나옴): d8 = 8비트 다운(2·4박 강세, 약박 6~4번줄) / du = 8비트 다운업 / gh = D-DUD-DU
   const Q70 = 60000 / 70, DQ50 = 60000 / 50;   // 3/4·4/4의 박(4분음표, 70bpm) / 6/8의 박(점4분음표 = 세 칸, 50bpm)
-  const E30 = 60000 / 30 / 3;   // 고요한 밤 빠르기 — 6/8 점4분음표 30bpm의 8분음표(약 667ms, 2026-11-21 40 → 30bpm). 헛 스트로크 주법 시연(s12L)도 이 빠르기(사용자 지정 2026-11-21)
   const PATS = Object.assign({   // 주법 표 = 공용(journey-strum.js) + 이 노드 강의에서만 쓰는 셋
-    s12L: { s: 'D--UDUD--UDU', acc: [0, 6], mid: [6], g: 6, cell: E30 / 2 },   // 강의 시연·고요한 밤 — s12와 같은 주법, 노래 빠르기(퀴즈는 s12 그대로)
+    s12L: window.JnySongs.PATS.s12L,   // 강의 시연·고요한 밤 — s12와 같은 주법, 노래 빠르기(journey-songs.js. 퀴즈는 s12 그대로)
     e6: { s: 'DDDDDD', acc: [], g: 0, cell: DQ50 / 3 },   // 6/8 첫 소개 — 8분음표 6개(묶음 없이)
     e6g2: { s: 'DDDDDD', acc: [], g: 2, cell: DQ50 / 3 },   // 묶음 비교 — 3/4처럼 2개씩
   }, window.JnyStrum.PATS);
@@ -39,7 +38,6 @@
   function barMs(p) { return p.s.length * p.cell; }
   function play(p, i, accOn) { S.play(S.strokeOf(p, i, accOn), chords().E, i, p.cell); }   // E코드 하나로 칸 i
 
-  const ICON_ACC = window.JQuizTypes.strum.ACC;
 
   function sgridHtml(id, cls) { return window.JQuizTypes.strum.html(id, cls); }   // 주법 칸 = 공용(journey-quiz-types.js)
   function setPat(g, p, accOn) { window.JQuizTypes.strum.set(g, p, accOn); g.dataset.bar = barMs(p); }   // bar = 재생 위치선이 한 마디에 걸리는 시간
@@ -133,134 +131,9 @@
     return loopTicks(p.cell, function (t) { const i = t % n; play(p, i, accOn); if (i === 0) sweepLater('n10-sg'); }, n);
   }
 
-  // ── 노래 반주(2026-11-21 사용자 지정) — 생일 축하 노래(3/4, P1)·고요한 밤(6/8, P2) 공용. 악보 표기·가사 나눔은 사용자 표기 그대로.
-  //  재생 = 피아노 멜로디 + 이 노드 주법(strokeOf 그대로). 마디 중간에 코드가 바뀌는 칸이 주법상 강세가 아니면 예외로 강세 + 악보 그 코드 위에 강세 기호(사용자 지정).
-  //  D5 작은 별과 같이 다음으로 넘어갈 때까지 반복, 마디 터치 = 그 마디부터(안내 문구 없음 — 사용자 지정). 못갖춘마디(박 위치 음수)는 1마디부터 틀 때만 앞에, 반복 땐 마지막 마디 끝에
-  //  cfg: id(악보) · song(외국어 가사 이름 — locales/<언어>/journey.js) · layer · grid(주법 칸) · pat(주법) · unit(박 위치 한 칸 ms — 주법 한 칸 = unit/2) · U(마디당 unit 수) · ch(마디별 unit마다 코드, '-' = 앞 코드) · ly(마디별 가사, [왼쪽, 오른쪽] = 양 끝) · notes(글자별 { beat, len, parts: [[MIDI, 박 위치, 길이]] })
-  const SONG_GUITAR_TRIM = 0.3, SONG_PIANO_GAIN = 1.4;   // D5와 같은 값(멜로디가 기타에 묻히지 않게)
-  function lyHtml(song, txt, cls, start) {   // 가사 한 덩어리 — 글자마다 순번(data-i). 외국어는 순번의 음절로 바꿈(띄어쓰기는 음절에 들어 있어 한국어 빈칸은 뺌)
-    let si = start;
-    const tr = typeof I18N !== 'undefined' && !!(I18N.data.lyrics && I18N.data.lyrics[song]);
-    return '<span class="n5-ly' + (cls ? ' ' + cls : '') + '">' + txt.split('').map(function (ch) { return ch === ' ' ? (tr ? '' : ' ') : '<span class="lec-syl" data-i="' + (si++) + '">' + (tr ? I18N.syl(song, si - 1, ch) : ch) + '</span>'; }).join('') + '</span>';
-  }
-  function makeSong(cfg) {
-    const p = PATS[cfg.pat], CPU = 2, cell = cfg.unit / CPU, BAR = cfg.U * CPU, TOTAL = cfg.ch.length * cfg.U;   // CPU = unit 하나에 주법 칸 2개
-    const minBeat = Math.min(0, Math.min.apply(null, cfg.notes.map(function (n) { return n.beat; })));
-    function chordAt(m, u) { const b = cfg.ch[m]; for (let k = u; k >= 0; k--) if (b[k] !== '-') return k; return 0; }   // 그 unit에 울리는 코드가 적힌 자리
-    function exAcc(u) { return u > 0 && p.acc.indexOf(u * CPU) < 0; }   // 마디 중간 코드 전환인데 주법상 강세 칸이 아님 → 예외 강세
-    function html() {   // 악보 — D5 scoreHtml과 같은 마크업(마디 = 버튼). 코드 이름은 그 unit 위치(마디 폭의 1/U씩)
-      let h = '<div class="n5-sc n10-sc" id="' + cfg.id + '" data-sfx="none" data-no-i18n>', si = 0;   // data-sfx: 마디 터치에 앱 공통 버튼 효과음을 내지 않음(D5와 같음) / data-no-i18n: 음절 하나씩 찾는 작은 별 가사 번역(.lec-syl)이 이 노래의 같은 글자('아')에 섞이지 않게(외국어 가사는 lyHtml이 순번으로 넣음)
-      for (let r = 0; r < cfg.ch.length / 4; r++) {
-        h += '<div class="lec6-row"><i class="lec6-ln"></i><i class="lec6-bar is-end is-l"></i><i class="lec6-bar is-end is-r"></i>';
-        for (let k = 1; k < 4; k++) h += '<i class="lec6-bar n5-mb" style="--k:' + k + '"></i>';
-        for (let k = 0; k < 4; k++) {
-          const m = r * 4 + k, ly = cfg.ly[m];
-          h += '<button type="button" class="n5-m" data-m="' + m + '" style="--k:' + k + '">' +
-            cfg.ch[m].map(function (id, u) {
-              if (id === '-') return '';
-              const pos = 'left:calc(' + u + ' * 100% / ' + cfg.U + ' + 4px)';
-              return (exAcc(u) ? '<span class="n10-acc" style="' + pos + '">' + ICON_ACC + '</span>' : '') + '<span class="n5-ch" data-s="' + (m * cfg.U + u) + '" style="' + pos + '">' + id + '</span>';
-            }).join('');
-          if (typeof ly === 'string') { h += lyHtml(cfg.song, ly, '', si); si += ly.replace(/ /g, '').length; }
-          else { h += lyHtml(cfg.song, ly[0], '', si); si += ly[0].length; h += lyHtml(cfg.song, ly[1], 'n10-lyr', si); si += ly[1].length; }
-          h += '</button>';
-        }
-        h += '</div>';
-      }
-      return h + '</div>';
-    }
-    function mark(b) {   // 박 위치 b의 코드 칸 파랑(그 코드가 울리는 동안) + 가사(부른 글자 진하게, 지금 글자 파랑). 다음 회 못갖춘마디부터는 가사를 새 회로
-      if (b >= 0) {
-        const m = Math.floor(b / cfg.U), slot = m * cfg.U + chordAt(m, Math.floor(b % cfg.U));
-        q('#' + cfg.id + ' .n5-ch').forEach(function (el) { el.classList.toggle('is-hot', +el.dataset.s === slot); });
-      }
-      const eb = b >= TOTAL + minBeat ? b - TOTAL : b;
-      q('#' + cfg.id + ' .lec-syl').forEach(function (el) {
-        const nt = cfg.notes[+el.dataset.i];
-        el.classList.toggle('is-on', nt.beat <= eb && eb < nt.beat + nt.len);
-        el.classList.toggle('is-sung', nt.beat + nt.len <= eb);
-      });
-    }
-    function clear() { q('#' + cfg.id + ' .n5-ch, #' + cfg.id + ' .lec-syl').forEach(function (el) { el.classList.remove('is-hot', 'is-on', 'is-sung'); }); }
-    function pianoAt(b, wrap) { cfg.notes.forEach(function (nt) { nt.parts.forEach(function (pt) { if ((wrap ? (pt[1] + TOTAL) % TOTAL : pt[1]) === b) J.piano(pt[0], J.audioT0(), pt[2] * cfg.unit / 1000 * 0.95); }); }); }
-    // 재생 — D5 songLoop와 같은 구조(시계 보정·세대 번호·J.later). startBar부터, ready = 이만큼 칸을 치면 다음 문구로(재생은 계속)
-    let gen = 0, tickAt = 0;
-    function live() { return tickAt && J.now() - tickAt < 4 * cell; }   // 재생이 돌고 있는 칸에서만 마디 터치가 먹음
-    function loop(startBar, ready) {
-      if (J.skipping()) return Promise.resolve();
-      const g = ++gen, alive = function () { return g === gen; };
-      const lead = startBar === 0 ? -minBeat * CPU : 0;   // 1마디부터면 못갖춘마디 칸 먼저
-      if (typeof J.songMix === 'function') J.songMix(SONG_GUITAR_TRIM, SONG_PIANO_GAIN);
-      clear();
-      const chAt = function (x) { x %= TOTAL * CPU; const m = Math.floor(x / BAR); return chords()[cfg.ch[m][chordAt(m, Math.floor(x % BAR / CPU))]]; };   // 칸 번호 → 코드
-      return S.loop(cell, function (n) {
-        const t = n - lead;
-        let b;
-        if (t < 0) { b = t / CPU; pianoAt(b, false); }   // 못갖춘마디 — 멜로디만
-        else {
-          const ct = (startBar * BAR + t) % (TOTAL * CPU), m = Math.floor(ct / BAR), i = ct % BAR, u = Math.floor(i / CPU);
-          b = ct / CPU;
-          let st = S.strokeOf(p, i, true);
-          if (st && i % CPU === 0 && cfg.ch[m][u] !== '-' && exAcc(u)) st = ['all', 'acc', (BAR - i) * cell];   // 예외 강세(다음 마디 첫 칸까지 울림)
-          S.play(st, chAt, ct, cell);
-          if (i === 0) sweepLater(cfg.grid);
-          pianoAt(b, true);   // 못갖춘마디 음은 반복 땐 마지막 마디 끝에
-        }
-        later(function () { if (alive()) mark(b); }, J.leadMs());
-        tickAt = J.now();
-      }, ready, null, alive);
-    }
-    function stop() { gen++; tickAt = 0; clear(); }
-    // 마디 터치 — 울리는 소리(기타·피아노, 예약된 음 포함)를 즉시 끊고 그 마디부터 다시(D5 songJump 그대로). 준비가 끝난 뒤 시작, 그사이 칸이 바뀌었거나 또 눌렀으면 시작하지 않음
-    function jump(m) {
-      stop();
-      const g = gen;
-      if (typeof GuitarAudio === 'undefined') return;
-      GuitarAudio.panic(); GuitarAudio.resetPiano();
-      Promise.all([GuitarAudio.ready(), GuitarAudio.pianoReady()]).then(function () {
-        if (g !== gen || J.skipping() || !$(cfg.layer).classList.contains('is-on')) return;
-        loop(m, 0);
-      });
-    }
-    function bind() { $(cfg.id).addEventListener('click', function (e) { const bt = e.target.closest('.n5-m'); if (bt && live()) jump(+bt.dataset.m); }); }
-    return { html: html, loop: loop, stop: stop, bind: bind, barTicks: BAR, lead: -minBeat * CPU };
-  }
-  function seqNotes(list) {   // 글자별 [[MIDI, 길이], …](붙임줄 = 한 글자에 음 여럿)을 처음부터 이어 붙여 박 위치로
-    let t = 0;
-    return list.map(function (syl) {
-      const beat = t, parts = syl.map(function (pt) { const r = [pt[0], t, pt[1]]; t += pt[1]; return r; });
-      return { beat: beat, len: t - beat, parts: parts };
-    });
-  }
-  // 생일 축하 노래 — G키 3/4, unit = 4분음표(70bpm), 주법 D-DUDU. 7마디 셋째 박 D = 예외 강세
-  const BDAY = makeSong({ id: 'n10-sc', song: 'bday', layer: 'n10-song', grid: 'n10-sg2', pat: 'w6', unit: Q70, U: 3,
-    ch: ['G - -', 'D - -', 'D - -', 'G - -', 'G - -', 'C - -', 'G - D', 'G - -'].map(function (b) { return b.split(' '); }),
-    ly: ['생일 축하합니', ['다', '생일'], '축하합니', ['다', '사랑'], '하는 당', ['신의', '생일'], '축하합니', '다'],
-    // [MIDI, 박 위치(1마디 첫 박 = 0, 못갖춘마디는 음수), 박 수] — G키: D4 62 · E4 64 · F#4 66 · G4 67 · A4 69 · B4 71 · C5 72 · D5 74. 반복할 땐 마지막 '다' 뒤에 다음 회 못갖춘마디가 들어가 '다'는 2박
-    notes: [[62, -1, .5], [62, -.5, .5],
-      [64, 0, 1], [62, 1, 1], [67, 2, .5], [67, 2.5, .5], [66, 3, 2], [62, 5, .5], [62, 5.5, .5],
-      [64, 6, 1], [62, 7, 1], [69, 8, .5], [69, 8.5, .5], [67, 9, 2], [62, 11, .5], [62, 11.5, .5],
-      [74, 12, 1], [71, 13, 1], [67, 14, 1], [66, 15, 1], [64, 16, 1], [72, 17, .5], [72, 17.5, .5],
-      [71, 18, 1], [67, 19, 1], [69, 20, .5], [69, 20.5, .5], [67, 21, 2]].map(function (n) { return { beat: n[1], len: n[2], parts: [n] }; }) });
-  // 고요한 밤 거룩한 밤 — C키 6/8, unit = 8분음표(점4분음표 30bpm), 주법 D--UDUD--UDU(s12L). 11마디 넷째 8분음표 G는 주법상 중간 강세 칸이라 예외 강세 없음
-  //  멜로디 = 보통 쓰는 C키 선율(C4 60 · D4 62 · E4 64 · F4 65 · G4 67 · A4 69 · B4 71 · C5 72 · D5 74 · E5 76 · F5 77). 한 글자에 음 둘 = 붙임줄(모·아·도·릴·다·잔)
-  const SNIGHT = makeSong({ id: 'n10-sc2', song: 'night', layer: 'n10-song2', grid: 'n10-sg3', pat: 's12L', unit: E30, U: 6,
-    ch: ['C - - - - -', 'C - - - - -', 'G - - - - -', 'C - - - - -', 'F - - - - -', 'C - - - - -', 'F - - - - -', 'C - - - - -', 'G - - - - -', 'C - - - - -', 'C - - G - -', 'C - - - - -'].map(function (b) { return b.split(' '); }),
-    ly: ['고요한 밤', '거룩한 밤', '어둠에', '묻힌 밤', '주의 부모', '앉아서', '감사 기도', '드릴 때', '아기 잘도 잔', '다', '아기 잘도 잔', '다'],
-    notes: seqNotes([
-      [[67, 1.5]], [[69, .5]], [[67, 1]], [[64, 3]],            // 고요한 밤
-      [[67, 1.5]], [[69, .5]], [[67, 1]], [[64, 3]],            // 거룩한 밤
-      [[74, 2]], [[74, 1]], [[71, 3]],                          // 어둠에
-      [[72, 2]], [[72, 1]], [[67, 3]],                          // 묻힌 밤
-      [[69, 2]], [[69, 1]], [[72, 1.5]], [[71, .5], [69, 1]],   // 주의 부모
-      [[67, 1.5]], [[69, .5], [67, 1]], [[64, 3]],              // 앉아서
-      [[69, 2]], [[69, 1]], [[72, 1.5]], [[71, .5], [69, 1]],   // 감사 기도
-      [[67, 1.5]], [[69, .5], [67, 1]], [[64, 3]],              // 드릴 때
-      [[74, 2]], [[74, 1]], [[77, 1.5]], [[74, .5]], [[71, 1]], // 아기 잘도 잔
-      [[72, 3], [76, 3]],                                       // 다
-      [[72, 1.5]], [[67, .5]], [[64, 1]], [[67, 1.5]], [[65, .5], [62, 1]],   // 아기 잘도 잔
-      [[60, 6]],                                                // 다
-    ]) });
+  // ── 노래 반주 — 곡·악보·재생은 공용(journey-songs.js, 반복 연습과 같이 씀) ──
+  const BDAY = window.JnySongs.bday({ id: 'n10-sc', layer: 'n10-song', grid: 'n10-sg2', chords: function () { return chords(); } });
+  const SNIGHT = window.JnySongs.night({ id: 'n10-sc2', layer: 'n10-song2', grid: 'n10-sg3', chords: function () { return chords(); } });
 
   // ── 단계 — 칸 하나 = 멈춤 지점. 각 칸의 "핵심"은 주석 ──
   //  강의 최종 목적: 3/4(왈츠)·6/8 박자를 알고, 네 가지 주법(DDD / D-DUDU / DDD DDD / D--UDUD--UDU)을 강세를 넣어 친다
