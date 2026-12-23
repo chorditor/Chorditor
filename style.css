@@ -11,8 +11,8 @@
   --text-secondary: #6b6560;
   --text-muted: #a09b95;
   --accent: #e03c31;
-  --peak: #FFB617;        /* 피크 아이콘(peak.svg) 가운데 색 */
-  --peak-soft: #FFDC7A;   /* 피크색을 옅게 — 출석한 날 */
+  --peak: #FFD15C;        /* 피크 노란색을 연하게 — 오늘 출석 완료 */
+  --peak-soft: #FFEBB0;   /* 더 옅게 — 출석한 날 */
   --brand: #1a1a1a; /* 브랜드컬러(로고 차콜블랙) — CTA 버튼 블루→브랜드 전환 작업용, 페이지별 순차 적용 */
   --blue: #4f7cff;
   --blue-light: rgba(59, 130, 246, 0.08);
@@ -6631,15 +6631,15 @@ canvas {
 .att-info small { font-size: var(--font-label-lg); }
 .att-rec-row small { font-size: var(--font-label-sm); }
 
-/* 출석 달력 칸(출석 페이지·완료 직전 화면 공용) — 출석한 날 = 피크 노란색 원, 오늘 = 차콜 원 → 출석하면 진한 피크색 */
+/* 출석 달력 칸(출석 페이지·완료 직전 화면 공용) — 출석한 날 = 피크 노란색 원, 오늘 = 연한 회색 원 → 출석하면 조금 진한 노란색 */
 .acal-grid { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: var(--space-1); }
 .acal-w { text-align: center; font: var(--type-label-sm); color: var(--text-secondary); padding-block: var(--space-2); }
 .acal-day { height: 44px; display: grid; place-items: center; border: 0; background: none; padding: 0; font: var(--type-label-lg); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .acal-day i { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-style: normal; }
 .acal-day img { width: 32px; height: 32px; object-fit: contain; }
 .acal-day.on i { background: var(--peak-soft); color: var(--brand); font-weight: var(--weight-semibold); }
-.acal-day.now i { background: var(--brand); color: #fff; font-weight: var(--weight-semibold); }   /* 오늘(출석 전) */
-.acal-day.now.on i { background: var(--peak); color: var(--brand); }   /* 오늘 출석 완료 — 지난 날보다 진한 피크색 */
+.acal-day.now i { background: var(--gray-light); color: var(--brand); font-weight: var(--weight-semibold); }   /* 오늘(출석 전) */
+.acal-day.now.on i { background: var(--peak); color: var(--brand); }   /* 오늘 출석 완료 — 지난 날보다 조금 진한 노란색 */
 .acal-day.on.gift i { background: none; }   /* 노란 상자가 노란 원에 묻혀서 상자만 */
 .acal-day.fut { color: var(--text-muted); }
 .acal-day.pick i { background: var(--peak); color: var(--brand); font-weight: var(--weight-semibold); }
