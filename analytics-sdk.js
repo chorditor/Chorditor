@@ -61,6 +61,7 @@ class AnalyticsSDK {
     // auth
     sign_in:          'auth',
     sign_out:         'auth',
+    auth_refresh_failed: 'auth',
     sign_up:          'auth',
     login_started:    'auth',
     onboarding_viewed:'auth',

@@ -6073,12 +6073,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     const stored = localStorage.getItem(SUPABASE_STORAGE_KEY);
     if (!stored) { window.location.replace('onboarding.html'); return; }
     try {
-      const session = JSON.parse(stored);
-      const now = Math.floor(Date.now() / 1000);
-      // 만료 5분 유예 (네트워크 지연 대비)
-      if (!session.user || (session.expires_at && session.expires_at < now - 300)) {
-        window.location.replace('onboarding.html'); return;
-      }
+      const restored = await restoreSession();   // 만료됐으면 여기서 갱신(home.js 관문과 같음)
+      if (restored.state !== 'ok') { window.location.replace('onboarding.html'); return; }
+      const session = restored.session;
       _authReady = true;
       analytics.setUserId(session.user.id);
       analytics.track('app_open', { platform: window.Capacitor?.getPlatform?.() || 'web', project_count: loadProjects().length });
