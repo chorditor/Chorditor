@@ -51,6 +51,13 @@ function renderAttendanceHero() {
   if (status) { status.hidden = !offline; _attSet('attendance-status', offline ? '연결을 확인한 뒤 다시 시도해 주세요' : ''); }
 }
 
+// 달력이 시작하는 날 = 가입일(KST). 모르면(비로그인 등) 이번 달 1일과 가장 오래된 출석일 중 앞선 날
+function _attJoinDate() {
+  const at = Date.parse(_readAuthSession()?.user?.created_at || '');
+  if (at) return new Date(at + 9 * 3600000).toISOString().slice(0, 10);
+  return _attDates().reduce((m, d) => (d < m ? d : m), _kstToday().slice(0, 8) + '01');
+}
+
 function _attMonthShift(month, n) {
   const k = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + n;
   return Math.floor(k / 12) + '-' + String(k % 12 + 1).padStart(2, '0');
@@ -60,6 +67,7 @@ function attMoveMonth(n) {
   _playTap();
   const now = _kstToday().slice(0, 7);
   const next = _attMonthShift(_attViewMonth || now, n);
+  if (next < _attJoinDate().slice(0, 7)) return;
   _attViewMonth = next >= now ? null : next;
   renderAttendanceCalendar();
 }
@@ -67,19 +75,18 @@ function attMoveMonth(n) {
 function renderAttendanceCalendar() {
   const grid = document.getElementById('attendance-cal-grid');
   if (!grid) return;
-  const today = _kstToday(), now = today.slice(0, 7), month = _attViewMonth || now;
+  const today = _kstToday(), now = today.slice(0, 7), month = _attViewMonth || now, join = _attJoinDate();
   const recs = {};
   ((_attInfo && _attInfo.days) || []).forEach(x => { if (x.day.slice(0, 7) === month) recs[x.day] = x; });   // 이 달 것만 — 띠가 안 보이는 옆 달로 이어지지 않게
   const first = month + '-01';
   const count = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
   let html = ATT_WEEKDAYS.map(w => '<span class="acal-w">' + w + '</span>').join('') + '<span></span>'.repeat(attWeekdayOf(first));
-  for (let k = 0; k < count; k++) { const date = attDateAdd(first, k); html += attCalCell(date, recs, today); }
+  for (let k = 0; k < count; k++) { const date = attDateAdd(first, k); html += attCalCell(date, recs, today, join); }
   if (grid._html !== html) { grid._html = html; grid.innerHTML = html; if (typeof lucide !== 'undefined') lucide.createIcons(); }
   if (_attPop) { grid.querySelector('[data-date="' + _attPop + '"]')?.classList.add('pop'); _attPop = null; }
-  _attSet('attendance-month', Number(month.slice(5, 7)) + '월');
-  const oldest = _attDates().reduce((m, d) => (d < m ? d : m), today).slice(0, 7);
+  _attSet('attendance-month', month.slice(0, 4) + '년 ' + Number(month.slice(5, 7)) + '월');
   const prev = document.getElementById('att-prev'), nextBtn = document.getElementById('att-next');
-  if (prev) prev.disabled = month <= oldest;
+  if (prev) prev.disabled = month <= join.slice(0, 7);
   if (nextBtn) nextBtn.disabled = month >= now;
 }
 
@@ -109,7 +116,7 @@ function renderAttendanceRecords() {
 // ── 보충출석: 이번 달의 빠진 지난 날을 눌러 확인 창 → 채우기 (월 3회, 무료·Pro 같음) ──
 function _attCanPick(date) {
   const today = _kstToday();
-  return !!_attInfo && _attInfo.canMakeup && date < today && date.slice(0, 7) === today.slice(0, 7) && !_attDates().includes(date);
+  return !!_attInfo && _attInfo.canMakeup && date < today && date >= _attJoinDate() && date.slice(0, 7) === today.slice(0, 7) && !_attDates().includes(date);
 }
 
 function attOpenMakeup(date) {

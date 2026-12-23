@@ -2317,9 +2317,9 @@ function attStreak(dates, today) {
 // 달력 한 칸. recs = { 날짜: 출석 기록({reward}) }. 출석한 날 = 금색 기타 도장(상자 받은 날은 상자), 같은 줄에서 이어진 날은 띠로 이음
 // 넣은 뒤 lucide.createIcons() 를 불러야 도장 그림이 나옴
 function attCellMark(rec) { return rec.reward > 0 ? '<img src="image/gift.png" alt="">' : '<b data-lucide="guitar"></b>'; }
-function attCalCell(date, recs, today) {
+function attCalCell(date, recs, today, join) {   // join = 가입일(그 전 날짜는 흐리게). 없어도 됨
   const rec = recs[date], num = Number(date.slice(8)), wd = attWeekdayOf(date);
-  const cls = 'acal-day' + (rec ? ' on' : '') + (rec && rec.reward > 0 ? ' gift' : '') + (date === today ? ' now' : '') + (date > today ? ' fut' : '')
+  const cls = 'acal-day' + (rec ? ' on' : '') + (rec && rec.reward > 0 ? ' gift' : '') + (date === today ? ' now' : '') + (date > today || (join && date < join && !rec) ? ' fut' : '')
     + (rec && wd > 0 && recs[attDateAdd(date, -1)] ? ' ln-l' : '') + (rec && wd < 6 && recs[attDateAdd(date, 1)] ? ' ln-r' : '');
   return '<button type="button" class="' + cls + '" data-date="' + date + '" aria-label="' + num + '"><i>' + (rec ? attCellMark(rec) : num) + '</i></button>';
 }
