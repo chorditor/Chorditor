@@ -1985,6 +1985,10 @@ async function _jnyChalSyncRun() {
 const JNY_PRACTICES = {
   star:  { node: 'little-star', parts: { A: 'little-star', G: 'cg-chords', C: 'f-chord' } },
   songs: { node: 'waltz-68', parts: {} },
+  penta: { node: 'pentatonic-g', parts: { G: 'pentatonic-g', C: 'pentatonic-c', A: 'pentatonic-a', E: 'pentatonic-e', D: 'pentatonic-d' } },
+  'penta-rhythm': { node: 'penta-rhythm', parts: {} },
+  chroma: { node: 'tab-chromatic', parts: {} },
+  'chroma-rhythm': { node: 'chromatic-rhythm', parts: {} },
 };
 function jnyPracticeOpen(id, course) {
   const P = JNY_PRACTICES[id];

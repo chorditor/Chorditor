@@ -26552,3 +26552,11 @@ svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }
 .jpr-bpm-lbl { font-size: 13px; color: var(--text-secondary); }
 .jpr-ico { display: flex; }
 .jpr-toggles { display: flex; justify-content: center; gap: var(--space-2); }
+
+.jpr-chips--sub:empty, #jpr-chips:empty { display: none; }
+.jpr-chips--sub { margin-top: var(--space-2); }
+.jpr-prog { display: flex; justify-content: center; gap: var(--space-6); }
+.jpr-pc { font: var(--type-title); color: var(--text-muted); }
+.jpr-pc.is-on { color: var(--blue); }
+.jpr-board { width: 100%; display: flex; justify-content: center; margin-block: auto; }
+.jpr-tab { display: flex; justify-content: center; width: 100%; }

@@ -37,7 +37,7 @@
   }
 
   // ── 노래 — 작은 별(A·G·C키) / 생일 축하 노래·고요한 밤 ──
-  const toggles = { melody: true, guitar: true };
+  const toggles = { melody: true, guitar: true, backing: true, demo: true };
   function songView(body, make, opt) {
     let bar = 0, first = opt.first;
     const cfg = {
@@ -70,6 +70,139 @@
     };
   }
 
+  // ── 스케일 — 펜타 다섯 폼 / 펜타 리듬 / 크로메틱 / 크로메틱 리듬 ──
+  //  한 바퀴를 마디 하나씩 미리 예약(반주 시계 기준, 반주를 끄면 오디오 시계). 치는 점 통통 + TAB 숫자 파랑. 칸 계산 = journey-rhythm.js
+  const RHY = window.JnyRhythm, B = window.JQuizKit.board;
+  const BACK_SCRIPTS = ['drum-sets.js', 'drum-samples.js', 'drum-audio.js', 'backing-track.js'];
+  let backLoad = null;
+  function loadBacking() {
+    if (backLoad) return backLoad;
+    backLoad = BACK_SCRIPTS.reduce(function (p, src) {
+      return p.then(function () {
+        return new Promise(function (res, rej) {
+          const el = document.createElement('script');
+          el.src = src; el.onload = res; el.onerror = function () { rej(new Error(src)); };
+          document.body.appendChild(el);
+        });
+      });
+    }, Promise.resolve()).catch(function (e) { backLoad = null; console.error('[practice] 반주 불러오기 실패', e); });
+    return backLoad;
+  }
+  function backStop() {
+    if (typeof BackingTrack !== 'undefined') BackingTrack.stop();
+    if (typeof DrumAudio !== 'undefined' && DrumAudio.stop) DrumAudio.stop();
+  }
+  function audioNow() { return Tone.getContext().rawContext.currentTime; }
+  const OPEN_MIDI = B.OPEN_MIDI;
+
+  // o = { block(고른 것) → [줄, 프렛, 음이름, 도수, 손가락] 낮은 음부터, penta: 되돌아오는 방식, sub(고른 것) 한 박 음 수(박 = BPM),
+  //       board: 지판을 그림, tab: TAB을 그림, jam(고른 것) → { prog, key } | null, win(블럭) }
+  function scaleView(body, sel, sel2, o) {
+    const blk = o.block(sel), sub = o.sub(sel2), cyc = RHY.cycle(blk, o.penta), jam = o.jam ? o.jam(sel) : null;
+    const win = o.win ? o.win(blk) : (function () {
+      const fr = blk.map(function (n) { return n[1]; }), lo = Math.min.apply(null, fr), hi = Math.max.apply(null, fr);
+      return { lo: lo - 1, cols: hi - lo + 3, minF: lo, maxF: hi, fade: true };
+    })();
+    let gen = 0, page = 0, lit = null, barNo = 0;
+    body.innerHTML = (jam ? '<div class="jpr-prog" data-no-i18n>' + jam.prog.map(function (c, i) { return '<span class="jpr-pc" data-i="' + i + '">' + c + '</span>'; }).join('') + '</div>' : '') +
+      (o.board ? '<div class="jpr-board" id="jpr-board"></div>' : '') + (o.tab ? '<div class="n10s-tab jpr-tab" id="jpr-tab"></div>' : '');
+    function width() { return Math.min(body.clientWidth || 320, 560); }
+    function neck() { return $('jpr-neck'); }
+    function drawBoard() {
+      if (!o.board) return;
+      const sz = B.fit(win, width(), 180);
+      $('jpr-board').innerHTML = B.html('jpr-neck', win, sz.w, sz.h);
+      blk.forEach(function (n) { neck().appendChild(B.note(win, n[0], n[1], n[4] || '', n[3] === 1 ? 'n15-root' : '')); });
+      neck().addEventListener('click', function (e) {   // 점을 누르면 그 음
+        const p = B.pos(neck(), win, e), el = p && dotOf(p[0], p[1]);
+        if (!el) return;
+        J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), 1.2, 0.5);
+        pop(el);
+      });
+    }
+    function drawTab() {
+      if (!o.tab) return;
+      lit = null;
+      const ms = RHY.tabMeasures(cyc, sub, page), w = Math.min(width(), 440);
+      $('jpr-tab').innerHTML = TabRender.svg(ms, { width: ms.length < RHY.perPage(sub) ? Math.round(w * 0.55) : w });
+    }
+    function dotOf(s, f) { const n = neck(); return n ? n.querySelector('.fb-note[data-k="' + s + '-' + f + '"]') : null; }
+    function pop(el) {
+      if (!el) return;
+      el.classList.add('fb-note--playing');
+      if (el.animate) el.animate([{ transform: 'translate(-50%, -50%) scale(1)' }, { transform: 'translate(-50%, -50%) scale(1.3)' }, { transform: 'translate(-50%, -50%) scale(1)' }], { duration: 300 });
+      J.later(function () { el.classList.remove('fb-note--playing'); }, 220);
+    }
+    function tabOn(m, k) {
+      const el = o.tab && $('jpr-tab');
+      if (!el) return;
+      const q = function (a, b) { return '.tab-n[data-m="' + a + '"][data-i="' + b + '"], .tab-pick[data-m="' + a + '"][data-k="' + b + '"]'; };
+      if (lit) el.querySelectorAll(q(lit[0], lit[1])).forEach(function (x) { x.classList.remove('is-on'); });
+      el.querySelectorAll(q(m, k)).forEach(function (x) { x.classList.add('is-on'); });
+      lit = [m, k];
+    }
+    function progOn(i) { body.querySelectorAll('.jpr-pc').forEach(function (el) { el.classList.toggle('is-on', +el.dataset.i === i); }); }
+    // 마디 하나 = 4×sub음. 다음 마디는 끝나기 0.4초 전에 예약
+    function schedBar(g, i, t, bpm) {
+      if (g !== gen) return;
+      const n = 4 * sub, step = 60 / bpm / sub, dur = step * n, pp = RHY.perPage(sub), tb = i % RHY.bars(cyc.length, sub), m = tb % pp;
+      const ms = function (at) { return Math.max(0, (at - audioNow()) * 1000); };
+      J.later(function () {
+        if (g !== gen) return;
+        barNo = i;
+        const pg = Math.floor(tb / pp);
+        if (pg !== page) { page = pg; drawTab(); }
+      }, Math.max(0, ms(t) - 40));
+      for (let k = 0; k < n; k++) {
+        const nt = cyc[(i * n + k) % cyc.length], at = t + k * step;
+        if (toggles.demo) J.note(OPEN_MIDI[nt[0] - 1] + nt[1], at, step * 0.95, 0.1);
+        J.later(function () {
+          if (g !== gen) return;
+          pop(dotOf(nt[0], nt[1]));
+          tabOn(m, k);
+          if (jam && toggles.backing && typeof BackingTrack !== 'undefined') { const c = BackingTrack.getCurrentChordIndex(); if (c >= 0) progOn(c % jam.prog.length); }
+        }, ms(at));
+      }
+      J.later(function () { schedBar(g, i + 1, t + dur, bpm); }, Math.max(0, ms(t + dur) - 400));
+    }
+    drawBoard(); drawTab();
+    return {
+      ready: function () { return jam ? loadBacking() : null; },
+      play: function (i, bpm) {
+        const g = ++gen;
+        barNo = i;
+        page = Math.floor((i % RHY.bars(cyc.length, sub)) / RHY.perPage(sub));
+        drawTab();
+        const go = function (t0) { if (g === gen) schedBar(g, i, t0, bpm); };
+        if (jam && toggles.backing && typeof BackingTrack !== 'undefined') {
+          BackingTrack.start(function () { return { bpm: bpm, root: 0, level: jam.key }; }, 'basic').then(function (ok) {
+            if (g !== gen) return;
+            go(ok && BackingTrack.startTime ? BackingTrack.startTime() : audioNow() + 0.1);
+          });
+        } else go(audioNow() + 0.15);
+      },
+      stop: function () {
+        gen++;
+        backStop();
+        progOn(-1);
+        body.querySelectorAll('.fb-note--playing').forEach(function (el) { el.classList.remove('fb-note--playing'); });
+        const el = o.tab && $('jpr-tab');
+        if (el) el.querySelectorAll('.is-on').forEach(function (x) { x.classList.remove('is-on'); });
+        lit = null;
+      },
+      bar: function () { return barNo; },
+      redraw: function () { drawBoard(); drawTab(); },
+      toggle: function () { return true; },   // 소리를 켜고 끄면 처음부터 다시 맞춰 시작
+    };
+  }
+  const FORM_CHOICES = function () { return ['G', 'C', 'A', 'E', 'D'].map(function (k) { return { key: k, label: k + '폼', open: !!open.parts[k] }; }); };
+  const RH_LABEL = { 2: '2연음', 3: '3연음', 4: '4연음' };
+  const rhythms = function (list) { return list.map(function (n) { return { key: String(n), label: RH_LABEL[n], open: true }; }); };
+  const penta = function (F) { return QT.scales.penta[F]; };
+  const jamOf = function (F) { return RHY.JAM[F]; };
+  const chromaWin = function () { return { lo: 4, cols: 6, minF: 5, maxF: 8, fade: true }; };
+  const SCALE_TOGGLES = [{ key: 'backing', label: '반주' }, { key: 'demo', label: '시범' }];
+
   const STAR_LABEL = { A: 'A키', G: 'G키', C: 'C키' };
   const KINDS = {
     star: {
@@ -98,6 +231,39 @@
         });
       },
     },
+    penta: {
+      title: '펜타 연습',
+      choices: FORM_CHOICES,
+      bpm: function () { return { min: 40, max: 140, def: 80 }; },
+      toggles: SCALE_TOGGLES,
+      build: function (body, sel) { return scaleView(body, sel, null, { block: penta, penta: true, sub: function () { return 2; }, board: true, tab: false, jam: jamOf }); },
+    },
+    'penta-rhythm': {
+      title: '펜타 리듬',
+      choices: function () { return ['G', 'C', 'A', 'E', 'D'].map(function (k) { return { key: k, label: k + '폼', open: true }; }); },
+      subs: rhythms([2, 4]),
+      bpm: function () { return { min: 40, max: 140, def: 70 }; },
+      toggles: SCALE_TOGGLES,
+      build: function (body, sel, bpm, sel2) { return scaleView(body, sel, sel2, { block: penta, penta: true, sub: Number, board: true, tab: true, jam: function () { return { prog: RHY.JAM.G.prog, key: 'jny-penta' }; } }); },
+    },
+    chroma: {
+      title: '크로메틱',
+      choices: function () { return []; },
+      bpm: function () { return { min: 40, max: 140, def: 70 }; },
+      toggles: [{ key: 'demo', label: '시범' }],
+      // 한 박에 한 음(강의와 같음) — 1번줄부터 6번줄까지 줄마다 5·6·7·8
+      build: function (body, sel) {
+        return scaleView(body, sel, null, { block: function () { return RHY.CHROMA; }, penta: false, sub: function () { return 1; }, board: true, tab: true, win: chromaWin });
+      },
+    },
+    'chroma-rhythm': {
+      title: '크로메틱 리듬',
+      choices: function () { return []; },
+      subs: rhythms([2, 3, 4]),
+      bpm: function () { return { min: 40, max: 140, def: 70 }; },
+      toggles: SCALE_TOGGLES,
+      build: function (body, sel, bpm, sel2) { return scaleView(body, sel, sel2, { block: function () { return RHY.CHROMA; }, penta: false, sub: Number, board: false, tab: true, jam: function () { return { prog: [], key: 'jny-chroma' }; } }); },
+    },
   };
   const kind = KINDS[ID];
   if (!kind) { location.replace('home.html'); return; }
@@ -109,7 +275,7 @@
   if (bar) bar.classList.add('is-lec');   // 피크 개수 숨김(이 화면은 피크를 쓰지 않음)
   const main = document.createElement('main');
   main.className = 'cd-main jpr-main';
-  main.innerHTML = '<header class="cd-head"><div class="cd-title">' + kind.title + '</div><div class="jpr-chips" id="jpr-chips"></div></header>' +
+  main.innerHTML = '<header class="cd-head"><div class="cd-title">' + kind.title + '</div><div class="jpr-chips" id="jpr-chips"></div><div class="jpr-chips jpr-chips--sub" id="jpr-subs"></div></header>' +
     '<div class="jpr-body" id="jpr-body"></div>' +
     '<div class="jpr-panel"><div class="jpr-row"><div class="jpr-bpm"><span class="jpr-bpm-val" id="jpr-bpm">0</span><span class="jpr-bpm-lbl">BPM</span></div>' +
     '<button type="button" class="play-btn" id="jpr-play" data-sfx="none" aria-label="재생"><i class="jpr-ico"></i></button></div>' +
@@ -120,8 +286,10 @@
 
   const ICON_PLAY = '<svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg>';
   const ICON_PAUSE = '<svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
-  const choices = kind.choices();
-  let sel = choices.some(function (c) { return c.key === saved.sel && c.open; }) ? saved.sel : choices.filter(function (c) { return c.open; })[0].key;
+  const choices = kind.choices(), subs = kind.subs || [];
+  const firstOpen = choices.filter(function (c) { return c.open; })[0];
+  let sel = choices.some(function (c) { return c.key === saved.sel && c.open; }) ? saved.sel : firstOpen ? firstOpen.key : ID;
+  let sel2 = subs.some(function (c) { return c.key === saved.sel2; }) ? saved.sel2 : subs.length ? subs[0].key : '';
   let view = null, seq = 0, playing = false, bpm = 70, restartT = null, fromBar = 0;
 
   function range() { return kind.bpm(sel); }
@@ -171,17 +339,23 @@
     showPlay();
     hardCut();
     await audioReady();
+    if (view.ready) await view.ready();
     if (token !== seq) return;   // 기다리는 사이 멈춤·선택 변경·이탈·다른 마디
     J.syncLead();
     view.play(m, bpm);
   }
   function buildView() {
-    view = kind.build($('jpr-body'), sel, bpm);
+    view = kind.build($('jpr-body'), sel, bpm, sel2);
     $('jpr-body').scrollTop = 0;
   }
   function drawChips() {
     $('jpr-chips').innerHTML = choices.map(function (c) {
       return '<button type="button" class="prog-filter-chip' + (c.key === sel ? ' prog-filter-chip--active' : '') + '" data-k="' + c.key + '"' + (c.open ? '' : ' disabled') + '>' + c.label + '</button>';
+    }).join('');
+  }
+  function drawSubs() {
+    $('jpr-subs').innerHTML = subs.map(function (c) {
+      return '<button type="button" class="prog-filter-chip' + (c.key === sel2 ? ' prog-filter-chip--active' : '') + '" data-k="' + c.key + '">' + c.label + '</button>';
     }).join('');
   }
   function drawToggles() {
@@ -212,12 +386,24 @@
     drawChips(); showBpm(); buildView();
     if (was) play(0);
   });
+  $('jpr-subs').addEventListener('click', function (e) {
+    const b = e.target.closest('button');
+    if (!b || b.dataset.k === sel2) return;
+    const was = playing;
+    stopAll();
+    sel2 = b.dataset.k;
+    saved.sel2 = sel2; save();
+    fromBar = 0;
+    drawSubs(); buildView();
+    if (was) play(0);
+  });
   $('jpr-toggles').addEventListener('click', function (e) {
     const b = e.target.closest('button');
     if (!b) return;
     const k = b.dataset.k;
     toggles[k] = !toggles[k];
     drawToggles();
+    if (view.toggle) { if (playing) play(0); return; }   // 스케일 연습 — 반주·시범은 처음부터 맞춰 다시
     if (toggles[k] || typeof GuitarAudio === 'undefined') return;
     if (k === 'guitar') GuitarAudio.panic(); else if (k === 'melody') GuitarAudio.resetPiano();   // 끈 소리는 바로 끊음
   });
@@ -234,5 +420,5 @@
   window.addEventListener('resize', function () { clearTimeout(rt); rt = setTimeout(function () { if (view) view.redraw(); }, 150); });
 
   bpm = savedBpm();
-  drawChips(); drawToggles(); showBpm(); showPlay(); buildView();
+  drawChips(); drawSubs(); drawToggles(); showBpm(); showPlay(); buildView();
 })();

@@ -27,8 +27,7 @@
     D: [[6, 10, 'D', 2, 1], [6, 12, 'E', 3, 3], [5, 10, 'G', 5, 1], [5, 12, 'A', 6, 3], [4, 10, 'C', 1, 1], [4, 12, 'D', 2, 3], [3, 9, 'E', 3, 1], [3, 12, 'G', 5, 4], [2, 10, 'A', 6, 1], [2, 13, 'C', 1, 4], [1, 10, 'D', 2, 1], [1, 12, 'E', 3, 3]],
   };
   const FORM_KEYS = ['G', 'C', 'A', 'E', 'D'];   // 많이 쓰는 G폼·C폼부터(사용자 지정)
-  const CHROMA = [];   // 크로메틱 — 1번줄 → 6번줄(솔로는 1·2번줄이 중심 — 사용자 지정 2026-11-24), 5~8프렛, 손가락 = 프렛 − 4
-  [1, 2, 3, 4, 5, 6].forEach(function (s) { [5, 6, 7, 8].forEach(function (f) { CHROMA.push([s, f, '', 0, f - 4]); }); });
+  const CHROMA = window.JnyRhythm.CHROMA;   // 크로메틱 음 목록 — 공용(journey-rhythm.js)
   function winOf(blk) {
     const fr = blk.map(function (n) { return n[1]; }), lo = Math.min.apply(null, fr), hi = Math.max.apply(null, fr);
     return { lo: lo - 1, cols: hi - lo + 3, minF: lo, maxF: hi, fade: true };
@@ -120,34 +119,19 @@
     if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();
     later(function () { if (gen === demoGen && loopOn) loopStart(); }, 500);
   }
-  // ── 끝없는 상하행(사용자 지정 2026-11-24 — 블럭을 계속 올라갔다 내려오기를 반복) ──
-  //  한 바퀴 = 맨 위·맨 아래 음을 한 번씩만(2n−2음: 펜타 22 · 크로메틱 46). 마디마다 4×sub음씩 이어 치면
-  //  lcm(한 바퀴, 한 마디 음 수)만큼 돌아야 마디 첫 음이 다시 맞음 → 타브 마디 수 = 펜타 11 · 크로메틱 23(리듬과 관계없이)
-  //  크로메틱은 줄 순서만 되돌아옴(줄마다 늘 1234 — 5678프렛): 1→6번줄 하행 후 5→1번줄 상행, 다시 2→6번줄 … (끝 줄은 되풀이하지 않음) = 한 바퀴 10줄 40음 → 2연음·4연음 5마디, 3연음 10마디(2연음은 두 마디씩 보이려고 10마디 루프 — barsOf)(사용자 지정 2026-11-24)
-  function cycleOf(b) {
-    if (PENTA) return b.concat(b.slice(1, -1).reverse());
-    const out = [];
-    [1, 2, 3, 4, 5, 6, 5, 4, 3, 2].forEach(function (st) { b.forEach(function (n) { if (n[0] === st) out.push(n); }); });
-    return out;
-  }
-  function gcd(a, b) { return b ? gcd(b, a % b) : a; }
-  //  마디 수가 홀수인데 한 화면이 두 마디면(2연음 — 펜타 11마디·크로메틱 5마디) 두 바퀴(22·10마디)를 한 루프로 — 마지막 화면이 한 마디로 줄지 않고 늘 두 마디씩(사용자 지정 2026-11-24, D10·D11)
-  function barsOf(sub) { const c = cycleOf(blk()).length, nb = c / gcd(c, 4 * sub); return nb % ppOf(sub) ? nb * 2 : nb; }
-  function ppOf(sub) { return sub >= 3 ? 1 : 2; }   // 한 화면 마디 수 — 3·4연음은 음이 많아 한 마디씩(두 자리 숫자가 겹치지 않게)
+  // 한 바퀴·마디 수·TAB 마디 = 공용(journey-rhythm.js, 반복 연습과 같이 씀)
+  const RHY = window.JnyRhythm;
+  function cycleOf(b) { return RHY.cycle(b, PENTA); }
+  function barsOf(sub) { return RHY.bars(cycleOf(blk()).length, sub); }
+  const ppOf = RHY.perPage;
   function perPage() { return ppOf(curSub); }
-  const TAB_D = { 1: 2, 2: 1, 3: 2 / 3, 4: 0.5 };   // 음 길이(8분음표 수) — 4·8·12(셋잇단)·16비트
   // 타브악보 병행 표기(사용자 지정 2026-11-24) — 지금 화면의 마디(들) + 리듬 기호 + 피킹 기호(다운·업 번갈아). 리듬이 없으면 비움
   function drawTab() {
     const el = $('n10s-tab');
     if (!el) return;
     tabLast = null;
     if (!curSub) { el.innerHTML = ''; return; }
-    const pp = perPage(), nb = barsOf(curSub), cyc = cycleOf(blk()), n = 4 * curSub, ms = [];
-    for (let m = tabPage * pp; m < Math.min(nb, tabPage * pp + pp); m++) {
-      const notes = [], rh = [];
-      for (let k = 0; k < n; k++) { const nt = cyc[(m * n + k) % cyc.length]; notes.push({ s: nt[0], f: nt[1] }); rh.push({ n: k, d: TAB_D[curSub], p: k % 2 ? 'U' : 'D' }); }
-      ms.push({ notes: notes, marks: [], rhythm: rh });
-    }
+    const pp = perPage(), ms = RHY.tabMeasures(cycleOf(blk()), curSub, tabPage);
     const w = size().w;
     el.innerHTML = TabRender.svg(ms, { width: ms.length < pp ? Math.round(w * 0.55) : w });   // 홀수 마디의 마지막 화면 = 한 마디만(폭도 반쯤)
   }
