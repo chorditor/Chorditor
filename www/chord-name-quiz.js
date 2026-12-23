@@ -2498,15 +2498,9 @@ function handleBack() {
   }
 }
 
-// 훈련소로 종료
+// 들어온 곳으로 종료(기본 = 훈련소)
 function closeToTraining() {
-  const shell = document.querySelector('.app-shell');
-  if (shell) {
-    shell.classList.add('project-exit');
-    setTimeout(() => { location.href = 'training.html'; }, 260);
-  } else {
-    location.href = 'training.html';
-  }
+  leaveTo('training.html');
 }
 
 // 레벨 선택 화면으로 복귀 (모드 선택 → 레벨 선택)

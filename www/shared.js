@@ -65,7 +65,7 @@ if (window.Capacitor?.getPlatform?.() === 'ios') {
 // ── 상수 ─────────────────────────────────────────────────────
 const SUPABASE_URL  ='https://jbvkygeksohlysyvaoab.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impidmt5Z2Vrc29obHlzeXZhb2FiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzOTk5NjgsImV4cCI6MjA5MTk3NTk2OH0.6RSgChy0Yq0H2TJpZPSoMKQ2V-OYfR0XzE1aJBBZkXI';
-const APP_VERSION   = '1.5.3_pre2';
+const APP_VERSION   = '1.5.3_pre3';
 const SUPABASE_STORAGE_KEY = 'sb-jbvkygeksohlysyvaoab-auth-token';
 
 // 이용약관/개인정보처리방침 버전 — 광고식별자 수집 항목 추가(2026-09) 시 1로 올림.
@@ -322,6 +322,37 @@ function handleNativeBack() {
   }
   // 뒤로가기 버튼이 없는(또는 숨겨진) 화면 → 브라우저 히스토리로 물러난다
   history.back();
+}
+
+// ── 들어온 문(2026-12-24) ─────────────────────────────────────
+// 훈련 화면은 훈련소와 여정 카드 두 곳에서 들어온다. 뒤로가기는 "들어온 문"으로 나가야 하므로,
+// 들여보낸 쪽이 돌아올 곳을 남긴다(값 하나 — 화면 구조상 부모는 이미 알고 있어 지름길만 기억).
+//  page = 들어간 화면의 파일 이름(주소의 ?… 는 뺌), to = 돌아갈 화면, card = 눌렀던 카드(돌아온 지도의 스크롤 자리)
+const DOOR_KEY = 'chorditor_door';
+function rememberDoor(url, to, card) {
+  try { sessionStorage.setItem(DOOR_KEY, JSON.stringify({ page: url.split('?')[0], to, card })); } catch (_) {}
+}
+// 읽고 지움 — 홈·훈련소에 도착했거나 푸시로 옮겨 갈 때. 옛 문이 다음번에 쓰이지 않게
+function takeDoor() {
+  try {
+    const d = JSON.parse(sessionStorage.getItem(DOOR_KEY) || 'null');
+    sessionStorage.removeItem(DOOR_KEY);
+    return d;
+  } catch (_) { return null; }
+}
+// 훈련 화면의 첫 화면에서 나갈 때 — 이 화면으로 들여보낸 문이 있으면 거기로, 없으면 fallback(상위 화면).
+// 여기서는 지우지 않는다(뒤로가기를 두 번 받아도 같은 곳으로 가야 함)
+function leaveTo(fallback) {
+  let door = null;
+  try { door = JSON.parse(sessionStorage.getItem(DOOR_KEY) || 'null'); } catch (_) {}
+  const url = door && door.page === _currentPageName() ? door.to : fallback;
+  const shell = document.querySelector('.app-shell');
+  if (shell) {
+    shell.classList.add('project-exit');
+    setTimeout(() => { location.href = url; }, 260);
+  } else {
+    location.href = url;
+  }
 }
 
 // ── 웹 브라우저 뒤로가기(주소창/제스처)도 네이티브 뒤로가기와 동일하게 처리 ──
@@ -7736,6 +7767,7 @@ function initPushNotifications() {
     // 세션이 살아있으면(웜) 이미 온보딩 관문을 통과한 상태 → 즉시 이동.
     // 콜드스타트면 목적지만 저장하고 온보딩(강제업데이트·인증·plan 동기화)이 끝난 뒤 이동.
     const go = (url) => {
+      takeDoor();   // 푸시는 여정 카드를 거치지 않은 진입 — 남아 있던 문을 버림
       if (_isSessionAlive()) location.href = url;
       else _setPushTarget(url);
     };
