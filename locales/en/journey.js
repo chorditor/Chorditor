@@ -1070,3 +1070,10 @@ if (I18N.lang === 'en') I18N.data.lyrics = {
   bday: ["Joy ","to ","you ","to","day","","!","Joy ","to ","you ","to","day","","!","Be","loved ","this ","is ","your ","spe","cial","Joy ","to ","you ","to","day","","!"],
   night: ["Si","lent ","is ","night","Ho","ly ","is ","night","Dark","ness ","deep","hides ","the ","night","Ma","ry, ","Jo","seph","sit","ting ","near","Of","fer ","gen","tle","lov","ing ","thanks","Ba","by ","doz","es ","in","peace","Ba","by ","doz","es ","in","peace"],
 };
+
+// ── 계이름(도레미) (2026-12-23 추가) ── 한 글자라 다른 뜻의 '도'·'시'와 섞이지 않게 자리(scoped)로만: 음이름 퀴즈 / 음이름 강의 / 다이어토닉·리하모니 강의의 음 표
+I18N.add('en', {
+  scoped: [
+    ['#jq-content, .n2-syl, #lec-grid .lec-note', { '도': 'Do', '레': 'Re', '미': 'Mi', '파': 'Fa', '솔': 'Sol', '라': 'La', '시': 'Ti', '도#': 'Do#', '레#': 'Re#', '미#': 'Mi#', '파#': 'Fa#', '솔#': 'Sol#', '라#': 'La#', '시#': 'Ti#', '도b': 'Dob', '레b': 'Reb', '미b': 'Mib', '파b': 'Fab', '솔b': 'Solb', '라b': 'Lab', '시b': 'Tib' }],
+  ],
+});
