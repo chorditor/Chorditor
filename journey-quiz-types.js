@@ -725,7 +725,7 @@
   const ICON_UP = SVG_OPEN + ' stroke-width="3"><polyline points="3 3.75 12 20.25 21 3.75"/></svg>';
   const ICON_ACC = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="12" viewBox="0 0 18 12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2 2 16 6 2 10"/></svg>';
   function strumHtml(id, cls) { return '<div class="strum-play-grid n4-sg n9-sg' + (cls ? ' ' + cls : '') + '"' + (id ? ' id="' + id + '"' : '') + '></div>'; }
-  // 주법 p로 칸을 새로 그림(헛 스트로크 = 흐린 업 기호 — 훈련 strumCellHtml과 같은 방향) + 강세 기호(accOn). 강세 기호 위치는 칸을 그린 뒤 실측(strumPlace)
+  // 주법 p로 칸을 새로 그림(헛 스트로크 = 흐린 기호, 방향은 칸 자리대로 — 짝수 칸 다운·홀수 칸 업, 훈련 strumCellHtml과 같음) + 강세 기호(accOn). 강세 기호 위치는 칸을 그린 뒤 실측(strumPlace)
   function strumSet(g, p, accOn) {
     let cells = '', vms = '';
     for (let i = 0; i < p.s.length; i++) {
