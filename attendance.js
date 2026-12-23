@@ -33,6 +33,13 @@ let _attPick = null;          // 보충출석 확인 창에 올린 날짜
 let _attPop = null;           // 다음 그리기에서 도장 연출을 할 날짜
 
 const _attSet = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };   // 같으면 안 건드림
+// 숫자는 크게, 단위(주·번·일·분…)는 작게
+function _attSetNum(id, text) {
+  const el = document.getElementById(id);
+  if (!el || el._num === text) return;
+  el._num = text;
+  el.innerHTML = text.replace(/(\d+)([^\d\s]+)/g, '$1<small>$2</small>');
+}
 function _attDates() { return ((_attInfo && _attInfo.days) || []).map(x => x.day); }
 
 // 불꽃·연속 일. 오늘 출석했는지는 글 대신 불꽃 색과 달력의 오늘 칸이 보여 줌
@@ -78,13 +85,13 @@ function renderAttendanceCalendar() {
 
 // 맨 아래 글 정보
 function renderAttendanceInfo() {
-  if (!_attInfo) { ['att-weeks', 'att-count', 'att-next-box', 'att-makeup'].forEach(id => _attSet(id, '–')); return; }
+  if (!_attInfo) { ['att-weeks', 'att-count', 'att-next-box', 'att-makeup'].forEach(id => _attSetNum(id, '–')); return; }
   const today = _kstToday(), month = today.slice(0, 7);
-  _attSet('att-weeks', attStreak(_attDates(), today).week + '주');
-  _attSet('att-count', _attDates().filter(d => d.slice(0, 7) === month).length + '번');
+  _attSetNum('att-weeks', attStreak(_attDates(), today).week + '주');
+  _attSetNum('att-count', _attDates().filter(d => d.slice(0, 7) === month).length + '번');
   const next = Object.keys(ATTENDANCE_MILESTONES).map(Number).find(d => d > _attInfo.day);
-  _attSet('att-next-box', next ? (next - _attInfo.day) + '번' : '모두 받음');
-  _attSet('att-makeup', _attInfo.makeup_left + '번');
+  _attSetNum('att-next-box', next ? (next - _attInfo.day) + '번' : '모두 받음');
+  _attSetNum('att-makeup', _attInfo.makeup_left + '번');
 }
 
 function _attFmtTime(min) {
@@ -92,11 +99,11 @@ function _attFmtTime(min) {
   return m < 60 ? m + '분' : Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : '');
 }
 function renderAttendanceRecords() {
-  _attSet('att-rec-best', _attInfo ? attStreak(_attDates(), _kstToday()).best + '일' : '–');
+  _attSetNum('att-rec-best', _attInfo ? attStreak(_attDates(), _kstToday()).best + '일' : '–');
   let stats = {};
   try { stats = JSON.parse(localStorage.getItem('training_stats') || '{}'); } catch (_) {}
-  _attSet('att-rec-time', _attFmtTime(stats.training_time_min));
-  _attSet('att-rec-nodes', (jnyCourseView('comping').progressCount().done + jnyCourseView('soloing').progressCount().done) + '개');
+  _attSetNum('att-rec-time', _attFmtTime(stats.training_time_min));
+  _attSetNum('att-rec-nodes', (jnyCourseView('comping').progressCount().done + jnyCourseView('soloing').progressCount().done) + '개');
 }
 
 // ── 보충출석: 이번 달의 빠진 지난 날을 눌러 확인 창 → 채우기 (월 3회, 무료·Pro 같음) ──
