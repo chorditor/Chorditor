@@ -873,7 +873,7 @@ function jnyTrainBannersHtml(W, CX, A, G) {
     // 곡선이 오른쪽에 있으면 왼쪽 [0, curveX − reach], 왼쪽에 있으면 오른쪽 [curveX + reach, W]
     const lo = sin >= 0 ? 0 : curveX + reach, hi = sin >= 0 ? curveX - reach : W;
     const free = hi - lo;
-    if (free < 120) return;   // 너무 좁으면 생략(작은 화면 대비)
+    if (free < (bn.practice ? 96 : 120)) return;   // 너무 좁으면 생략(작은 화면 대비). 연습 카드는 유일한 입구라 두 줄이 되더라도 보임(360px 추가 학습 24번 옆 약 110px)
     const bw = Math.min(JNY_TRAIN_BANNER_MAX_W, free - 8);
     const left = lo + (free - bw) / 2;
     const y = jnyNodeY(best);
