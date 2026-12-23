@@ -6599,95 +6599,59 @@ canvas {
   object-fit: contain;
 }
 
-/* 출석 방법(attendance.html) — 달력 묶음과 32px 떨어진 글자 묶음 */
-.att-howto { margin-top: var(--space-8); }
-.att-howto-lead { margin: var(--space-2) 0 0; font: var(--type-body); color: var(--text-primary); }
-.att-howto ul { margin: var(--space-3) 0 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); font: var(--type-body); color: var(--text-primary); word-break: keep-all; }
-.att-howto-time { margin-left: var(--space-2); font-variant-numeric: tabular-nums; color: var(--blue); }
+/* ── 출석 페이지(attendance.html, 2026-12-23): 불꽃·연속 → 월 달력 → 내 기록. 카드 없이 여백으로만 묶음(§0) ── */
+#attendance-page .cd-body { width: 100%; max-width: 480px; margin-inline: auto; flex: 0 0 auto; }
+.att-hero { text-align: center; word-break: keep-all; }
+.att-fire { display: block; height: 112px; width: auto; margin: 0 auto var(--space-3); }
+.att-fire--off { filter: grayscale(1); opacity: 0.4; }
+.att-streak { margin: 0; font: var(--type-headline); letter-spacing: var(--tracking-base); color: var(--text-primary); }
+.att-weeks { margin: var(--space-1) 0 0; font: var(--type-title-sm); font-weight: var(--weight-regular); letter-spacing: var(--tracking-base); color: var(--text-primary); }
+.att-status, .att-howto { margin: var(--space-3) 0 0; font: var(--type-label-lg); line-height: var(--leading-normal); letter-spacing: var(--tracking-base); color: var(--text-secondary); }
+.att-howto { margin-top: 0; }
+.att-howto b { font-weight: var(--weight-semibold); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.att-cal { margin-top: var(--space-8); }
+.att-month { display: flex; align-items: center; justify-content: space-between; margin-inline: -10px; }
+.att-month h2, .att-rec h2 { margin: 0; font: var(--type-title); letter-spacing: var(--tracking-base); color: var(--text-primary); }
+.att-month button { width: 44px; height: 44px; border: 0; background: none; padding: 0; display: grid; place-items: center; color: var(--text-primary); }
+.att-month button:disabled { color: var(--border); }
+.att-month svg { width: 24px; height: 24px; }
+.att-line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); margin-top: var(--space-4); font: var(--type-body); letter-spacing: var(--tracking-base); color: var(--text-primary); word-break: keep-all; }
+.att-line + .att-line { margin-top: var(--space-3); }
+.att-line span:last-child { text-align: right; font: var(--type-label-lg); color: var(--text-secondary); }
+.att-rec { margin-top: var(--space-10); }
+.att-rec-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); margin-top: var(--space-4); text-align: center; word-break: keep-all; }
+.att-rec-row img { display: block; width: 48px; height: 48px; object-fit: contain; margin: 0 auto var(--space-3); }
+.att-rec-row b { display: block; font: var(--type-title); letter-spacing: var(--tracking-base); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.att-rec-row span { display: block; margin-top: var(--space-1); font: var(--type-label-sm); letter-spacing: var(--tracking-base); color: var(--text-secondary); }
 
-/* 출석 진행바 — 셀을 88px → 44px로 줄여 한 번에 보이는 칸을 3.5개 → 약 6.5개로 늘림(가로 스크롤, 오늘 칸 가운데) */
-.dm-att { margin-top: var(--space-8); }
-.dm-att-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-}
-.dm-att-title {
-  margin: 0;
-  font: var(--type-title);
-  color: var(--text-primary);
-}
-.dm-cal {
-  min-height: calc(var(--acc-cell-size) + 4px);   /* 조회 실패로 칸이 없어도 달력 자리 유지 */
-  --acc-cell-size: 44px;
-  margin-top: var(--space-3);
-  touch-action: pan-x pan-y;   /* 달력 위에서 시작한 세로 스와이프도 페이지가 스크롤되게(기본 pan-x는 막음) */
-}
-.dm-cal .acc-cell { border-radius: var(--space-2); }
-.dm-cal .acc-cell--today:not(.acc-cell--done) { box-shadow: inset 0 0 0 2px var(--blue); }   /* 오늘 칸 표시는 도장이 찍히기 전까지만 — 찍힌 뒤엔 도장이 대신함 */
-.dm-cal .acc-day-num {
-  font: var(--type-label-lg);
-  font-weight: var(--weight-semibold);
-}
-.dm-cal .acc-box-icon {
-  width: 55%;
-  height: 55%;
-  margin-bottom: var(--space-2);
-}
-.dm-cal .acc-box-count {
-  bottom: var(--space-1);
-  font: var(--type-caption);
-  font-weight: var(--weight-bold);
-  line-height: 1;
-  -webkit-text-stroke: 1.5px #FCE4A0;
-}
-.dm-att-status {
-  margin: var(--space-4) 0 0;
-  text-align: center;
-  font: var(--type-label-lg);
-  font-weight: var(--weight-semibold);
-  color: var(--text-secondary);
-}
-.dm-att-status--done { color: var(--blue); }
-.dm-makeup-row {
-  display: flex;
-  justify-content: center;
-  margin-top: var(--space-3);
-}
-/* 보충출석 — 알약 모양. 글자와 숫자 배지를 flex로 가운데 맞춤(inline 기준선 정렬이면 배지가 글자보다 위/아래로 어긋남).
-   .cd-btn 기본 자간(+0.04em)은 마지막 글자 뒤에 여백이 붙어 글자가 왼쪽으로 쏠려 보여서 앱 공통 자간으로 맞춤 */
-#attendance-makeup-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding-block: 0;
-  border-radius: 999px;
-  line-height: 1;
-  letter-spacing: var(--tracking-base);
-}
-.dm-makeup-count[hidden] { display: none; }
-.dm-makeup-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: var(--space-5);
-  height: var(--space-5);
-  padding-inline: var(--space-1);
-  box-sizing: border-box;
-  border-radius: 999px;
-  background: #fff;
-  color: var(--brand);
-  font: var(--type-label-sm);
-  font-weight: var(--weight-semibold);
-  line-height: 1;
-}
-.dm-att-hint {
-  min-height: calc(var(--font-body-sm) * var(--leading-normal));   /* 문구가 비어도 높이 유지 — 완료 전환 때 화면이 밀리지 않게 */
-  margin: var(--space-2) 0 0;
-  text-align: center;
-  font: var(--type-body-sm);
-  color: var(--text-secondary);
+/* 출석 달력 칸(출석 페이지·완료 직전 화면 공용) — 출석한 날 = 브랜드색을 옅게 깐 개별 원, 오늘 = 진한 원/테두리 */
+.acal-grid { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: var(--space-1); }
+.acal-w { text-align: center; font: var(--type-label-sm); color: var(--text-secondary); padding-block: var(--space-2); }
+.acal-day { height: 44px; display: grid; place-items: center; border: 0; background: none; padding: 0; font: var(--type-label-lg); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.acal-day i { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-style: normal; }
+.acal-day img { width: 26px; height: 26px; object-fit: contain; }
+.acal-day.on i { background: rgba(26, 26, 26, 0.09); color: var(--brand); font-weight: var(--weight-semibold); }
+.acal-day.now i { box-shadow: inset 0 0 0 2px var(--brand); color: var(--brand); font-weight: var(--weight-semibold); }
+.acal-day.now.on i { background: var(--brand); color: #fff; }
+.acal-day.fut { color: var(--text-muted); }
+.acal-day.pick i { background: var(--brand); color: #fff; }
+.acal-day.pop i { animation: acalPop 0.35s cubic-bezier(0.34, 1.5, 0.64, 1) both; }
+@keyframes acalPop { from { transform: scale(1.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+/* 큰 태블릿부터: 같은 한 줄 구성을 키움(좌우 분할 안 함) */
+@media (min-width: 769px) and (min-height: 600px) {
+  #attendance-page .cd-body { max-width: 640px; }
+  .att-fire { height: 152px; }
+  .att-streak { font-size: var(--font-display); }
+  .att-weeks { font: var(--type-title); font-weight: var(--weight-regular); }
+  .att-status, .att-howto { font: var(--type-body); }
+  .att-cal { margin-top: var(--space-12); }
+  .att-month h2, .att-rec h2 { font: var(--type-title-lg); }
+  .acal-w { font: var(--type-label-lg); }
+  .acal-day { height: 64px; font: var(--type-title-sm); font-weight: var(--weight-regular); }
+  .acal-day i { width: 52px; height: 52px; }
+  .acal-day img { width: 42px; height: 42px; }
+  .att-line { font: var(--type-title-sm); font-weight: var(--weight-regular); }
 }
 
 /* ── 미션 세션 공용 셸(mission-session.html) — attendance-page와 동일한
@@ -26508,7 +26472,6 @@ svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }
 }
 .att-screen-title { font: var(--type-headline-sm); letter-spacing: var(--tracking-base); color: var(--text-primary); animation: comboSeqIn 0.6s ease-out 1.5s both; }   /* 불꽃이 다 커지고(1.1초) 잠깐 머문 뒤 */
 .att-screen-sub { margin-top: var(--space-2); font: var(--type-title-sm); font-weight: var(--weight-regular); line-height: var(--leading-normal); letter-spacing: var(--tracking-base); color: var(--text-primary); text-align: center; word-break: keep-all; animation: comboSeqIn 0.6s ease-out 1.9s both; }
-.att-screen-cal { --acc-cell-size: 64px; scroll-snap-type: none; flex-shrink: 0; margin: auto calc(var(--cd-inset) * -1); padding-inline: var(--cd-inset); animation: comboSeqIn 0.4s ease-out 2.4s both; }
+.att-screen-cal { flex-shrink: 0; width: 100%; max-width: 480px; margin: auto; animation: comboSeqIn 0.4s ease-out 2.4s both; }
 .att-screen-btn { flex-shrink: 0; width: 100%; max-width: 480px; margin-inline: auto; opacity: 0; pointer-events: none; transition: opacity 0.3s ease-out, transform 0.12s ease-out; }
-.att-screen:not(.att-screen--ready) .att-screen-cal { pointer-events: none; }   /* 저절로 움직이는 동안 손으로 끌리지 않게 — 터치는 화면이 받아 건너뛰기 */
 .att-screen--ready .att-screen-btn { opacity: 1; pointer-events: auto; }

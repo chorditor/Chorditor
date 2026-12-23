@@ -302,6 +302,8 @@ function _comboV2LogAbandon(via) {
   _comboV2Log('reharmony_level_abandoned', Object.assign({ level: lv, chapter: parseInt(lv, 10) || null, phase: s.phase, peak_cost: s.peakCost, via: via }, _comboV2SessStat()));
 }
 window.addEventListener('pagehide', function () { _comboV2LogAbandon('pagehide'); });
+// 연습 시간 적립 — 문제 화면에 있는 동안만
+if (typeof startPracticeMeter === 'function') startPracticeMeter(() => _comboV2InQuiz);
 
 async function _comboV2StartLevel(type, label) {
   if (_comboV2Entering) return;

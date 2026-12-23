@@ -2300,11 +2300,34 @@ window.positionFadeTop = positionFadeTop;
 // (예전엔 여기서 .top-bar에 로고+CHORDITOR 브랜드 span을, .app-shell에 좌측 사이드바 nav를 주입했음)
 function injectAppChrome() {}
 
-// ── 출석 화면(2026-12-23 디자인 확정) — 흰 화면: 회색 불꽃이 커지며 켜짐 → 문구 → 달력이 1번 칸에서 오늘 칸으로 움직임 → 도장 → [확인].
-//  opts.data = 서버 답({day, advanced, reward}). 아직 없으면 불꽃·문구만 먼저 돌고, 답이 오면(attendScreenData) 달력을 그림.
+// ── 출석 달력·연속 계산(출석 페이지·출석 화면 공용). 날짜는 'YYYY-MM-DD'(KST), 계산은 UTC 기준 일 번호로 ─
+const ATT_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+function attDayNum(date) { return Math.round(Date.parse(date) / 86400000); }
+function attDateAdd(date, n) { return new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10); }
+function attWeekdayOf(date) { return (attDayNum(date) + 4) % 7; }   // 0 = 일요일 (1970-01-01 은 목요일)
+// dates = 출석한 날짜 목록. day = 연속 일(오늘 아직이면 어제까지), week = 일요일에 시작하는 주의 연속(이번 주 아직이면 지난주까지), best = 최장 연속 일
+function attStreak(dates, today) {
+  const days = new Set(dates.map(attDayNum)), weeks = new Set(dates.map(d => Math.floor((attDayNum(d) + 4) / 7)));
+  const run = (set, from) => { let n = 0; for (let k = set.has(from) ? from : from - 1; set.has(k); k--) n++; return n; };
+  let best = 0, len = 0, prev = null;
+  Array.from(days).sort((a, b) => a - b).forEach(d => { len = prev === d - 1 ? len + 1 : 1; prev = d; if (len > best) best = len; });
+  const now = attDayNum(today);
+  return { day: run(days, now), week: run(weeks, Math.floor((now + 4) / 7)), best: best };
+}
+// 달력 한 칸. rec = 그날 출석 기록({reward}) 또는 없음
+function attCalCell(date, rec, today) {
+  const cls = 'acal-day' + (rec ? ' on' : '') + (date === today ? ' now' : '') + (date > today ? ' fut' : '');
+  const num = Number(date.slice(8));
+  return '<button type="button" class="' + cls + '" data-date="' + date + '"><i>'
+    + (rec && rec.reward > 0 ? '<img src="image/gift.png" alt="' + num + '">' : num) + '</i></button>';
+}
+
+// ── 출석 화면(2026-12-23 디자인 확정) — 흰 화면: 회색 불꽃이 커지며 켜짐 → 문구 → 이번 주 7일 → 오늘 원이 채워지며 도장 소리 → [확인].
+//  opts.data = 서버 답({date, days, reward, already}). 아직 없으면 불꽃·문구만 먼저 돌고, 답이 오면(attendScreenData) 7일을 그림.
 //  opts.onClose(reward) = 닫힌 뒤 이어서 할 일. 화면 터치 = 남은 등장 건너뛰기
-const ATT_SCREEN_SCROLL_AT_MS = 2800;   // 달력이 1번 칸에서 오늘 칸으로 움직이기 시작하는 시각(style.css .att-screen 지연값: 불꽃 0.4~1.1 → 제목 1.5 → 아랫줄 1.9 → 달력 2.4)
-const ATT_SCREEN_READY_AFTER_MS = 1300;  // 도장을 내리기 시작한 뒤 [확인]이 나타나기까지
+const ATT_SCREEN_FILL_AT_MS = 2900;   // 오늘 원이 채워지는 시각(style.css .att-screen 지연값: 불꽃 0.4~1.1 → 제목 1.5 → 아랫줄 1.9 → 7일 2.4)
+const ATT_SCREEN_SOUND_OFFSET_MS = 200;   // 원이 내려앉는 순간(acal-pop 0.35초)
+const ATT_SCREEN_READY_AFTER_MS = 900;    // 원이 채워진 뒤 [확인]이 나타나기까지
 let _attScreen = null;              // 떠 있는 화면 { id, setData, back }
 function attendShowScreen(opts) {
   if (_attScreen) return;
@@ -2319,67 +2342,50 @@ function attendShowScreen(opts) {
     +   '<div class="att-screen-title">오늘 연습 완료!</div>'
     +   '<div class="att-screen-sub">기타는 재능보다 꾸준함이에요.<br>오래 치는 사람이 결국 잘 치게 돼요.</div>'
     + '</div>'
-    + '<div class="attend-cal-grid dm-cal att-screen-cal"></div>'
+    + '<div class="acal-grid att-screen-cal"></div>'
     + '<button type="button" class="cd-btn cd-btn--brand att-screen-btn">확인</button>';
   document.body.appendChild(el);
   const grid = el.querySelector('.att-screen-cal');
   const openedAt = performance.now();
   const timers = [];
-  let data = null, today = null, scrollTo = 0, raf = 0;
+  let data = null, todayCell = null, todayRec = null;
   let stamped = false, sounded = false, ready = false, skipped = false, skipAt = -Infinity, closed = false;
   const later = (fn, ms) => timers.push(setTimeout(fn, ms));
-  const stopTimers = () => { timers.forEach(clearTimeout); timers.length = 0; cancelAnimationFrame(raf); };
+  const stopTimers = () => { timers.forEach(clearTimeout); timers.length = 0; };
   const sound = () => { if (!sounded) { sounded = true; _playSfx('stamp.mp3'); } };
   const allIn = () => { ready = true; el.classList.add('att-screen--ready'); };
   const stamp = () => {
-    if (stamped || !today) return;
+    if (stamped || !todayCell) return;
     stamped = true;
-    today.classList.add('acc-cell--done', 'acc-cell--animate');
-    today.insertAdjacentHTML('beforeend', '<span class="acc-stamp"><i data-lucide="guitar"></i></span>');
-    if (typeof lucide !== 'undefined') lucide.createIcons();
-    later(sound, STAMP_IMPACT_OFFSET_MS);
+    todayCell.classList.add('on', 'pop');
+    if (todayRec.reward > 0) todayCell.querySelector('i').innerHTML = '<img src="image/gift.png" alt="">';
+    later(sound, ATT_SCREEN_SOUND_OFFSET_MS);
   };
-  const draw = d => {   // 달력 그리기 — 새로 찍는 날은 오늘 칸을 비워 두고, 아니면(이미 출석·25칸) 찍힌 모습 그대로
-    let cells = '';
-    for (let n = 1; n <= ATTENDANCE_TOTAL_DAYS; n++) {
-      const box = ATTENDANCE_MILESTONES[n];
-      const done = n < d.day || (n === d.day && !d.advanced);
-      cells += '<div class="acc-cell' + (done ? ' acc-cell--done' : '') + (box ? ' acc-cell--milestone' : '') + (n === d.day ? ' acc-cell--today' : '') + '" data-day="' + n + '">'
-        + (box ? '<img src="image/gift.png" class="acc-box-icon" alt=""><span class="acc-box-count">' + box + '</span>' : '<span class="acc-day-num">' + n + '</span>')
-        + (done ? '<span class="acc-stamp"><i data-lucide="guitar"></i></span>' : '')
-        + '</div>';
-    }
-    grid.innerHTML = cells;
-    if (typeof lucide !== 'undefined') lucide.createIcons();
-    today = d.advanced ? grid.querySelector('[data-day="' + d.day + '"]') : null;
-    const at = grid.querySelector('[data-day="' + d.day + '"]');
-    scrollTo = at ? Math.max(0, Math.min(grid.scrollWidth - grid.clientWidth, at.offsetLeft - grid.offsetLeft - grid.clientWidth / 2 + at.offsetWidth / 2)) : 0;   // 그날 칸을 가운데(처음·끝 칸은 움직일 수 있는 데까지)
-  };
-  const scroll = ms => {
-    const t0 = performance.now();
-    const step = () => {
-      const p = Math.min(1, (performance.now() - t0) / ms);
-      grid.scrollLeft = scrollTo * (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
-      if (p < 1) raf = requestAnimationFrame(step);
-    };
-    raf = requestAnimationFrame(step);
+  const draw = d => {   // 이번 주 7일 — 새로 찍는 날은 오늘 칸을 비워 두고, 이미 출석한 날이면 찍힌 모습 그대로
+    const recs = {};
+    (d.days || []).forEach(x => { recs[x.day] = x; });
+    const fresh = !d.already;
+    todayRec = recs[d.date] || { reward: d.reward || 0 };
+    if (fresh) delete recs[d.date]; else recs[d.date] = todayRec;
+    const start = attDateAdd(d.date, -attWeekdayOf(d.date));
+    let html = ATT_WEEKDAYS.map(w => '<span class="acal-w">' + w + '</span>').join('');
+    for (let k = 0; k < 7; k++) { const date = attDateAdd(start, k); html += attCalCell(date, recs[date], d.date); }
+    grid.innerHTML = html;
+    todayCell = fresh ? grid.querySelector('[data-date="' + d.date + '"]') : null;
   };
   const setData = d => {
-    if (closed || data || !d || d.stale || !d.day) return;
+    if (closed || data || !d || d.stale || !d.date) return;
     data = d;
     draw(d);
-    const wait = Math.max(0, ATT_SCREEN_SCROLL_AT_MS - (performance.now() - openedAt));
-    if (skipped) { grid.scrollLeft = scrollTo; stamp(); return; }
-    const ms = scrollTo ? Math.min(1000, 500 + scrollTo * 0.6) : 0;   // 멀수록 조금 길게, 최대 1초
-    const stampAt = wait + Math.max(0, ms - 300);   // 도장은 0.4초 뒤부터 보이므로(style.css stamp-press) 움직임이 멈춘 직후에 내려옴
-    if (ms) later(() => scroll(ms), wait);
-    later(stamp, stampAt);
-    if (!ready) later(allIn, stampAt + ATT_SCREEN_READY_AFTER_MS);
+    if (skipped) { stamp(); return; }
+    const wait = Math.max(0, ATT_SCREEN_FILL_AT_MS - (performance.now() - openedAt));
+    later(stamp, wait);
+    if (!ready) later(allIn, wait + ATT_SCREEN_READY_AFTER_MS);
   };
   const skip = () => {   // 남은 등장을 바로 끝냄
     skipped = true;
     stopTimers();
-    if (data) { grid.scrollLeft = scrollTo; stamp(); stopTimers(); if (today) sound(); }
+    if (data) { stamp(); stopTimers(); if (todayCell) sound(); }
     el.getAnimations({ subtree: true }).forEach(a => { try { a.finish(); } catch (_) {} });
     allIn();
   };
@@ -2405,7 +2411,7 @@ function attendShowScreen(opts) {
   });
   _attScreen = { id: opts.id, setData: setData, back: () => { if (ready) close(); else skip(); } };
   if (opts.data) setData(opts.data);
-  later(() => { if (!data) allIn(); }, ATT_SCREEN_SCROLL_AT_MS);   // 답이 아직이면 [확인]부터(인터넷이 끊겨도 막히지 않게)
+  later(() => { if (!data) allIn(); }, ATT_SCREEN_FILL_AT_MS);   // 답이 아직이면 [확인]부터(인터넷이 끊겨도 막히지 않게)
 }
 // 늦게 온 서버 답 — 그 요청의 화면이 떠 있으면 달력을 그리고 true
 function attendScreenData(id, data) {
@@ -2656,6 +2662,7 @@ function _dbgResetLocalAttendanceMirror() {
   delete s.att_last_date;
   delete s.att_makeup_left;
   delete s.att_month;
+  delete s.att_days;
   delete s.att_makeup_last_date;
   delete s.attendance_claimed_date;
   localStorage.setItem('training_stats', JSON.stringify(s));
@@ -4778,6 +4785,21 @@ function recordTrainingTime(seconds) {
 }
 if (typeof window !== 'undefined') window.recordTrainingTime = recordTrainingTime;
 
+// 화면에 머문 시간으로 재는 연습 시간(여정 강의·퀴즈, 리하모니 화성학). 화면이 보이고 isActive()인 동안만, 한 번에 최대 30분(켜 둔 채 쌓이지 않게).
+// 화면이 가려지거나 떠날 때 적립 — 훈련 시간 퀘스트에도 들어감(2026-12-23 사용자 확정)
+const PRACTICE_METER_MAX_SEC = 1800;
+function startPracticeMeter(isActive) {
+  let sec = 0, total = 0;
+  const flush = () => { if (sec > 0) recordTrainingTime(sec); sec = 0; };   // 6초 미만은 recordTrainingTime 이 버림
+  setInterval(() => {
+    if (document.hidden) return;
+    if (isActive && !isActive()) { flush(); total = 0; return; }
+    if (total < PRACTICE_METER_MAX_SEC) { sec++; total++; }
+  }, 1000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  window.addEventListener('pagehide', flush);
+}
+
 // ── 훈련 세션 카운트 (연속기록 제외) ──────────────────────────
 // 4개 훈련(코드맞추기/스케일/코드진행/주법리듬) 공유. today_sessions/total_completed만 갱신.
 // 코드맞추기·스케일은 자체적으로 today_sessions 를 갱신하므로(이중 카운트 방지)
@@ -4932,40 +4954,49 @@ function _localAttSet(day, last, makeup, month, makeupLast) {
   localStorage.setItem('training_stats', JSON.stringify(s));
 }
 
-// SQL advance_attendance_v2() 미러 — 월 리셋(연속 불문, 25일 채우면 캡, 달 바뀌면 0으로)
-function _localAdvance() {
+// 비로그인/dev 출석 날짜 목록(서버 attendance_days 미러)
+function _localDays() { return JSON.parse(localStorage.getItem('training_stats') || '{}').att_days || []; }
+function _localDayAdd(rec) {
+  const s = JSON.parse(localStorage.getItem('training_stats') || '{}');
+  s.att_days = (s.att_days || []).filter(x => x.day !== rec.day).concat(rec);
+  localStorage.setItem('training_stats', JSON.stringify(s));
+}
+function _localRecent() { const from = attDateAdd(_kstToday(), -6); return _localDays().filter(x => x.day >= from); }
+
+// SQL attend_v3() 미러 — 월 25칸 상한, 달 바뀌면 0. 25칸 뒤에도 날짜는 남김
+function _localAdvance(date) {
+  const today = date || _kstToday();
+  const month = _kstMonth();
+  const a = _localAttGet();
+  let day = a.day, mk = a.makeup, amonth = a.month;
+  if (amonth !== month) { day = 0; mk = ATTENDANCE_MAKEUP_MAX; amonth = month; }
+  if (a.last === today || _localDays().some(x => x.day === today)) return { advanced: false, day, makeup_left: mk, reward: 0, already: true, days: _localRecent() };
+  const advanced = day < ATTENDANCE_TOTAL_DAYS;
+  if (advanced) day += 1;
+  const reward = advanced ? _attReward(day) : 0;
+  _localAttSet(day, today, mk, amonth, a.makeupLast);
+  _localDayAdd({ day: today, kind: 'regular', reward: reward });
+  if (reward > 0) { const l = _localPeakGet(); _localPeakSet(l.balance, l.peakbox_count + reward); }
+  return { advanced, day, makeup_left: mk, reward, full: day >= ATTENDANCE_TOTAL_DAYS, days: _localRecent() };
+}
+
+// SQL makeup_attendance_v5() 미러 — 이번 달의 빠진 지난 날 하나, 월 3회
+function _localMakeup(date) {
   const today = _kstToday();
   const month = _kstMonth();
   const a = _localAttGet();
   let day = a.day, mk = a.makeup, amonth = a.month;
   if (amonth !== month) { day = 0; mk = ATTENDANCE_MAKEUP_MAX; amonth = month; }
-  if (a.last === today) return { advanced: false, day, makeup_left: mk, reward: 0, already: true };
-  if (day >= ATTENDANCE_TOTAL_DAYS) {
-    _localAttSet(day, today, mk, amonth, a.makeupLast);
-    return { advanced: false, day, makeup_left: mk, reward: 0, full: true };
-  }
-  day += 1;
-  const reward = _attReward(day);
-  _localAttSet(day, today, mk, amonth, a.makeupLast);
-  if (reward > 0) { const l = _localPeakGet(); _localPeakSet(l.balance, l.peakbox_count + reward); }
-  return { advanced: true, day, makeup_left: mk, reward, full: day === ATTENDANCE_TOTAL_DAYS };
-}
-
-// SQL makeup_attendance_v4() 미러 — 일일 제한 없이 그 달 아무 때나(정규출석을 한 날도 가능), 월 3회까지
-function _localMakeup() {
-  const today = _kstToday();
-  const month = _kstMonth();
-  const a = _localAttGet();
-  let day = a.day, mk = a.makeup, amonth = a.month, mlast = a.makeupLast;
-  if (amonth !== month) { day = 0; mk = ATTENDANCE_MAKEUP_MAX; amonth = month; mlast = null; }
-  if (day >= ATTENDANCE_TOTAL_DAYS) return { ok: false, reason: 'full', day, makeup_left: mk };
+  if (!date || date >= today || date.slice(0, 7) !== today.slice(0, 7)) return { ok: false, reason: 'bad_day', day, makeup_left: mk };
+  if (a.last === date || _localDays().some(x => x.day === date)) return { ok: false, reason: 'taken', day, makeup_left: mk };
   if (mk <= 0) return { ok: false, reason: 'no_left', day, makeup_left: 0 };
   mk -= 1;
-  day += 1;
-  const reward = _attReward(day);
+  let reward = 0;
+  if (day < ATTENDANCE_TOTAL_DAYS) { day += 1; reward = _attReward(day); }
   _localAttSet(day, a.last, mk, amonth, today);
+  _localDayAdd({ day: date, kind: 'makeup', reward: reward });
   if (reward > 0) { const l = _localPeakGet(); _localPeakSet(l.balance, l.peakbox_count + reward); }
-  return { ok: true, day, makeup_left: mk, reward, full: day === ATTENDANCE_TOTAL_DAYS };
+  return { ok: true, day, makeup_left: mk, reward, full: day >= ATTENDANCE_TOTAL_DAYS, date };
 }
 
 // 보충 안내는 하루 한 번만 — 홈에 다시 들어올 때마다 뜨면 성가시다.
@@ -4987,7 +5018,7 @@ function _markMakeupPrompt() {
 async function loadAttendanceState() {
   const _s = await _freshSession();
   const token = _s?.access_token || null, userId = _s?.user?.id || null;
-  let day, last, makeup, amonth, failed = false;
+  let day, last, makeup, amonth, days = null, failed = false;
   if (token && userId) {
     try {
       const resp = await fetch(
@@ -5004,6 +5035,14 @@ async function loadAttendanceState() {
           amonth = rows[0].att_month == null ? null : rows[0].att_month;
         }
       }
+      if (!failed) {
+        const list = await fetch(
+          `${SUPABASE_URL}/rest/v1/attendance_days?user_id=eq.${userId}&select=day,kind,reward&order=day.desc&limit=1000`,
+          { headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${token}` } }
+        );
+        failed = !list.ok;
+        if (list.ok) days = await list.json();
+      }
     } catch (_) { failed = true; }
   }
   // 로그인 상태의 조회 실패는 "0칸"이 아니라 "모름" — 로그인 유저의 출석은 기기에 저장하지 않아 기기 값을 쓰면 도장이 사라져 보인다
@@ -5012,17 +5051,17 @@ async function loadAttendanceState() {
     const a = _localAttGet();
     day = a.day; last = a.last; makeup = a.makeup; amonth = a.month;
   }
+  if (!days) days = _localDays();
 
   const today = _kstToday();
   if (amonth !== _kstMonth()) { day = 0; makeup = ATTENDANCE_MAKEUP_MAX; last = null; }
 
-  const doneToday = last === today;
+  const doneToday = last === today || days.some(x => x.day === today);
   const isFull    = day >= ATTENDANCE_TOTAL_DAYS;
-  // 보충출석: 일일 제한 없이 그 달 아무 때나 3회까지(무료·Pro 같음)
-  const canMakeup   = !isFull && makeup > 0;
-  if (isFull) attendMarkFull();
+  // 보충출석: 이번 달의 빠진 날을 월 3회까지(무료·Pro 같음). 25칸을 다 채운 뒤에도 연속을 잇기 위해 가능
+  const canMakeup = makeup > 0;
   _attState = { day, makeup_left: makeup, full: isFull, loaded: true };
-  return { ..._attState, doneToday, canMakeup };
+  return { ..._attState, doneToday, canMakeup, days };
 }
 
 // 짧은 안내 토스트 — 페이지마다 따로 정의된 showTextToast는 #text-toast 요소가 있는 홈·에디터·사전에서만 동작해서, 훈련 페이지·오늘의 미션 페이지에서는 아무것도 안 떴다.
@@ -5060,7 +5099,6 @@ function attendLoad(uid) {
   return Object.assign({ day: null, pend: [], show: null, box: 0, play: null }, o);
 }
 function _attSave(o, uid) { try { localStorage.setItem('att_state_' + (uid || _attUid()), JSON.stringify(o)); } catch (_) {} }
-function attendMarkFull() { const st = attendLoad(); st.full = _kstToday().slice(0, 7); _attSave(st); }   // 이번 달 25칸을 다 채움
 function attendDoneToday() { return attendLoad().day === _kstToday(); }   // 이 기기에서 오늘 콘텐츠를 끝냈는가
 function attendPlaySec() { const p = attendLoad().play; return p && p.date === _kstToday() ? p.sec : 0; }
 
@@ -5071,7 +5109,7 @@ function attendReport(kind) {
     const id = _newRequestId();
     st.day = today;
     st.pend.push({ id: id, day: today, kind: kind });
-    st.show = st.full === today.slice(0, 7) ? null : { id: id, date: today, data: null };
+    st.show = { id: id, date: today, data: null };
     _attSave(st);
     attendSend();
   } catch (_) {}
@@ -5106,14 +5144,13 @@ async function _attSendAll() {
       const req = st.pend[0];
       if (!req) return;
       let r = await Promise.race([_peakRpc('attend_v3', { p_id: req.id, p_day: req.day }), new Promise(function (done) { setTimeout(function () { done(null); }, ATT_SEND_WAIT_MS); })]);
-      if (!r && !getStoredAuth().token) r = Object.assign({ ok: true }, _localAdvance());   // 비로그인/dev
+      if (!r && !getStoredAuth().token) r = Object.assign({ ok: true }, _localAdvance(req.day));   // 비로그인/dev
       if (!r || !r.ok || _attUid() !== uid) return;   // 못 받음 — 남겨 두고 다음 기회에
       st = attendLoad(uid);   // 기다리는 사이 바뀌었을 수 있어 다시 읽음
       st.pend = st.pend.filter(function (p) { return p.id !== req.id; });
-      const data = { day: r.day, reward: r.advanced ? (r.reward || 0) : 0, advanced: !!r.advanced, already: !!r.already, stale: !!r.stale };
-      const skip = !r.advanced;   // 이미 출석함·25칸·지난달 — 아직 안 띄웠으면 띄우지 않음
+      const data = { date: req.day, days: r.days || [], reward: r.advanced ? (r.reward || 0) : 0, advanced: !!r.advanced, already: !!r.already, stale: !!r.stale };
+      const skip = !!(r.already || r.stale);   // 이미 출석함·지난달 — 아직 안 띄웠으면 띄우지 않음
       if (st.show && st.show.id === req.id) st.show = skip ? null : Object.assign(st.show, { data: data });
-      if (r.full && !r.stale) st.full = req.day.slice(0, 7);
       if (data.reward > 0) st.box = data.reward;   // 상자 안내를 띄울 때까지 저장(attendBox가 지움) — 출석 화면에서 앱을 꺼도 안 사라짐
       if (typeof attendScreenData === 'function') attendScreenData(req.id, data);   // 떠 있는 화면이면 달력을 그림
       _attSave(st, uid);
@@ -6961,21 +6998,21 @@ function closeXpInfoModal() {
 // 보충출석 v2 — 정규출석 안 한 날에만, 하루 1회, 월 3회. 갭 판정 없음(2026-09-01 개편).
 // 실패 사유(res.reason: already_regular/already_makeup/full/no_left)는 호출부(attendance.js)가
 // 보고 UI 처리(예: full이면 "이번 달 다 채웠어요" 팝업) — 여기선 결과를 그대로 반환만 한다.
-// 월 3회까지(2026-12-23 사용자 확정: 광고 보충 없음 — 무료·Pro 같음). 서버 SQL = makeup_attendance_v4. p_by_ad 는 항상 false(광고 보충은 1.5.2 앱만 씀)
+// 월 3회까지(2026-12-23 사용자 확정: 광고 보충 없음 — 무료·Pro 같음). 서버 SQL = makeup_attendance_v5(고른 날짜를 채움)
 const ATT_MAKEUP_WAIT_MS = 15000;
 // 답을 못 받은 보충 요청(오늘 것만) — 다시 누르면 같은 번호로 보내 횟수·도장이 두 번 반영되지 않는다
 function _makeupPending() {
   try { const p = JSON.parse(localStorage.getItem('att_mk_' + _attUid())); return p && p.date === _kstToday() ? p : null; } catch (_) { return null; }
 }
-async function makeupAttendance() {
+async function makeupAttendance(day) {
   const uid = _attUid();
   let req = _makeupPending();
-  if (!req) {
-    req = { id: _newRequestId(), date: _kstToday() };
+  if (!req || req.day !== day) {
+    req = { id: _newRequestId(), date: _kstToday(), day: day };
     try { localStorage.setItem('att_mk_' + uid, JSON.stringify(req)); } catch (_) {}
   }
   // 답이 끝까지 안 오면 화면 갱신이 계속 미뤄지므로 15초까지만 기다림
-  const r = await Promise.race([_peakRpc('makeup_attendance_v4', { p_by_ad: false, p_id: req.id }), new Promise(done => setTimeout(() => done(null), ATT_MAKEUP_WAIT_MS))]);
+  const r = await Promise.race([_peakRpc('makeup_attendance_v5', { p_day: day, p_id: req.id }), new Promise(done => setTimeout(() => done(null), ATT_MAKEUP_WAIT_MS))]);
   let res;
   if (r) {
     res = r;
@@ -6983,10 +7020,9 @@ async function makeupAttendance() {
   } else if (getStoredAuth().token) {
     return { ok: false, reason: 'network' };   // 로그인 상태에서 RPC가 실패하면 로컬에 몰래 찍지 않음(다음 서버 조회 때 사라지는 유령 도장 방지)
   } else {
-    res = _localMakeup();   // 비로그인/dev
+    res = _localMakeup(day);   // 비로그인/dev
   }
   try { localStorage.removeItem('att_mk_' + uid); } catch (_) {}   // 답을 받음
-  if (res && (res.full || res.reason === 'full')) attendMarkFull();
   if (!res || !res.ok) return res;
   _attState = { day: res.day, makeup_left: res.makeup_left, full: !!res.full, loaded: true };
   renderPeakboxBadge();

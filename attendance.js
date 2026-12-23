@@ -1,6 +1,6 @@
 // ═══════════════════════════════════════════════════════════════
 // attendance.js — 출석 페이지 (1.5.3, 2026-12-23)
-//   출석 기록·전송·출석 화면은 shared.js 출석 블록(attendReport / attendSend / attendGate). 이 페이지는 달력·보충출석·출석 방법을 보여 주기만 한다.
+//   출석 기록·전송·출석 화면은 shared.js 출석 블록(attendReport / attendSend / attendGate). 이 페이지는 연속 기록·달력·보충출석·내 기록을 보여 준다.
 // ═══════════════════════════════════════════════════════════════
 
 // 닫기 복귀지점: 홈 탭 우상단 버튼(?from=home)에서 온 경우는 홈 탭, 그 외(도구 탭 카드)는 도구 탭
@@ -8,6 +8,7 @@ const _attHomeUrl = new URLSearchParams(location.search).get('from') === 'home' 
 
 // ── 닫기 (홈으로 복귀) ────────────────────────────────────────
 function closeAttendancePage() {
+  if (_attPick) { attCloseMakeup(); return; }   // Android 뒤로가기 = 확인 창부터 닫기
   _playTap();
   const shell = document.querySelector('.app-shell');
   if (shell) {
@@ -37,212 +38,157 @@ let _attDrawnDay = null;      // 화면을 그린 KST 날짜('YYYY-MM-DD') — �
 let _attSeq = 0;              // 조회 번호 — 늦게 온 옛 조회 결과를 버림
 let _attBusy = false;         // 보충출석 중 — 그사이 온 갱신은 끝난 뒤로 미룸
 let _attDeferred = false;
-let _statusKey = '', _monthText = '', _makeupKey = '';
-let _calStamped = null, _calToday = null;
+let _attViewMonth = null;     // 보고 있는 달('YYYY-MM'). null = 이번 달
+let _attPick = null;          // 보충출석 확인 창에 올린 날짜
+let _attPop = null;           // 다음 그리기에서 도장 연출을 할 날짜
 
-function renderAttendanceStatus() {
-  const el = document.getElementById('attendance-status');
-  if (!el) return;
-  const text = _attDoneToday ? '오늘은 출석을 완료했어요'
-    : attendLoad().pend.length ? '연결을 확인한 뒤 다시 시도해 주세요'   // 콘텐츠는 끝냈는데 서버에 못 찍음
-    : '아직 오늘 출석을 못했어요';
-  let hintText = '';
-  if (_attInfo && !_attInfo.full) {
-    if (_attInfo.makeup_left > 0) hintText = '이번 달 아무 때나 ' + _attInfo.makeup_left + '회 더 보충출석할 수 있어요';
-    else hintText = '이번 달 보충출석을 모두 썼어요';
-  } else if (!_attInfo && _attLoadFailed) {
-    hintText = '연결을 확인한 뒤 다시 시도해 주세요';
-  }
-  if (hintText === text) hintText = '';   // 연결 안내를 두 줄로 보이지 않게
-  const key = text + '|' + hintText + '|' + _attDoneToday;
-  if (key === _statusKey) return;
-  _statusKey = key;
-  el.textContent = text;
-  el.classList.toggle('dm-att-status--done', _attDoneToday);
-  const hint = document.getElementById('dm-att-hint');
-  if (hint) hint.textContent = hintText;
+const _attSet = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };   // 같으면 안 건드림
+function _attDates() { return ((_attInfo && _attInfo.days) || []).map(x => x.day); }
+
+// 불꽃·연속 일·연속 주·오늘 상태
+function renderAttendanceHero() {
+  const today = _kstToday();
+  const s = _attInfo ? attStreak(_attDates(), today) : null;
+  document.getElementById('att-fire')?.classList.toggle('att-fire--off', !_attDoneToday);
+  _attSet('att-streak', s ? s.day + '일 연속' : '–');
+  _attSet('att-weeks', !s ? '' : s.week > 0 ? s.week + '주째 이어서 하고 있어요' : '이번 주부터 시작해 볼까요?');
+  const pend = !_attDoneToday && attendLoad().pend.length;
+  const failed = !_attInfo && _attLoadFailed;
+  _attSet('attendance-status', (pend || failed) ? '연결을 확인한 뒤 다시 시도해 주세요'   // 콘텐츠는 끝냈는데 서버에 못 찍음
+    : _attDoneToday ? '오늘 출석 완료!' : _attInfo ? '오늘 하나만 끝내면 돼요' : '');
+  const howto = document.getElementById('att-howto');
+  if (howto) howto.hidden = _attDoneToday || !_attInfo;
 }
 
-function renderAttendanceMonth() {
-  const el = document.getElementById('attendance-month');
-  if (!el) return;
-  const text = Number(_kstToday().slice(5, 7)) + '월 출석';
-  if (text === _monthText) return;
-  _monthText = text;
-  el.textContent = text;
+function _attMonthShift(month, n) {
+  const k = Number(month.slice(0, 4)) * 12 + Number(month.slice(5, 7)) - 1 + n;
+  return Math.floor(k / 12) + '-' + String(k % 12 + 1).padStart(2, '0');
 }
 
-// 보충출석(2026-10-31 개편): 항상 보이는 버튼. 일일 제한 없이 그 달 아무 때나 3회(정규출석을 한 날도 가능).
-// 3회를 다 쓰면 버튼이 꺼짐(광고 보충 없음, 무료·Pro 같음). 상태는 loadAttendanceState()의 canMakeup — _attInfo에 담김.
-function renderAttendanceMakeup() {
-  const btn = document.getElementById('attendance-makeup-btn');
-  const countEl = document.getElementById('attendance-makeup-count');
-  if (!btn) return;
-  const disabled = !_attInfo || !_attInfo.canMakeup;   // 상태를 모르면 누를 수 없음
-  const left = _attInfo ? _attInfo.makeup_left : '';
-  const key = disabled + '|' + left;
-  if (key === _makeupKey) return;
-  _makeupKey = key;
-  btn.disabled = disabled;
-  if (countEl) { countEl.hidden = !_attInfo; countEl.textContent = left; }
+function attMoveMonth(n) {
+  _playTap();
+  const now = _kstToday().slice(0, 7);
+  const next = _attMonthShift(_attViewMonth || now, n);
+  _attViewMonth = next >= now ? null : next;
+  renderAttendanceCalendar();
 }
 
-function showAttendanceFullModal() {
-  document.getElementById('attendance-full-modal-overlay')?.classList.remove('hidden');
-  if (typeof lucide !== 'undefined') lucide.createIcons();
-}
-function closeAttendanceFullModal() {
-  _playConfirmSfx();
-  document.getElementById('attendance-full-modal-overlay')?.classList.add('hidden');
-}
-
-// 이미 떠있는 달력의 해당 칸에 직접 도장을 찍는다 — mission-session.js _msRunStampFlow()와
-// 동일 CSS(.acc-cell--done/.acc-stamp/.acc-cell--animate, stamp-press 키프레임)·타이밍
-// (STAMP_ANIM_MS=1100ms, STAMP_IMPACT_OFFSET_MS=700ms) 재사용. 모달 없이 그 자리에서 연출.
-function _attAnimateStamp(day) {
-  return new Promise(resolve => {
-    const grid = document.getElementById('attendance-cal-grid');
-    const cell = grid?.querySelector(`.acc-cell[data-day="${day}"]`);
-    if (!cell || cell.classList.contains('acc-cell--done')) { resolve(); return; }
-    cell.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-    cell.classList.add('acc-cell--done');
-    _calStamped = (_calStamped === day - 1) ? day : null;   // 화면이 두 칸 이상 뒤처졌으면 비워 둬서 뒤이어 전체를 다시 그림
-    const stamp = document.createElement('span');
-    stamp.className = 'acc-stamp';
-    stamp.innerHTML = '<i data-lucide="guitar"></i>';
-    cell.appendChild(stamp);
-    if (typeof lucide !== 'undefined') lucide.createIcons();
-    cell.classList.add('acc-cell--animate');
-    if (typeof _playSfx === 'function') setTimeout(() => _playSfx('stamp.mp3'), STAMP_IMPACT_OFFSET_MS);
-    setTimeout(resolve, STAMP_ANIM_MS);
-  });
+function renderAttendanceCalendar() {
+  const grid = document.getElementById('attendance-cal-grid');
+  if (!grid) return;
+  const today = _kstToday(), now = today.slice(0, 7), month = _attViewMonth || now;
+  const recs = {};
+  ((_attInfo && _attInfo.days) || []).forEach(x => { recs[x.day] = x; });
+  const first = month + '-01';
+  const count = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
+  let html = ATT_WEEKDAYS.map(w => '<span class="acal-w">' + w + '</span>').join('') + '<span></span>'.repeat(attWeekdayOf(first));
+  for (let k = 0; k < count; k++) { const date = attDateAdd(first, k); html += attCalCell(date, recs[date], today); }
+  if (grid._html !== html) { grid._html = html; grid.innerHTML = html; }
+  if (_attPop) { grid.querySelector('[data-date="' + _attPop + '"]')?.classList.add('pop'); _attPop = null; grid._html = null; }
+  _attSet('attendance-month', Number(month.slice(5, 7)) + '월');
+  const oldest = _attDates().reduce((m, d) => (d < m ? d : m), today).slice(0, 7);
+  const prev = document.getElementById('att-prev'), nextBtn = document.getElementById('att-next');
+  if (prev) prev.disabled = month <= oldest;
+  if (nextBtn) nextBtn.disabled = month >= now;
 }
 
-// 보충출석 클릭 → shared.js makeupAttendance().
-// 성공하면 그 자리에서 도장 연출 → 재렌더. 마일스톤(피크상자) 획득 팝업은 shared.js makeupAttendance()가 자체 딜레이로 이미 띄워준다.
-// 정규출석과 별개 트랙이라(같은 날 정규출석 여부는 안 건드림) 성공해도 _attDoneToday는 안 바꾼다.
-async function attendanceMakeupClick() {
+// 달력 아래 두 줄: 이번 달 출석·다음 상자 / 보충출석
+function renderAttendanceLines() {
+  const month = _kstToday().slice(0, 7);
+  if (!_attInfo) { ['att-count', 'att-next-box', 'att-makeup', 'att-makeup-hint'].forEach(id => _attSet(id, '')); return; }
+  const n = _attDates().filter(d => d.slice(0, 7) === month).length;
+  _attSet('att-count', '이번 달 ' + n + '번 출석');
+  const next = Object.keys(ATTENDANCE_MILESTONES).map(Number).find(d => d > _attInfo.day);
+  _attSet('att-next-box', next ? '다음 상자까지 ' + (next - _attInfo.day) + '번' : '이번 달 상자를 모두 받았어요');
+  _attSet('att-makeup', _attInfo.makeup_left > 0 ? '보충출석 ' + _attInfo.makeup_left + '번 남음' : '이번 달 보충출석을 모두 썼어요');
+  _attSet('att-makeup-hint', _attInfo.makeup_left > 0 ? '빠진 날을 눌러 채워요' : '');
+}
+
+function _attFmtTime(min) {
+  const m = Math.floor(min || 0);
+  return m < 60 ? m + '분' : Math.floor(m / 60) + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : '');
+}
+function renderAttendanceRecords() {
+  _attSet('att-rec-best', _attInfo ? attStreak(_attDates(), _kstToday()).best + '일' : '–');
+  let stats = {};
+  try { stats = JSON.parse(localStorage.getItem('training_stats') || '{}'); } catch (_) {}
+  _attSet('att-rec-time', _attFmtTime(stats.training_time_min));
+  _attSet('att-rec-nodes', (jnyCourseView('comping').progressCount().done + jnyCourseView('soloing').progressCount().done) + '개');
+}
+
+// ── 보충출석: 이번 달의 빠진 지난 날을 눌러 확인 창 → 채우기 (월 3회, 무료·Pro 같음) ──
+function _attCanPick(date) {
+  const today = _kstToday();
+  return !!_attInfo && _attInfo.canMakeup && date < today && date.slice(0, 7) === today.slice(0, 7) && !_attDates().includes(date);
+}
+
+function attOpenMakeup(date) {
   if (_attBusy) return;
-  attNewDay();   // 켜 둔 채 날짜·달이 바뀐 화면에서 누른 경우 — 새 날 상태로 판단(새 달이면 광고가 아니라 무료 횟수)
+  attNewDay();   // 켜 둔 채 날짜·달이 바뀐 화면에서 누른 경우 — 새 날 상태로 판단
+  if (!_attCanPick(date)) return;
+  _playTap();
+  _attPick = date;
+  const today = _kstToday(), before = attStreak(_attDates(), today), after = attStreak(_attDates().concat(date), today);
+  const gain = after.day > before.day ? before.day + '일 연속이 ' + after.day + '일 연속으로 늘어나요.'
+    : after.week > before.week ? before.week + '주 연속이 ' + after.week + '주 연속으로 늘어나요.'
+    : '이날 출석이 달력에 채워져요.';
+  document.getElementById('att-makeup-title').textContent = Number(date.slice(5, 7)) + '월 ' + Number(date.slice(8)) + '일을 채울까요?';
+  document.getElementById('att-makeup-desc').innerHTML = '<span>보충출석 1번을 써요.</span><br><span></span>';
+  document.querySelector('#att-makeup-desc span:last-child').textContent = gain;
+  document.querySelector('#attendance-cal-grid [data-date="' + date + '"]')?.classList.add('pick');
+  document.getElementById('att-makeup-overlay').classList.remove('hidden');
+  requestAnimationFrame(() => requestAnimationFrame(() => { if (_attPick) document.getElementById('att-makeup-modal').classList.add('cd-modal--in'); }));
+}
+
+function attCloseMakeup() {
+  _attPick = null;
+  document.getElementById('att-makeup-overlay')?.classList.add('hidden');
+  document.getElementById('att-makeup-modal')?.classList.remove('cd-modal--in');
+  document.querySelector('#attendance-cal-grid .pick')?.classList.remove('pick');
+}
+
+// 성공하면 그 날짜에 원이 채워지며 도장 소리. 상자 획득 팝업은 shared.js makeupAttendance()가 자체 딜레이로 띄운다.
+// 정규출석과 별개라 성공해도 _attDoneToday는 안 바꾼다.
+async function attConfirmMakeup() {
+  const date = _attPick;
+  attCloseMakeup();
+  if (!date || _attBusy) return;
   _attBusy = true;
-  _attDeferred = true;   // 보충이 끝나면 서버와 다시 맞춤(아래에서 버리는 조회, 실패처럼 보였지만 반영된 보충)
+  _attDeferred = true;   // 보충이 끝나면 서버와 다시 맞춤(실패처럼 보였지만 반영된 보충 포함)
   _attSeq++;   // 보내 둔 조회는 보충 전 값이라 버림
-  const btn = document.getElementById('attendance-makeup-btn');
-  if (btn) btn.disabled = true;
-  _makeupKey = '';
   try {
-    const res = await makeupAttendance();
+    const res = await makeupAttendance(date);
     attNewDay();
     if (!res || !res.ok) {
-      if (res && res.reason === 'full') showAttendanceFullModal();
-      else if (res && res.reason === 'network') dmToast('보충출석에 실패했어요. 다시 시도해주세요.');
-      renderAttendanceMakeup(); // 실패해도 버튼 상태는 _attInfo 기준으로 다시 계산
+      if (res && res.reason === 'network') dmToast('보충출석에 실패했어요. 다시 시도해주세요.');
       return;
     }
-
-    _playConfirmSfx();
-    await _attAnimateStamp(res.day);
-    const state = await _attRead(); // canMakeup 등 최신 상태 재조회
-    _attLoadFailed = !!state.failed;
-    if (!state.failed) { _attInfo = state; _attDoneToday = state.doneToday; }
-    else _attInfo = _attInfoOf(res.day, res.makeup_left);
-    renderAttendanceCalendar(_attInfo.day);
-    renderAttendanceStatus();
-    renderAttendanceMakeup();
+    if (_attInfo) {
+      const days = _attInfo.days.filter(x => x.day !== date).concat({ day: date, kind: 'makeup', reward: res.reward || 0 });
+      _attInfo = _attInfoOf(res.day, res.makeup_left, days);
+    }
+    _attPop = date;
+    _attRenderAll();
+    if (typeof _playSfx === 'function') setTimeout(() => _playSfx('stamp.mp3'), 200);
   } finally {
     _attBusyEnd();
   }
-}
-
-// stamped = 화면에 도장이 찍힌 상태로 보일 칸 수(연출 전이면 오늘 도장 직전까지)
-function renderAttendanceCalendar(stamped) {
-  const grid = document.getElementById('attendance-cal-grid');
-  if (!grid) return;
-
-  const today = _attDoneToday ? stamped : Math.min(stamped + 1, ATTENDANCE_TOTAL_DAYS); // 오늘 칸
-  const boxSvg = '<img src="image/gift.png" class="acc-box-icon" alt="">';
-
-  if (stamped === _calStamped) {
-    if (today !== _calToday) {
-      grid.querySelectorAll('.acc-cell--today').forEach(c => c.classList.remove('acc-cell--today'));
-      grid.querySelector(`.acc-cell[data-day="${today}"]`)?.classList.add('acc-cell--today');
-      _calToday = today;
-    }
-    return;
-  }
-  _calStamped = stamped;
-  _calToday = today;
-
-  let html = '';
-  for (let d = 1; d <= ATTENDANCE_TOTAL_DAYS; d++) {
-    const done      = d <= stamped;
-    const milestone = ATTENDANCE_MILESTONES[d];
-    const cls = ['acc-cell'];
-    if (done) cls.push('acc-cell--done');
-    if (milestone) cls.push('acc-cell--milestone');
-    if (d === today) cls.push('acc-cell--today');
-    const base = milestone
-      ? boxSvg + '<span class="acc-box-count">' + milestone + '</span>'
-      : '<span class="acc-day-num">' + d + '</span>';
-    const inner = base + (done ? '<span class="acc-stamp"><i data-lucide="guitar"></i></span>' : '');
-    html += '<div class="' + cls.join(' ') + '" data-day="' + d + '">' + inner + '</div>';
-  }
-  grid.innerHTML = html;
-  if (typeof lucide !== 'undefined') lucide.createIcons();
-
-  const todayEl = grid.querySelector('.acc-cell--today');
-  if (todayEl) {
-    requestAnimationFrame(() => {
-      const target = todayEl.offsetLeft - (grid.clientWidth / 2) + (todayEl.offsetWidth / 2);
-      grid.scrollTo({ left: Math.max(0, target), behavior: 'auto' });
-    });
-  }
-
-  initGridMouseDrag(grid);
-}
-
-// 데스크탑 마우스 드래그로도 가로스크롤 가능하게 (터치는 overflow-x:auto가 기본 처리)
-function initGridMouseDrag(grid) {
-  if (grid._dragInit) return;
-  grid._dragInit = true;
-  let dragging = false, startX = 0, startScroll = 0;
-
-  grid.addEventListener('pointerdown', e => {
-    if (e.pointerType !== 'mouse') return;
-    dragging = true;
-    startX = e.clientX;
-    startScroll = grid.scrollLeft;
-    grid.classList.add('attend-cal-grid--dragging');
-  });
-  grid.addEventListener('pointermove', e => {
-    if (!dragging) return;
-    grid.scrollLeft = startScroll - (e.clientX - startX);
-  });
-  const endDrag = () => { dragging = false; grid.classList.remove('attend-cal-grid--dragging'); };
-  grid.addEventListener('pointerup', endDrag);
-  grid.addEventListener('pointerleave', endDrag);
 }
 
 // 다른 화면(훈련 등)에 갔다가 뒤로가기로 돌아오면 iOS는 페이지를 캐시(bfcache)에서 그대로 되살려서 DOMContentLoaded가 다시 안 돈다 —
 // 그러면 미션 목록이 갔다 오기 전 상태 그대로라 방금 깬 미션이 "완료" 아닌 채로 보였다. 되살려진 경우엔 처음부터 다시 그린다.
 window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
 // ── 갱신: 처음 열 때와 앱에 돌아왔을 때 같은 순서 ────────────
-function _attInfoOf(day, left) {
-  const full = day >= ATTENDANCE_TOTAL_DAYS;
-  return { day, makeup_left: left, full, doneToday: _attDoneToday, canMakeup: !full && left > 0 };
+function _attInfoOf(day, left, days) {
+  return { day, makeup_left: left, full: day >= ATTENDANCE_TOTAL_DAYS, doneToday: _attDoneToday, canMakeup: left > 0, days };
 }
 
-// 연출 중 재조회는 5초까지만 — 답이 없으면 실패로 보고 연출을 끝냄(계속 기다리면 이후 갱신이 전부 막힘)
-function _attRead() {
-  return Promise.race([loadAttendanceState(), new Promise(res => setTimeout(() => res({ failed: true }), 5000))]);
-}
-
-function _attRenderAll(stamped) {
+function _attRenderAll() {
   renderPlayProgress();
-  renderAttendanceMonth();
-  if (stamped != null) renderAttendanceCalendar(stamped);
-  renderAttendanceStatus();
-  renderAttendanceMakeup();
+  renderAttendanceHero();
+  renderAttendanceCalendar();
+  renderAttendanceLines();
+  renderAttendanceRecords();
 }
 
 // 화면이 지난 날 것이면 인터넷을 기다리지 않고 새 날로 그림(달이 바뀌었으면 0칸·보충 3회)
@@ -253,8 +199,10 @@ function attNewDay() {
   _attDrawnDay = today;
   _attSeq++;   // 어제 보낸 조회는 버림
   _attDoneToday = false;
-  if (_attInfo) _attInfo = _attInfoOf(monthChanged ? 0 : _attInfo.day, monthChanged ? ATTENDANCE_MAKEUP_MAX : _attInfo.makeup_left);
-  _attRenderAll(_attInfo ? _attInfo.day : null);
+  attCloseMakeup();
+  if (monthChanged) _attViewMonth = null;
+  if (_attInfo) _attInfo = _attInfoOf(monthChanged ? 0 : _attInfo.day, monthChanged ? ATTENDANCE_MAKEUP_MAX : _attInfo.makeup_left, _attInfo.days);
+  _attRenderAll();
 }
 
 // 못 보낸 출석을 보내고 서버 상태를 그림
@@ -268,13 +216,13 @@ async function attSync() {
   if (!state.failed) _attInfo = state;
   if (state.failed && _attDrawnDay) {   // 보던 화면 유지
     renderPlayProgress();
-    renderAttendanceStatus();
+    renderAttendanceHero();
     return;
   }
 
   _attDrawnDay = _kstToday();
   _attDoneToday = state.failed ? false : state.doneToday;
-  _attRenderAll(_attInfo ? _attInfo.day : null);
+  _attRenderAll();
   _attUncover();
 }
 
@@ -315,6 +263,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (shell) shell.classList.add('project-enter');
 
   lucide.createIcons();
+  document.getElementById('attendance-cal-grid').addEventListener('click', e => {
+    const cell = e.target.closest('.acal-day');
+    if (cell) attOpenMakeup(cell.dataset.date);
+  });
 
   await attSync();
   attendGate();   // 아직 못 본 출석이 있으면(연주 중 앱 종료 등) 여기서 보여줌

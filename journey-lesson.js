@@ -1287,3 +1287,6 @@
     document.body.appendChild(sc);
   });
 })();
+
+// 연습 시간 적립(이 페이지는 강의·퀴즈 전용)
+if (typeof startPracticeMeter === 'function') startPracticeMeter();
