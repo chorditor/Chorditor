@@ -2610,7 +2610,7 @@ function renderHomeBadge() {
   }
 }
 
-// 홈 우상단 '오늘의 미션' → 출석 페이지(닫으면 홈 탭으로 돌아오게 ?from=home)
+// 홈 우상단 '출석' → 출석 페이지(닫으면 홈 탭으로 돌아오게 ?from=home)
 function openTodayMission() {
   setTimeout(() => { location.href = 'attendance.html?from=home'; }, 150);
 }

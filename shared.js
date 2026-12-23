@@ -2648,7 +2648,7 @@ function _sharedInitDebugChip() {
 // 안 건드림 — 오늘 날짜 기록만 지워서 advance_attendance()/claim_daily_attendance()가 오늘
 // 다시 실행되게 하는 것.
 // DB의 att_day/att_last_date/att_makeup_left/attendance_claimed_date를 초기화할 때는
-// 항상 이 로컬 미러(training_stats)도 같이 지워야 함 — advanceAttendance()가 RPC 실패 시
+// 항상 이 로컬 미러(training_stats)도 같이 지워야 함 — 비로그인 출석(_localAdvance)이
 // 이 로컬 값으로 폴백하는데, DB만 지우고 이걸 안 지우면 "오늘 이미 도장 찍음"으로 잘못
 // 남아 도장 연출이 스킵된다(서버/로컬 불일치 버그, 2026-09 발견).
 function _dbgResetLocalAttendanceMirror() {
@@ -2660,6 +2660,8 @@ function _dbgResetLocalAttendanceMirror() {
   delete s.att_makeup_last_date;
   delete s.attendance_claimed_date;
   localStorage.setItem('training_stats', JSON.stringify(s));
+  localStorage.removeItem('att_state_' + _attUid());
+  localStorage.removeItem('att_mk_' + _attUid());
 }
 
 async function _dbgResetDailyMission() {
@@ -4977,30 +4979,8 @@ function _markMakeupPrompt() {
   localStorage.setItem(ATT_MAKEUP_PROMPT_KEY, _kstToday());
 }
 
-// 도장 진행 — 데일리미션 완료 트리거로 배선됨(mission-session.js의 도장 연출 직전 호출).
-// UI(피크상자 획득 연출 등)는 호출부에서 res를 보고 직접 구성한다 — 예전 모달 자동오픈 로직
-// (openAttendanceCalendar 연결)은 페이지 전환(attendance.html)으로 대체되며 제거됨.
-async function advanceAttendance(onDone) {
-  const r = await _peakRpc('advance_attendance_v2');
-  let res;
-  if (r) {
-    res = r;
-    if (r.reward > 0) _peakState = { ..._peakState, peakbox_count: (_peakState.peakbox_count || 0) + r.reward, loaded: true };
-  } else if (getStoredAuth().token) {
-    // 로그인 상태에서 RPC가 실패하면 로컬에 몰래 찍지 않는다(makeupAttendance와 동일) — 찍으면 서버엔 출석이 안 남고
-    // 다음 서버 조회 때 도장이 사라진다. null을 받은 dmEnsureAttended는 아무것도 적지 않고 다음 기회에 다시 요청한다.
-    return null;
-  } else {
-    res = _localAdvance();   // 비로그인/dev
-  }
-  _attState = { day: res.day, makeup_left: res.makeup_left, full: !!res.full, loaded: true };
-  renderPeakboxBadge();
-  if (typeof onDone === 'function') onDone();
-  return res;
-}
-
-// 읽기 전용 출석 상태 조회(attendance.html 진입용) — advanceAttendance()와 달리 진행을
-// 건드리지 않는다(도장은 데일리미션 완료 시점에만 advanceAttendance()가 찍음, 여기서 또
+// 읽기 전용 출석 상태 조회(attendance.html 진입용) — 진행을
+// 건드리지 않는다(도장은 콘텐츠를 끝냈을 때 attendReport()만 찍음, 여기서 또
 // 찍으면 페이지만 열어도 진행이 앞으로 밀리는 사고가 남). subscriptions를 직접 select만 하고
 // 2026-09-01 v2 개편: 월 리셋(달 바뀜 무조건 0) + 25 캡 + 보충출석 하루1회(정규출석 안 한
 // 날에만) 규칙을 그대로 미러. att_month가 이번 달과 다르면(v2 첫 사용 포함) 화면엔 리셋된
@@ -5047,143 +5027,6 @@ async function loadAttendanceState() {
   return { ..._attState, doneToday, canMakeup, canMakeupAd };
 }
 
-// ── 일일 미션 (2026-10-31 개편) ───────────────────────────────
-// 페르소나별 랜덤 출제를 버리고, 오늘의 미션 4개 중 2개를 완료하면 출석 도장을 찍는다(attendance.html 한 페이지).
-//   코드맞추기 / 스케일 훈련 / 리하모니 화성학 : 페르소나(티어)별 시작 레벨 이상의 레벨 세션 1회 완료(정답 수 무관)
-//   코드반주 훈련                              : 페르소나 무관, 주법 재생 5분 누적(하루 KST 기준)
-// 완료 보고는 각 훈련 페이지가 호출한다: dailyMissionReport(kind, level) / dailyMissionAddPlay(sec).
-// 진행은 기기 로컬(계정별 키, 날짜가 바뀌면 자동 초기화)에 먼저 저장하고 서버(sync_daily_mission)와 맞춘다. 출석 도장 자체는 서버(advanceAttendance)가 하루 1회로 보장.
-const DM_REQUIRED = 2;
-const DM_KINDS = ['quiz', 'scale', 'combo', 'play'];
-const DM_PLAY_GOAL_SEC = 300;
-// 티어 1~5 = PERSONA_STAGES 순서(언박싱·굳은살·악보의존·방구석·기타마스터). 값 = 그 훈련에서 미션으로 인정되는 시작 레벨(이상)
-//   quiz = 레벨 번호(챌린지 c1~c3는 항상 인정) / scale = 레벨 번호(25·26은 _scaleTierLvl 기준, 즉 2) / combo = 챕터 번호(N-1부터)
-const DM_TIER_MIN = { quiz: [1, 2, 5, 7, 8], scale: [1, 2, 3, 8, 14], combo: [1, 2, 4, 6, 9] };
-const DM_COMBO_KEY_LEVEL = { 1: 6, 2: 8, 3: 6, 4: 6, 5: 6, 6: 6, 7: 6, 8: 6, 9: 6 };   // chord-combo.js COMBO_V2_REQ(챕터별 종합 레벨)와 같아야 함
-const DM_COMBO_KEY_CLEAR_AT = 5;                                                       // chord-combo.js COMBO_V2_CLEAR_AT_KEY와 같아야 함
-
-function _dmUid() { const a = getStoredAuth(); return (a && a.userId) || 'anon'; }
-function _dmKey() { return 'dm2_state_' + _dmUid(); }
-function dmLoad() {
-  const today = _kstToday();
-  let o = null;
-  try { o = JSON.parse(localStorage.getItem(_dmKey())); } catch (_) {}
-  if (!o || o.date !== today) o = { date: today, done: {}, play: 0, attended: false, stamp: null };
-  return o;
-}
-function dmSave(o) { try { localStorage.setItem(_dmKey(), JSON.stringify(o)); } catch (_) {} }
-function dmDoneCount(s) { return DM_KINDS.filter(function (k) { return s.done[k]; }).length; }
-function dmTier() { return Math.max(0, PERSONA_STAGES.indexOf(getUserPersona())); }   // 0~4
-
-// DB 페르소나(user_persona_profile — home.js loadProfileFromDB와 같은 소스) → 로컬 동기화.
-// 첫 접속은 홈보다 이 페이지가 먼저 열려서, 새 기기·재설치·다른 기기에서의 승급 직후엔 로컬 값(기본 unboxing)이 낡았을 수 있다.
-// setUserPersona()는 DB에 되쓰기하므로 쓰지 않고 로컬에만 반영. 비로그인·실패·3초 초과는 로컬 값 그대로.
-async function dmSyncPersona() {
-  const session = await _freshSession();   // 앱을 1시간 넘게 켜 둔 뒤에도 만료된 토큰을 보내지 않게
-  const token = session?.access_token, userId = session?.user?.id;
-  if (!token || !userId) return;
-  const ctl = new AbortController();
-  const timer = setTimeout(function () { ctl.abort(); }, 3000);
-  try {
-    const resp = await fetch(`${SUPABASE_URL}/rest/v1/user_persona_profile?user_id=eq.${userId}&select=persona`,
-      { headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${token}` }, signal: ctl.signal });
-    if (!resp.ok) return;
-    const rows = await resp.json();
-    const p = rows[0] && rows[0].persona;
-    if (p && PERSONA_STAGES.indexOf(p) !== -1 && p !== getUserPersona()) localStorage.setItem('user_persona', p);
-  } catch (_) {
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-// 리하모니 화성학에서 지금 열려 있는 가장 높은 챕터 — chord-combo.js _comboV2MaxChapter와 같은 규칙(저장된 진행도에서 계산)
-function _dmComboOpenChapter() {
-  let prog = {};
-  try { prog = JSON.parse(localStorage.getItem('chorditor_combo_progress_v1_' + _dmUid())) || {}; } catch (_) {}
-  let maxSkip = 0;
-  (Array.isArray(prog._skips) ? prog._skips : []).forEach(function (n) { if (n >= 2 && n <= 9 && n > maxSkip) maxSkip = n; });
-  if (typeof prog._skip === 'number' && prog._skip >= 2 && prog._skip <= 9 && prog._skip > maxSkip) maxSkip = prog._skip;
-  const keyPassed = function (c) {
-    if (maxSkip > 0 && c < maxSkip) return true;
-    for (let k = c; k <= 9; k++) if ((prog[k + '-' + DM_COMBO_KEY_LEVEL[k]] || 0) >= DM_COMBO_KEY_CLEAR_AT) return true;
-    return false;
-  };
-  for (let n = 9; n >= 2; n--) if (keyPassed(n - 1)) return n;
-  return 1;
-}
-// 티어 시작 챕터가 아직 안 열렸으면(순차 해금) 열린 최고 챕터로 낮춤 — 풀 수 없는 미션이 되지 않게
-function dmComboMinChapter() { return Math.min(DM_TIER_MIN.combo[dmTier()], _dmComboOpenChapter()); }
-// 화면에 보여줄 훈련별 시작 레벨
-function dmMinLevel(kind) { return kind === 'combo' ? dmComboMinChapter() : DM_TIER_MIN[kind][dmTier()]; }
-
-function dmLevelEligible(kind, level) {
-  if (kind === 'quiz') {
-    if (/^c\d/.test(String(level))) return true;
-    return Number(level) >= DM_TIER_MIN.quiz[dmTier()];
-  }
-  if (kind === 'scale') return _scaleTierLvl(Number(level)) >= DM_TIER_MIN.scale[dmTier()];
-  if (kind === 'combo') return parseInt(String(level), 10) >= dmComboMinChapter();
-  return false;
-}
-
-// 미션 2개 이상 완료 + 아직 오늘 도장 전이면 출석 도장을 찍는다(하루 한 번은 서버가 보장 — 다시 보내도 안전). 연출용 결과는 stamp에 남겨 attendance.html이 보여준다.
-//  '출석함'(attended)은 서버가 답한 뒤에만 적는다 — 보내기 전에 적으면 답이 오기 전에 화면이 닫혔을 때 그날 다시 보내지 않아 출석이 빠졌다.
-//  보내는 중인지는 저장하지 않고 이 화면의 메모리에만 둔다. 앱이 뒤에 있으면 상한 타이머도 멈추므로, 보낸 지 오래된 요청은 '보내는 중'으로 치지 않는다.
-const DM_ATTEND_WAIT_MS = 15000;
-let _dmAttending = null;   // { p, day, at }
-function _dmStamped(s) { return !!(s.attended && s.stamp); }   // 도장 정보 없이 '출석함'만 있는 옛 기록 = 요청이 도중에 끊긴 것
-function dmEnsureAttended() {
-  const s = dmLoad();
-  if (_dmStamped(s) || dmDoneCount(s) < DM_REQUIRED) return Promise.resolve(null);
-  const a = _dmAttending;
-  if (a && a.day === s.date && Date.now() - a.at < DM_ATTEND_WAIT_MS) return a.p;   // 동시에 부르면 같은 요청을 기다림
-  const cur = { day: s.date, at: Date.now() };
-  _dmAttending = cur;
-  cur.p = _dmAttend(s.date).finally(function () { if (_dmAttending === cur) _dmAttending = null; });
-  return cur.p;
-}
-async function _dmAttend(day) {
-  try {
-    const res = await Promise.race([advanceAttendance(), new Promise(function (done) { setTimeout(function () { done(null); }, DM_ATTEND_WAIT_MS); })]);
-    if (!res) return null;   // 못 찍음 — 적어 둔 것이 없으니 다음 기회에 다시
-    const t = dmLoad();
-    if (t.date !== day || _dmStamped(t)) return null;   // 날짜가 바뀌었거나 다른 요청이 먼저 적음
-    t.attended = true;
-    t.stamp = { day: res.day, advanced: !!res.advanced, reward: res.reward || 0, seen: false };
-    dmSave(t);
-    if (typeof analytics !== 'undefined') analytics.track('daily_mission_attended', { day: res.day, advanced: !!res.advanced, persona: getUserPersona() });
-    return res;
-  } catch (_) { return null; }
-}
-// 못 찍은 도장 다시 요청 — 화면을 열 때와 앱에 돌아왔을 때. 할 것이 없으면 기기 기록만 읽고 끝난다.
-function dmRetryAttend() {
-  dmEnsureAttended().then(function (res) {
-    if (res && res.reward > 0 && typeof refreshPeakState === 'function') refreshPeakState();   // 상자를 받았으면 탑바 숫자도 다시
-  });
-}
-document.addEventListener('DOMContentLoaded', dmRetryAttend);
-onAppReturn(dmRetryAttend);
-
-// 서버(sync_daily_mission — supabase/daily_mission.sql)와 맞춤: 기기 상태를 보내고(완료 목록은 합집합, 누적 초는 큰 값) 병합 결과를 기기에 반영.
-// 재설치·다른 기기에서도 오늘 진행도가 이어지게 한다. 비로그인·실패는 기기 값만으로 동작하고, 다음 호출 때 전체 상태를 다시 보내므로 놓친 것이 없다.
-async function dmSyncServer() {
-  try {
-    const s = dmLoad();
-    const done = DM_KINDS.filter(function (k) { return s.done[k]; });
-    const r = await _peakRpc('sync_daily_mission', { p_done: done, p_play_sec: Math.floor(s.play || 0) });
-    if (!r || !r.ok) return false;
-    const t = dmLoad();   // 응답을 기다리는 사이에 바뀌었을 수 있어 다시 읽어서 병합
-    if (t.date !== s.date || (r.date && r.date !== s.date)) return false;   // 날짜가 바뀐 뒤 온 답은 버림(어제 미션이 오늘 것이 되지 않게)
-    (r.done || []).forEach(function (k) { if (DM_KINDS.indexOf(k) >= 0) t.done[k] = true; });
-    t.play = Math.max(t.play || 0, r.play_sec || 0);
-    if (t.play >= DM_PLAY_GOAL_SEC) t.done.play = true;
-    dmSave(t);
-    await dmEnsureAttended();   // 다른 기기에서 이미 2개를 끝냈다면 여기서 도장
-    return true;
-  } catch (_) { return false; }
-}
-
 // 짧은 안내 토스트 — 페이지마다 따로 정의된 showTextToast는 #text-toast 요소가 있는 홈·에디터·사전에서만 동작해서, 훈련 페이지·오늘의 미션 페이지에서는 아무것도 안 떴다.
 // 요소를 직접 만들어 쓰므로 어느 페이지에서나 동작(스타일은 공용 .text-toast).
 let _dmToastTimer = null;
@@ -5202,53 +5045,6 @@ function dmToast(msg) {
     void el.offsetWidth;
     el.classList.add('show');
     _dmToastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
-  } catch (_) {}
-}
-
-// 관리자 전용 진단(attendance.html 제목 길게 누르기): sync_daily_mission을 직접 불러 서버가 뭐라고 답하는지 그대로 돌려준다.
-// _peakRpc는 실패를 조용히 삼켜서(null) 원인을 알 수 없어, 앱에서 콘솔 없이 확인하려고 둔 것. 일반 유저에게는 노출되지 않는다.
-async function dmDebugSync() {
-  try {
-    const raw = localStorage.getItem(SUPABASE_STORAGE_KEY);
-    const a = raw ? JSON.parse(raw) : null;
-    if (!a || !a.access_token) return '로그인 세션 없음(토큰 없음)';
-    const s = dmLoad();
-    const done = DM_KINDS.filter(function (k) { return s.done[k]; });
-    const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/sync_daily_mission', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON, Authorization: 'Bearer ' + a.access_token },
-      body: JSON.stringify({ p_done: done, p_play_sec: Math.floor(s.play || 0) }),
-    });
-    return '기기 상태: ' + JSON.stringify({ date: s.date, done: done, play: s.play, attended: s.attended }) + ' / 서버 응답: ' + r.status + ' ' + (await r.text()).slice(0, 300);
-  } catch (e) { return '호출 실패: ' + (e && e.message); }
-}
-
-// 훈련 페이지가 레벨 세션을 끝냈을 때 호출 — 그 훈련 미션이 아직이고 조건 레벨이면 완료 처리
-async function dailyMissionReport(kind, level) {
-  try {
-    const s = dmLoad();
-    if (s.done[kind] || !dmLevelEligible(kind, level)) return;
-    s.done[kind] = true;
-    dmSave(s);
-    if (typeof analytics !== 'undefined') analytics.track('daily_mission_done', { kind: kind, level: String(level), persona: getUserPersona(), done_count: dmDoneCount(s) });
-    dmSyncServer();             // 서버에도 기록(기다리지 않음 — 도장은 아래 로컬 판정이 바로)
-    await dmEnsureAttended();
-  } catch (_) {}
-}
-
-// 코드반주 훈련: 재생이 멈출 때마다 재생한 초를 누적, 5분이 되면 완료
-async function dailyMissionAddPlay(sec) {
-  try {
-    if (!(sec > 0)) return;
-    const s = dmLoad();
-    s.play = (s.play || 0) + sec;
-    if (s.play >= DM_PLAY_GOAL_SEC && !s.done.play) {
-      s.done.play = true;
-      if (typeof analytics !== 'undefined') analytics.track('daily_mission_done', { kind: 'play', persona: getUserPersona(), done_count: dmDoneCount(s) });
-    }
-    dmSave(s);
-    dmSyncServer();             // 서버에도 누적 초 기록(기다리지 않음)
-    await dmEnsureAttended();
   } catch (_) {}
 }
 
@@ -7168,9 +6964,19 @@ function closeXpInfoModal() {
 // 보고 UI 처리(예: full이면 "이번 달 다 채웠어요" 팝업) — 여기선 결과를 그대로 반환만 한다.
 // byAd = 3회를 다 쓴 뒤 광고를 보고 채우는 경우(남은 횟수는 그대로 0). 서버 SQL = makeup_attendance_v3
 const ATT_MAKEUP_WAIT_MS = 15000;
+// 답을 못 받은 보충 요청(오늘 것만) — 다시 누르면 같은 번호로 보내 횟수·도장이 두 번 반영되지 않는다. 광고를 이미 본 요청이면 광고도 다시 안 봄
+function _makeupPending() {
+  try { const p = JSON.parse(localStorage.getItem('att_mk_' + _attUid())); return p && p.date === _kstToday() ? p : null; } catch (_) { return null; }
+}
 async function makeupAttendance(byAd) {
-  // 답이 끝까지 안 오면 화면 갱신이 계속 미뤄지므로 15초까지만 기다림(광고 시청 시간은 제외). 넘으면 실패 처리 — 서버에 반영됐어도 뒤이은 재조회에서 실제 칸 수로 보임
-  const r = await Promise.race([_peakRpc('makeup_attendance_v3', { p_by_ad: !!byAd }), new Promise(done => setTimeout(() => done(null), ATT_MAKEUP_WAIT_MS))]);
+  const uid = _attUid();
+  let req = _makeupPending();
+  if (!req) {
+    req = { id: _newRequestId(), byAd: !!byAd, date: _kstToday() };
+    try { localStorage.setItem('att_mk_' + uid, JSON.stringify(req)); } catch (_) {}
+  }
+  // 답이 끝까지 안 오면 화면 갱신이 계속 미뤄지므로 15초까지만 기다림(광고 시청 시간은 제외)
+  const r = await Promise.race([_peakRpc('makeup_attendance_v4', { p_by_ad: req.byAd, p_id: req.id }), new Promise(done => setTimeout(() => done(null), ATT_MAKEUP_WAIT_MS))]);
   let res;
   if (r) {
     res = r;
@@ -7178,8 +6984,9 @@ async function makeupAttendance(byAd) {
   } else if (getStoredAuth().token) {
     return { ok: false, reason: 'network' };   // 로그인 상태에서 RPC가 실패하면 로컬에 몰래 찍지 않음(다음 서버 조회 때 사라지는 유령 도장 방지)
   } else {
-    res = _localMakeup(byAd);   // 비로그인/dev
+    res = _localMakeup(req.byAd);   // 비로그인/dev
   }
+  try { localStorage.removeItem('att_mk_' + uid); } catch (_) {}   // 답을 받음
   if (!res || !res.ok) return res;
   _attState = { day: res.day, makeup_left: res.makeup_left, full: !!res.full, loaded: true };
   renderPeakboxBadge();
@@ -7191,6 +6998,7 @@ async function makeupAttendance(byAd) {
 // 보충출석 3회를 다 쓴 뒤: 광고를 끝까지 보면 도장 1칸을 채움(광고 단위는 옛 데일리미션 2배 보상용 mission_reward 재사용).
 // 반환은 makeupAttendance와 같은 형태 — reason: 'ad_unavailable'(웹/광고 꺼짐) / 'ad_not_rewarded'(중간 이탈·실패)
 async function makeupAttendanceByAd() {
+  if (_makeupPending()?.byAd) return makeupAttendance(true);   // 광고는 이미 봄 — 답만 못 받은 요청을 다시 보냄
   if (isAdFreeUser()) return { ok: false, reason: 'no_left' };
   if (!MS_AD_ENABLED) return { ok: false, reason: 'ad_unavailable' };
   if (!window.Capacitor?.Plugins?.AdMob) { _adUnavailableOnWeb(); return { ok: false, reason: 'ad_unavailable' }; }
@@ -7366,7 +7174,6 @@ if (typeof window !== 'undefined') {
   window.showTrainingAttendanceModal  = showTrainingAttendanceModal;
   window.closeTrainingAttendanceModal = closeTrainingAttendanceModal;
   window.claimDailyAttendance         = claimDailyAttendance;
-  window.advanceAttendance            = advanceAttendance;
   window.runDailyAttendanceFlow       = runDailyAttendanceFlow;
   window.makeupAttendance             = makeupAttendance;
   window._playTap                     = _playTap;

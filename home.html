@@ -85,12 +85,12 @@
             <svg class="journey-lock journey-promo-lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
             <span class="journey-promo-label">승급시험</span>
           </button>
-          <!-- 노드 영역 우상단 세로 배치(위→아래): 레벨 · 오늘의 미션 · 퀘스트. 책 버튼과 같은 높이에서 시작 -->
+          <!-- 노드 영역 우상단 세로 배치(위→아래): 레벨 · 출석 · 퀘스트. 책 버튼과 같은 높이에서 시작 -->
           <div class="journey-side" id="journey-side">
             <button type="button" class="journey-side-btn" id="hs-level" onclick="switchTab('profile')" aria-label="레벨">
               <span class="hs-level-text"><span>Lv</span><span id="hs-level-num">1</span></span>
             </button>
-            <button type="button" class="journey-side-btn" id="hs-mission" onclick="openTodayMission()" aria-label="오늘의 미션">
+            <button type="button" class="journey-side-btn" id="hs-mission" onclick="openTodayMission()" aria-label="출석">
               <img src="image/calender.png" alt="">
             </button>
             <button type="button" class="journey-side-btn" id="hs-quest" onclick="openQuestModal()" aria-label="퀘스트 보상">
@@ -130,7 +130,7 @@
               </div>
               <div class="htb-status-item" onclick="_playTap();location.href='attendance.html'">
                 <div class="htb-status-icon"><img src="image/calender.png" alt=""></div>
-                <div class="htb-status-label">오늘의 미션</div>
+                <div class="htb-status-label">출석</div>
               </div>
               <div class="htb-status-item" onclick="openQuestModal()">
                 <div class="htb-status-icon"><img src="image/badge.png" alt=""><span class="htb-quest-dot" id="hdb-quest-dot" hidden></span></div>

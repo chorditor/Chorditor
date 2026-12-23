@@ -6599,90 +6599,11 @@ canvas {
   object-fit: contain;
 }
 
-.dm-desc {
-  margin: var(--space-2) 0 0;
-  font: var(--type-title);
-  color: var(--text-primary);
-}
-.dm-desc-accent { color: var(--blue); }
-
-/* 미션 4개 — 훈련마다 연한 파스텔 카드(2026-10-31 사용자 지정). 카드 사이 8px = 한 묶음, 카드 안 12px */
-.dm-missions {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-.dm-mission {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-radius: var(--cd-cardlist-radius);
-}
-.dm-mission--blue   { background: var(--pastel-blue); }
-.dm-mission--red    { background: var(--pastel-red); }
-.dm-mission--purple { background: var(--pastel-purple); }
-.dm-mission--green  { background: var(--pastel-green); }
-.dm-mission-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-.dm-mission-name {
-  font: var(--type-title-sm);
-  color: var(--text-primary);
-}
-.dm-mission-cond {
-  font: var(--type-body-sm);
-  color: var(--text-secondary);
-}
-.dm-mission-bar {
-  height: var(--space-1);
-  margin-top: var(--space-1);
-  border-radius: 999px;
-  background: var(--surface);   /* 파스텔 카드 위에서 흰 트랙 */
-  overflow: hidden;
-}
-.dm-mission-bar > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--blue);
-}
-.dm-mission-go {
-  position: relative;
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  height: var(--space-8);
-  padding: 0;
-  border: none;
-  background: transparent;   /* 칩 없이 글자 + 화살표만 */
-  color: var(--text-primary);
-  font: var(--type-label-lg);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-base);
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.dm-mission-go::before { content: ""; position: absolute; inset: -6px -8px; }   /* 터치 영역 44px 확보 */
-.dm-mission-go svg { width: var(--space-4); height: var(--space-4); }
-.dm-mission-done {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  color: var(--blue);
-  font: var(--type-label-lg);
-  font-weight: var(--weight-semibold);
-}
-.dm-mission-done svg { width: var(--space-5); height: var(--space-5); }
+/* 출석 방법(attendance.html) — 달력 묶음과 32px 떨어진 글자 묶음 */
+.att-howto { margin-top: var(--space-8); }
+.att-howto-lead { margin: var(--space-2) 0 0; font: var(--type-body); color: var(--text-primary); }
+.att-howto ul { margin: var(--space-3) 0 0; padding-left: var(--space-5); display: flex; flex-direction: column; gap: var(--space-2); font: var(--type-body); color: var(--text-primary); word-break: keep-all; }
+.att-howto-time { margin-left: var(--space-2); font-variant-numeric: tabular-nums; color: var(--blue); }
 
 /* 출석 진행바 — 셀을 88px → 44px로 줄여 한 번에 보이는 칸을 3.5개 → 약 6.5개로 늘림(가로 스크롤, 오늘 칸 가운데) */
 .dm-att { margin-top: var(--space-8); }

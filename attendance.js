@@ -1,17 +1,7 @@
 // ═══════════════════════════════════════════════════════════════
-// attendance.js — 오늘의 미션 + 출석 통합 페이지 (2026-10-31)
-//   미션 진행·완료 판정·출석 도장은 shared.js 일일 미션 블록(dmLoad / dailyMissionReport / dmEnsureAttended).
-//   이 페이지는 보여주고 훈련 페이지로 보내기만 한다 — 도장은 미션 2개 완료 시점에 이미 찍혀 있고, 여기선 그 연출을 보여준다.
+// attendance.js — 출석 페이지 (1.5.3, 2026-12-23)
+//   출석 기록·전송·출석 화면은 shared.js 출석 블록(attendReport / attendSend / attendGate). 이 페이지는 달력·보충출석·출석 방법을 보여 주기만 한다.
 // ═══════════════════════════════════════════════════════════════
-
-// ── 오늘의 미션 4개 (화면 순서) ─────────────────────────────────
-// page = 해당 훈련의 레벨 선택 화면. tone = 카드 배경 파스텔(style.css .dm-mission--*, 코드맞추기 파랑·스케일 빨강·리하모니 보라 — 옛 게이트 카드 색 순서와 동일)
-const DM_MISSION_LIST = [
-  { id: 'quiz',  name: '코드맞추기',      page: 'chord-name-quiz.html', tone: 'blue'   },
-  { id: 'scale', name: '스케일 훈련',     page: 'scale-training.html',  tone: 'red'    },
-  { id: 'combo', name: '리하모니 화성학', page: 'chord-combo.html',     tone: 'purple' },
-  { id: 'play',  name: '코드반주 훈련',   page: 'chordplay.html',       tone: 'green'  },
-];
 
 // 닫기 복귀지점: 홈 탭 우상단 버튼(?from=home)에서 온 경우는 홈 탭, 그 외(도구 탭 카드)는 도구 탭
 const _attHomeUrl = new URLSearchParams(location.search).get('from') === 'home' ? 'home.html' : 'home.html?tab=tools';
@@ -28,79 +18,34 @@ function closeAttendancePage() {
   }
 }
 
-// ── 미션 목록 ─────────────────────────────────────────────────
-function _dmFmtSec(sec) {
+// ── 출석 방법 아래 코드반주 진행 시간 ────────────────────────
+function _attFmtSec(sec) {
   const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
   return m + ':' + (s < 10 ? '0' : '') + s;
 }
-
-// 훈련별 조건 문구 — 시작 레벨이 1이면 "아무 레벨"
-function _dmCondText(id, state) {
-  if (id === 'play') return '주법 재생 5분 · ' + _dmFmtSec(Math.min(state.play || 0, DM_PLAY_GOAL_SEC)) + ' / ' + _dmFmtSec(DM_PLAY_GOAL_SEC);
-  const min = dmMinLevel(id);
-  if (min <= 1) return '아무 레벨 1회';
-  return id === 'combo' ? min + '-1 이상 레벨 중 1회' : '레벨 ' + min + ' 이상 중 1회';
-}
-
-function renderMissions() {
-  const list = document.getElementById('dm-missions');
-  if (!list) return;
-  const s = dmLoad();
-  const html = DM_MISSION_LIST.map(m => {
-    const done = !!s.done[m.id];
-    const bar = m.id === 'play'
-      ? '<span class="dm-mission-bar"><span style="width:' + (done ? 100 : Math.min(100, Math.round((s.play || 0) / DM_PLAY_GOAL_SEC * 100))) + '%"></span></span>'
-      : '';
-    const tail = done
-      ? '<span class="dm-mission-done"><i data-lucide="circle-check"></i>완료</span>'
-      : '<button type="button" class="dm-mission-go" onclick="dmGo(\'' + m.id + '\')">바로가기<i data-lucide="chevron-right"></i></button>';
-    return '<li class="dm-mission dm-mission--' + m.tone + '">' +
-        '<div class="dm-mission-info">' +
-          '<span class="dm-mission-name">' + m.name + '</span>' +
-          '<span class="dm-mission-cond">' + _dmCondText(m.id, s) + '</span>' +
-          bar +
-        '</div>' +
-        tail +
-      '</li>';
-  }).join('');
-  if (html === _missionsHtml) return;
-  _missionsHtml = html;
-  list.innerHTML = html;
-  if (typeof lucide !== 'undefined') lucide.createIcons();
-}
-
-function dmGo(id) {
-  const m = DM_MISSION_LIST.find(x => x.id === id);
-  if (!m) return;
-  _playTap();
-  location.href = m.page;
+function renderPlayProgress() {
+  const el = document.getElementById('att-play-time');
+  if (el) el.textContent = _attFmtSec(Math.min(attendPlaySec(), ATT_PLAY_GOAL_SEC)) + ' / ' + _attFmtSec(ATT_PLAY_GOAL_SEC);
 }
 
 // ── 출석 달력 (실제 DB값 — shared.js loadAttendanceState()/_attState 기준) ──
-// 도장은 미션 2개를 끝낸 시점에 shared.js dmEnsureAttended()가 이미 찍었다. 그 연출(stamp)이 아직 안 보여졌으면
-// 도장 직전 상태로 그려 두고 _dmPlayStamp()가 그 칸에 도장을 내려찍는다. 그 외에는 조회 전용.
+// 도장은 콘텐츠를 끝낸 시점에 shared.js attendReport()가 이미 찍었다. 여기는 조회 전용(보충출석만 여기서 찍음).
 let _attDoneToday = false;
 let _attInfo = null;   // 마지막으로 받은 출석 상태(loadAttendanceState() 결과). 받은 적 없으면 null
 let _attLoadFailed = false;   // 마지막 조회가 실패함 — 다음 복귀 때 나가 있던 시간과 상관없이 다시 시도
 let _attDrawnDay = null;      // 화면을 그린 KST 날짜('YYYY-MM-DD') — 오늘과 다르면 화면이 지난 날 것
 let _attSeq = 0;              // 조회 번호 — 늦게 온 옛 조회 결과를 버림
-let _attBusy = false;         // 도장 연출·보충출석 중 — 그사이 온 갱신은 끝난 뒤로 미룸
+let _attBusy = false;         // 보충출석 중 — 그사이 온 갱신은 끝난 뒤로 미룸
 let _attDeferred = false;
-let _missionsHtml = '', _statusKey = '', _monthText = '', _makeupKey = '';
+let _statusKey = '', _monthText = '', _makeupKey = '';
 let _calStamped = null, _calToday = null;
-
-function _attUnstamped() {
-  const s = dmLoad();
-  return dmDoneCount(s) >= DM_REQUIRED && !_dmStamped(s);
-}
 
 function renderAttendanceStatus() {
   const el = document.getElementById('attendance-status');
   if (!el) return;
-  const n = dmDoneCount(dmLoad());
   const text = _attDoneToday ? '오늘은 출석을 완료했어요'
-    : _attUnstamped() ? '연결을 확인한 뒤 다시 시도해 주세요'   // 미션은 끝냈는데 서버에 못 찍음
-    : (n >= 1 && n < DM_REQUIRED ? (DM_REQUIRED - n) + '개만 더 완료하면 출석해요' : '아직 오늘 출석을 못했어요');   // 2개 이상 = 도장 연출 직전
+    : attendLoad().pend.length ? '연결을 확인한 뒤 다시 시도해 주세요'   // 콘텐츠는 끝냈는데 서버에 못 찍음
+    : '아직 오늘 출석을 못했어요';
   let hintText = '';
   if (_attInfo && !_attInfo.full) {
     if (_attInfo.makeup_left > 0) hintText = '이번 달 아무 때나 ' + _attInfo.makeup_left + '회 더 보충출석할 수 있어요';
@@ -178,33 +123,6 @@ function _attAnimateStamp(day) {
   });
 }
 
-// 보여주지 않은 도장 연출(미션 완료 직후 훈련 페이지에서 돌아온 경우) — 한 번만
-function _dmPendingStamp() {
-  const st = dmLoad().stamp;
-  return st && !st.seen ? st : null;
-}
-async function _dmPlayStamp(p) {
-  const day = _attDrawnDay;
-  const s = dmLoad();
-  if (s.stamp) { s.stamp.seen = true; dmSave(s); }   // 연출 도중 나가도 다시 재생하지 않음
-  try {
-    if (p.advanced) await _attAnimateStamp(p.day);
-    const state = await _attRead();
-    if (_kstToday() === day) {   // 그사이 날짜가 바뀌었으면 어제의 '출석 완료'를 되살리지 않음
-      _attLoadFailed = !!state.failed;
-      if (!state.failed) _attInfo = state;
-      else if (_attInfo) _attInfo = _attInfoOf(p.day, _attInfo.makeup_left);
-      _attDoneToday = true;
-      renderAttendanceCalendar(_attInfo ? _attInfo.day : p.day);
-      renderAttendanceStatus();
-      renderAttendanceMakeup();
-    }
-    if (p.advanced && p.reward > 0) showPeakboxRewardModal(p.reward, undefined, { source: 'attendance_milestone' });   // 5일 배수 피크상자 획득 연출(지급은 advanceAttendance가 이미 함)
-  } finally {
-    _attBusyEnd();
-  }
-}
-
 // 보충출석 클릭 → 남은 횟수가 있으면 shared.js makeupAttendance(), 3회를 다 썼으면 광고 시청 후 makeupAttendanceByAd().
 // 성공하면 그 자리에서 도장 연출 → 재렌더. 마일스톤(피크상자) 획득 팝업은 shared.js makeupAttendance()가 자체 딜레이로 이미 띄워준다.
 // 정규출석과 별개 트랙이라(같은 날 정규출석 여부는 안 건드림) 성공해도 _attDoneToday는 안 바꾼다.
@@ -212,7 +130,7 @@ async function attendanceMakeupClick() {
   if (_attBusy) return;
   attNewDay();   // 켜 둔 채 날짜·달이 바뀐 화면에서 누른 경우 — 새 날 상태로 판단(새 달이면 광고가 아니라 무료 횟수)
   _attBusy = true;
-  _attDeferred = true;   // 보충이 끝나면 서버와 다시 맞춤(아래에서 버리는 조회의 미션·도장, 실패처럼 보였지만 반영된 보충)
+  _attDeferred = true;   // 보충이 끝나면 서버와 다시 맞춤(아래에서 버리는 조회, 실패처럼 보였지만 반영된 보충)
   _attSeq++;   // 보내 둔 조회는 보충 전 값이라 버림
   const btn = document.getElementById('attendance-makeup-btn');
   if (btn) btn.disabled = true;
@@ -326,7 +244,7 @@ function _attRead() {
 }
 
 function _attRenderAll(stamped) {
-  renderMissions();
+  renderPlayProgress();
   renderAttendanceMonth();
   if (stamped != null) renderAttendanceCalendar(stamped);
   renderAttendanceStatus();
@@ -345,33 +263,25 @@ function attNewDay() {
   _attRenderAll(_attInfo ? _attInfo.day : null);
 }
 
-// 서버와 맞추고 그림. 안 보여 준 도장이 있으면 도장 직전 상태로 그린 뒤 연출
+// 못 보낸 출석을 보내고 서버 상태를 그림
 async function attSync() {
   const seq = ++_attSeq;
-  await dmSyncPersona();      // 티어(시작 레벨)가 페르소나로 정해지므로 가장 먼저 — 새 기기·승급 직후 낡은 로컬 값 방지
-  await dmSyncServer();       // 서버의 오늘 진행도와 합침(재설치·다른 기기) — 합친 결과로 미션 2개면 여기서 도장도 찍음
-  await dmEnsureAttended();   // 미션을 이미 끝냈는데 도장이 안 찍혔다면(보고 도중 앱이 꺼진 경우 등) 여기서 찍음
+  await attendSend();
   const state = await loadAttendanceState();
   if (seq !== _attSeq) return;   // 더 새 조회가 있거나 보충출석이 시작됨
 
-  const pending = _dmPendingStamp();
   _attLoadFailed = !!state.failed;
   if (!state.failed) _attInfo = state;
-  if (state.failed && _attDrawnDay && !pending) {   // 보던 화면 유지
-    renderMissions();
+  if (state.failed && _attDrawnDay) {   // 보던 화면 유지
+    renderPlayProgress();
     renderAttendanceStatus();
     return;
   }
 
   _attDrawnDay = _kstToday();
-  _attDoneToday = pending ? false : (state.failed ? _dmStamped(dmLoad()) : state.doneToday);   // 연출 전엔 아직 출석 전으로 보여줌
-  _attRenderAll(pending ? pending.day - (pending.advanced ? 1 : 0) : (_attInfo ? _attInfo.day : null));
+  _attDoneToday = state.failed ? false : state.doneToday;
+  _attRenderAll(_attInfo ? _attInfo.day : null);
   _attUncover();
-
-  if (pending) {
-    _attBusy = true;
-    setTimeout(() => { _dmPlayStamp(pending); }, 600);   // 페이지가 보인 뒤 도장 연출
-  }
 }
 
 let _attUncovered = false;
@@ -388,7 +298,7 @@ function _attUncover() {
 function _attRefresh() {
   if (_attBusy) { _attDeferred = true; return; }
   attNewDay();
-  if (_attDrawnDay) renderMissions();
+  if (_attDrawnDay) renderPlayProgress();
   attSync();
 }
 
@@ -401,7 +311,7 @@ function _attBusyEnd() {
 // 앱 복귀(shared.js onAppReturn): 날짜가 바뀌었거나 지난 조회가 실패했으면 바로, 아니면 60초 넘게 나갔을 때 갱신
 onAppReturn(({ awayMs }) => {
   const stale = _attDrawnDay && _attDrawnDay !== _kstToday();
-  if (stale || _attLoadFailed || _attUnstamped() || awayMs > 60000) _attRefresh();
+  if (stale || _attLoadFailed || attendLoad().pend.length || awayMs > 60000) _attRefresh();
 });
 
 // ── DOMContentLoaded ─────────────────────────────────────────
@@ -412,15 +322,6 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   lucide.createIcons();
 
-  // 관리자 전용 진단: 제목을 1.5초 길게 누르면 서버 동기화 응답을 알림으로 보여줌(콘솔 없이 앱에서 확인용)
-  if (typeof _isAdminUser === 'function' && _isAdminUser()) {
-    const ttl = document.querySelector('#attendance-page .cd-title');
-    let pressTimer = null;
-    if (ttl) {
-      ttl.addEventListener('pointerdown', () => { pressTimer = setTimeout(async () => { alert(await dmDebugSync()); }, 1500); });
-      ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => ttl.addEventListener(ev, () => clearTimeout(pressTimer)));
-    }
-  }
-
   await attSync();
+  attendGate();   // 아직 못 본 출석이 있으면(연주 중 앱 종료 등) 여기서 보여줌
 });
