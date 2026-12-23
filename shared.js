@@ -2682,6 +2682,7 @@ async function _dbgResetDailyMission() {
         headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ att_last_date: null, att_makeup_last_date: null, attendance_claimed_date: null }),
       });
+      await _peakRpc('att_debug_reset', { p_all: false });   // 오늘 날짜 기록(attendance_days)도 지워야 다시 출석 화면이 뜸
     } catch (e) { console.warn('[Debug] 데일리미션 DB 초기화 실패:', e); }
   }
   alert('데일리미션 초기화 완료 — 새로고침합니다.');
@@ -2727,6 +2728,7 @@ async function _dbgResetAttendance() {
       }),
     });
     if (!resp.ok) { alert('DB 갱신 실패: ' + resp.status + ' ' + await resp.text()); return; }
+    if (await _peakRpc('att_debug_reset', { p_all: true }) !== true) { alert('날짜 기록 삭제 실패(서버 함수 att_debug_reset)'); return; }
   } catch (e) { alert('DB 갱신 예외: ' + (e?.message || e)); return; }
   alert('출석 초기화 완료 — 새로고침합니다.');
   location.reload();

@@ -84,7 +84,7 @@ function renderAttendanceCalendar() {
   let html = ATT_WEEKDAYS.map(w => '<span class="acal-w">' + w + '</span>').join('') + '<span></span>'.repeat(attWeekdayOf(first));
   for (let k = 0; k < count; k++) { const date = attDateAdd(first, k); html += attCalCell(date, recs[date], today); }
   if (grid._html !== html) { grid._html = html; grid.innerHTML = html; }
-  if (_attPop) { grid.querySelector('[data-date="' + _attPop + '"]')?.classList.add('pop'); _attPop = null; grid._html = null; }
+  if (_attPop) { grid.querySelector('[data-date="' + _attPop + '"]')?.classList.add('pop'); _attPop = null; }
   _attSet('attendance-month', Number(month.slice(5, 7)) + '월');
   const oldest = _attDates().reduce((m, d) => (d < m ? d : m), today).slice(0, 7);
   const prev = document.getElementById('att-prev'), nextBtn = document.getElementById('att-next');

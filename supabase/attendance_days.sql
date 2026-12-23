@@ -3,7 +3,7 @@
 --   attend_v3       : 날짜를 남기고, 최근 7일을 답에 담음. 25칸을 다 채운 뒤에도 날짜는 남김.
 --   makeup_attendance_v5(p_day, p_id) : 이번 달의 빠진 지난 날 하나를 채움(월 3회).
 --   트리거          : 1.5.2 앱(advance_attendance_v2)의 출석도 날짜가 남게 함. 옛 함수는 그대로 둠.
---   지난 기록       : 마지막 출석 날짜 + 최근 30일 분석 기록에서 채움.
+--   지난 기록       : attendance_days_backfill.sql (이 파일 다음에 따로 실행 — subscriptions 잠금을 짧게)
 begin;
 
 create table if not exists public.attendance_days (
@@ -193,23 +193,21 @@ revoke execute on function public.makeup_attendance_v5(date, uuid) from public, 
 grant execute on function public.attend_v3(uuid, date) to authenticated;
 grant execute on function public.makeup_attendance_v5(date, uuid) to authenticated;
 
--- 지난 기록 1) 분석 기록(최근 30일) — 상자를 받은 날은 상자 수도
-insert into public.attendance_days (user_id, day, reward)
-select u.id, (e.created_at at time zone 'Asia/Seoul')::date,
-       max(case when e.properties->>'advanced' = 'true' and e.properties->>'day' ~ '^[0-9]{1,2}$'
-                then public._att_milestone((e.properties->>'day')::integer) else 0 end)
-  from public.analytics_events e
-  join auth.users u on u.id::text = e.user_id::text
- where e.event_name = 'daily_mission_attended'
- group by 1, 2
-on conflict (user_id, day) do nothing;
-
--- 지난 기록 2) 마지막 출석 날짜
-insert into public.attendance_days (user_id, day)
-select s.user_id, s.att_last_date
-  from public.subscriptions s
-  join auth.users u on u.id = s.user_id
- where s.att_last_date is not null
-on conflict (user_id, day) do nothing;
+-- 디버그 빌드의 '출석 초기화'용 — 관리자 계정이 자기 날짜 기록만 지움(p_all = false 면 오늘만)
+create or replace function public.att_debug_reset(p_all boolean)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if auth.uid() is distinct from '670dccca-b0bc-4ffa-9eb2-07380dcea27e'::uuid then return false; end if;
+  delete from public.attendance_days
+   where user_id = auth.uid() and (coalesce(p_all, false) or day = (now() at time zone 'Asia/Seoul')::date);
+  return true;
+end;
+$$;
+revoke execute on function public.att_debug_reset(boolean) from public, anon;
+grant execute on function public.att_debug_reset(boolean) to authenticated;
 
 commit;
