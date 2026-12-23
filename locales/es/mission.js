@@ -13,23 +13,27 @@
       '오늘 연습 완료!': '¡Práctica de hoy, lista!',
       '기타는 재능보다 꾸준함이에요.': 'En la guitarra, la constancia vale más que el talento.',
       '오래 치는 사람이 결국 잘 치게 돼요.': 'Quien sigue tocando termina tocando bien.',
-      '이렇게 출석해요': 'Cómo hacer check-in',
-      '하나만 끝내면 돼요': 'Basta con terminar una cosa',
-      '여정 노드 1개': '1 paso de tu camino',
-      '코드맞추기, 스케일 퀴즈, 리하모니 화성학 중 1회': '1 Quiz de Acordes, de Escalas o de Reharm',
-      '코드반주 5분': '5 min de Acompañamiento',
       '꾸준히 연습해서 실력을 키워봐요!': '¡Sigue practicando y verás cómo mejoras!',
       '오늘의 훈련 루틴 하러가기': 'Ir a la rutina de hoy',
       '오늘 훈련 결과보기': 'Ver los resultados de hoy',
-      '오늘은 출석을 완료했어요': 'Ya hiciste check-in hoy',
-      '아직 오늘 출석을 못했어요': 'Aún no haces check-in hoy',
+      '내 기록': 'Mis estadísticas',
+      '최장 연속': 'Mejor racha',
+      '연습 시간': 'Tiempo de práctica',
+      '끝낸 여정 노드': 'Pasos completados',
+      '주간 연속': 'Racha semanal',
+      '이번 달 출석': 'Check-ins del mes',
+      '다음 상자까지': 'Para la próxima Cajita',
+      '남은 보충출석': 'Congelar Racha',
+      '모두 받음': '¡Listo!',
+      '이전 달': 'Mes anterior',
+      '다음 달': 'Mes siguiente',
+      '여정 노드 1개, 퀴즈 1회, 코드반주 5분 중 하나를 끝내면 출석이에요.': 'Haz check-in al terminar un paso de tu camino, un quiz o 5 min de Acompañamiento.',
+      '달력에서 빠진 날을 누르면 보충출석으로 채울 수 있어요.': 'Toca un día perdido en el calendario para cubrirlo con Congelar Racha.',
+      '보충출석 1번을 써요.': 'Usarás 1 Congelar Racha.',
+      '이날 출석이 달력에 채워져요.': 'Ese día quedará marcado en tu calendario.',
+      '채우기': 'Cubrir',
       // 미번역 보충(2026-11-26 UI 점검)
-      "이번 달 보충출석을 모두 썼어요": "Ya usaste todos tus Congelar Racha de este mes",
       "보충출석에 실패했어요. 다시 시도해주세요.": "No se pudo usar Congelar Racha. Inténtalo de nuevo.",
-      '보충출석': 'Congelar Racha',
-      '이번 달 출석 완료!': '¡Mes completo!',
-      '이번 달 출석을 모두 채웠어요.': 'Completaste todos los check-ins de este mes.',
-      '다음 달에 새로 시작해요!': '¡El próximo mes empezamos de nuevo!',
 
       // ── 데일리 미션 입구 ──
       '매일 연습 루틴': 'Rutina Diaria de Práctica',
@@ -176,6 +180,7 @@
     },
 
     scoped: [
+      ['.acal-w', { '일': 'Dom', '월': 'Lun', '화': 'Mar', '수': 'Mié', '목': 'Jue', '금': 'Vie', '토': 'Sáb' }],   // 출석 달력 요일
       // "OO님, 오늘의 훈련 루틴을 준비했어요! / 하루 3분 훈련하고 추가 보상 받아가세요"
       ['.ob-step8-desc', {
         '님, 오늘의 훈련 루틴을 준비했어요!': ', ¡tu rutina de hoy está lista!',
@@ -197,8 +202,19 @@
     ],
 
     patterns: [
+      // 출석 페이지(숫자·단위)
+      [/^(\d+)일 연속$/, m => 'Racha de ' + pl(m[1], 'día')],
+      [/^(\d{4})년 (\d+)월$/, m => MONTH[m[2] - 1] + ' de ' + m[1]],
+      [/^(\d+)일$/, m => pl(m[1], 'día')],
+      [/^(\d+)주$/, m => pl(m[1], 'semana')],
+      [/^(\d+)[번개]$/, '{1}'],
+      [/^(\d+)분$/, '{1} min'],
+      [/^(\d+)시간$/, '{1} h'],
+      [/^(\d+)시간 (\d+)분$/, '{1} h {2} min'],
+      [/^(\d+)월 (\d+)일을 채울까요\?$/, m => '¿Cubrir el ' + m[2] + ' de ' + MONTH[m[1] - 1] + '?'],
+      [/^(\d+)일 연속이 (\d+)일 연속으로 늘어나요\.$/, m => 'Tu racha pasa de ' + m[1] + ' a ' + pl(m[2], 'día') + '.'],
+      [/^(\d+)주 연속이 (\d+)주 연속으로 늘어나요\.$/, m => 'Tu racha semanal pasa de ' + m[1] + ' a ' + pl(m[2], 'semana') + '.'],
       [/^(\d+)개만 더 완료하면 출석해요$/, m => 'Te ' + (m[1] === '1' ? 'falta 1' : 'faltan ' + m[1]) + ' para hacer check-in'],
-      [/^(\d+)월 출석$/, m => 'Check-ins de ' + MONTH[m[1] - 1]],
       [/^제한시간 (\d+)초 안에$/, 'Tienes {1} segundos'],
 
       // 스케일

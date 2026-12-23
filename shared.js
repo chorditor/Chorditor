@@ -2635,7 +2635,7 @@ function _sharedInitDebugChip() {
       closePanel();
       const box = action === 'att-screen-box';
       attendShowScreen({
-        data: { day: box ? 10 : 9, advanced: true, reward: box ? _attReward(10) : 0 },
+        data: { date: _kstToday(), days: [-1, -2].map(n => ({ day: attDateAdd(_kstToday(), n), reward: 0 })), reward: box ? _attReward(10) : 0 },
         onClose: reward => { if (reward > 0) showPeakReveal(null, { icon: 'gift', labelText: '+' + reward + ' 상자', buttonText: '닫기', onButton: closePeakReveal }); },
       });
       return;

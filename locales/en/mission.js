@@ -13,23 +13,27 @@
       '오늘 연습 완료!': 'Today\'s practice, done!',
       '기타는 재능보다 꾸준함이에요.': 'Guitar is about consistency, not talent.',
       '오래 치는 사람이 결국 잘 치게 돼요.': 'Keep playing, and you’ll get good.',
-      '이렇게 출석해요': 'How to check in',
-      '하나만 끝내면 돼요': 'Just finish one of these',
-      '여정 노드 1개': '1 step on your journey',
-      '코드맞추기, 스케일 퀴즈, 리하모니 화성학 중 1회': '1 Chord Quiz, Scale Quiz, or Reharm Quiz',
-      '코드반주 5분': '5 min of Accompaniment',
       '꾸준히 연습해서 실력을 키워봐요!': 'Keep at it and watch your skills grow!',
       '오늘의 훈련 루틴 하러가기': "Go to today's routine",
       '오늘 훈련 결과보기': "See today's results",
-      '오늘은 출석을 완료했어요': "You're checked in for today",
-      '아직 오늘 출석을 못했어요': "You haven't checked in yet today",
+      '내 기록': 'My Stats',
+      '최장 연속': 'Best streak',
+      '연습 시간': 'Practice time',
+      '끝낸 여정 노드': 'Steps finished',
+      '주간 연속': 'Weekly streak',
+      '이번 달 출석': 'Check-ins this month',
+      '다음 상자까지': 'To next Pick Box',
+      '남은 보충출석': 'Streak Freezes left',
+      '모두 받음': 'Done!',
+      '이전 달': 'Previous month',
+      '다음 달': 'Next month',
+      '여정 노드 1개, 퀴즈 1회, 코드반주 5분 중 하나를 끝내면 출석이에요.': 'Check in by finishing a journey step, a quiz, or 5 min of Accompaniment.',
+      '달력에서 빠진 날을 누르면 보충출석으로 채울 수 있어요.': 'Tap a missed day on the calendar to fill it with a Streak Freeze.',
+      '보충출석 1번을 써요.': 'This uses 1 Streak Freeze.',
+      '이날 출석이 달력에 채워져요.': 'This day will be filled in on your calendar.',
+      '채우기': 'Fill in',
       // 미번역 보충(2026-11-26 UI 점검)
-      "이번 달 보충출석을 모두 썼어요": "You've used all your Streak Freezes this month",
       "보충출석에 실패했어요. 다시 시도해주세요.": "Couldn't use the Streak Freeze. Please try again.",
-      '보충출석': 'Streak Freeze',
-      '이번 달 출석 완료!': 'Month complete!',
-      '이번 달 출석을 모두 채웠어요.': "You've filled in every check-in this month.",
-      '다음 달에 새로 시작해요!': 'A fresh start next month!',
 
       // ── 데일리 미션 입구 ──
       '매일 연습 루틴': 'Daily Practice Routine',
@@ -176,6 +180,7 @@
     },
 
     scoped: [
+      ['.acal-w', { '일': 'Sun', '월': 'Mon', '화': 'Tue', '수': 'Wed', '목': 'Thu', '금': 'Fri', '토': 'Sat' }],   // 출석 달력 요일
       // "OO님, 오늘의 훈련 루틴을 준비했어요! / 하루 3분 훈련하고 추가 보상 받아가세요"
       ['.ob-step8-desc', {
         '님, 오늘의 훈련 루틴을 준비했어요!': ', your routine for today is ready!',
@@ -197,8 +202,19 @@
     ],
 
     patterns: [
+      // 출석 페이지(숫자·단위)
+      [/^(\d+)일 연속$/, '{1}-day streak'],
+      [/^(\d{4})년 (\d+)월$/, m => MONTH[m[2] - 1] + ' ' + m[1]],
+      [/^(\d+)일$/, m => pl(m[1], 'day')],
+      [/^(\d+)주$/, m => pl(m[1], 'week')],
+      [/^(\d+)[번개]$/, '{1}'],
+      [/^(\d+)분$/, '{1} min'],
+      [/^(\d+)시간$/, '{1} hr'],
+      [/^(\d+)시간 (\d+)분$/, '{1} hr {2} min'],
+      [/^(\d+)월 (\d+)일을 채울까요\?$/, m => 'Fill in ' + MONTH[m[1] - 1] + ' ' + m[2] + '?'],
+      [/^(\d+)일 연속이 (\d+)일 연속으로 늘어나요\.$/, m => 'Your streak goes from ' + m[1] + ' to ' + pl(m[2], 'day') + '.'],
+      [/^(\d+)주 연속이 (\d+)주 연속으로 늘어나요\.$/, m => 'Your weekly streak goes from ' + m[1] + ' to ' + pl(m[2], 'week') + '.'],
       [/^(\d+)개만 더 완료하면 출석해요$/, m => m[1] + ' more to check in'],
-      [/^(\d+)월 출석$/, m => MONTH[m[1] - 1] + ' check-ins'],
       [/^제한시간 (\d+)초 안에$/, 'You have {1} seconds'],
 
       // 스케일

@@ -38,7 +38,7 @@ function _attSetNum(id, text) {
   const el = document.getElementById(id);
   if (!el || el._num === text) return;
   el._num = text;
-  el.innerHTML = text.replace(/(\d+)([^\d\s]+)/g, '$1<small>$2</small>');
+  el.innerHTML = I18N.t(text).replace(/(\d+)(\s*)([^\d\s]+)/g, '$1<small>$2$3</small>');   // 쪼개기 전에 통째로 번역(1 day / 2 days)
 }
 function _attDates() { return ((_attInfo && _attInfo.days) || []).map(x => x.day); }
 
