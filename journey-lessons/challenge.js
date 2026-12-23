@@ -85,11 +85,11 @@
     if (c.pname) add('power', POWER.one('name'));
     return order(qs);
   }
-  // 같은 유형이 연달아 나오지 않게 — 무작위로 섞고, 붙는 곳이 있으면 다시 섞음(25문제 중 한 유형은 많아야 3개라 몇 번 안에 됨)
-  function kindOf(q) { return q.own + ':' + q.type; }
+  // 같은 유형이 연달아 나오지 않게 — 무작위로 섞고, 붙는 곳이 있으면 다시 섞음. 지판 빈자리(펜타·메이저·대각)는 화면이 같아 한 유형으로 봄
+  function kindOf(q) { return q.type === 'fill' && BOARDS[q.own] ? 'blank-board' : q.own + ':' + q.type; }
   function order(qs) {
     let out = shuffle(qs.slice());
-    for (let t = 0; t < 200 && out.some(function (q, i) { return i && kindOf(q) === kindOf(out[i - 1]); }); t++) out = shuffle(qs.slice());
+    for (let t = 0; t < 1000 && out.some(function (q, i) { return i && kindOf(q) === kindOf(out[i - 1]); }); t++) out = shuffle(qs.slice());
     return out;
   }
 

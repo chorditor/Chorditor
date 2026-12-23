@@ -817,7 +817,9 @@
       blockFit = function () {   // 회전·창 크기 변경 — 지판 크기만 다시(고른 점·채점 표시는 % 위치라 그대로)
         const qb = document.querySelector('#n14q-slot .jqk-sfb');
         if (!qb) return;
+        qb.style.display = 'none';   // size는 빈 슬롯을 재는 것이 전제 — 옛 지판 높이가 섞이지 않게 잠깐 치움
         const z = size(w);
+        qb.style.display = '';
         qb.style.width = z.w + 'px';
         qb.style.setProperty('--fbu', (z.h / 160) + 'px');
         qb.style.setProperty('--n15-fade', (z.w / w.cols * 0.7) + 'px');
