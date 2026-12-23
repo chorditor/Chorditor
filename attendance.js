@@ -49,7 +49,6 @@ function renderAttendanceStatus() {
   let hintText = '';
   if (_attInfo && !_attInfo.full) {
     if (_attInfo.makeup_left > 0) hintText = '이번 달 아무 때나 ' + _attInfo.makeup_left + '회 더 보충출석할 수 있어요';
-    else if (_attInfo.canMakeupAd) hintText = '보충출석 3회를 다 썼어요. 광고를 보면 1칸씩 더 채울 수 있어요';
     else hintText = '이번 달 보충출석을 모두 썼어요';
   } else if (!_attInfo && _attLoadFailed) {
     hintText = '연결을 확인한 뒤 다시 시도해 주세요';
@@ -74,22 +73,18 @@ function renderAttendanceMonth() {
 }
 
 // 보충출석(2026-10-31 개편): 항상 보이는 버튼. 일일 제한 없이 그 달 아무 때나 3회(정규출석을 한 날도 가능).
-// 3회를 다 쓰면 버튼이 "광고 보고 보충출석"으로 바뀌어 광고를 끝까지 보면 1칸씩 채움. Pro는 광고가 없어 3회까지만.
-// 상태는 loadAttendanceState()의 canMakeup / canMakeupAd — _attInfo에 담김.
+// 3회를 다 쓰면 버튼이 꺼짐(광고 보충 없음, 무료·Pro 같음). 상태는 loadAttendanceState()의 canMakeup — _attInfo에 담김.
 function renderAttendanceMakeup() {
   const btn = document.getElementById('attendance-makeup-btn');
-  const labelEl = document.getElementById('attendance-makeup-label');
   const countEl = document.getElementById('attendance-makeup-count');
   if (!btn) return;
-  const byAd = !!_attInfo && _attInfo.makeup_left <= 0 && _attInfo.canMakeupAd;
-  const disabled = !_attInfo || !(_attInfo.canMakeup || byAd);   // 상태를 모르면 누를 수 없음
+  const disabled = !_attInfo || !_attInfo.canMakeup;   // 상태를 모르면 누를 수 없음
   const left = _attInfo ? _attInfo.makeup_left : '';
-  const key = disabled + '|' + byAd + '|' + left;
+  const key = disabled + '|' + left;
   if (key === _makeupKey) return;
   _makeupKey = key;
   btn.disabled = disabled;
-  if (labelEl) labelEl.textContent = byAd ? '광고 보고 보충출석' : '보충출석';
-  if (countEl) { countEl.hidden = byAd || !_attInfo; countEl.textContent = left; }
+  if (countEl) { countEl.hidden = !_attInfo; countEl.textContent = left; }
 }
 
 function showAttendanceFullModal() {
@@ -123,7 +118,7 @@ function _attAnimateStamp(day) {
   });
 }
 
-// 보충출석 클릭 → 남은 횟수가 있으면 shared.js makeupAttendance(), 3회를 다 썼으면 광고 시청 후 makeupAttendanceByAd().
+// 보충출석 클릭 → shared.js makeupAttendance().
 // 성공하면 그 자리에서 도장 연출 → 재렌더. 마일스톤(피크상자) 획득 팝업은 shared.js makeupAttendance()가 자체 딜레이로 이미 띄워준다.
 // 정규출석과 별개 트랙이라(같은 날 정규출석 여부는 안 건드림) 성공해도 _attDoneToday는 안 바꾼다.
 async function attendanceMakeupClick() {
@@ -136,11 +131,10 @@ async function attendanceMakeupClick() {
   if (btn) btn.disabled = true;
   _makeupKey = '';
   try {
-    const res = (_attInfo && _attInfo.makeup_left > 0) ? await makeupAttendance(false) : await makeupAttendanceByAd();
+    const res = await makeupAttendance();
     attNewDay();
     if (!res || !res.ok) {
       if (res && res.reason === 'full') showAttendanceFullModal();
-      else if (res && res.reason === 'ad_not_rewarded') dmToast('광고를 끝까지 봐야 채워져요');
       else if (res && res.reason === 'network') dmToast('보충출석에 실패했어요. 다시 시도해주세요.');
       renderAttendanceMakeup(); // 실패해도 버튼 상태는 _attInfo 기준으로 다시 계산
       return;
@@ -235,7 +229,7 @@ window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload();
 // ── 갱신: 처음 열 때와 앱에 돌아왔을 때 같은 순서 ────────────
 function _attInfoOf(day, left) {
   const full = day >= ATTENDANCE_TOTAL_DAYS;
-  return { day, makeup_left: left, full, doneToday: _attDoneToday, canMakeup: !full && left > 0, canMakeupAd: !full && left <= 0 && !isAdFreeUser() };
+  return { day, makeup_left: left, full, doneToday: _attDoneToday, canMakeup: !full && left > 0 };
 }
 
 // 연출 중 재조회는 5초까지만 — 답이 없으면 실패로 보고 연출을 끝냄(계속 기다리면 이후 갱신이 전부 막힘)

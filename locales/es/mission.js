@@ -25,9 +25,6 @@
       '아직 오늘 출석을 못했어요': 'Aún no haces check-in hoy',
       // 미번역 보충(2026-11-26 UI 점검)
       "이번 달 보충출석을 모두 썼어요": "Ya usaste todos tus Congelar Racha de este mes",
-      "보충출석 3회를 다 썼어요. 광고를 보면 1칸씩 더 채울 수 있어요": "Usaste los 3 Congelar Racha. Mira un anuncio para llenar un día más",
-      "광고 보고 보충출석": "Ver anuncio para congelar",
-      "광고를 끝까지 봐야 채워져요": "Mira el anuncio completo para llenarlo",
       "보충출석에 실패했어요. 다시 시도해주세요.": "No se pudo usar Congelar Racha. Inténtalo de nuevo.",
       '보충출석': 'Congelar Racha',
       '이번 달 출석 완료!': '¡Mes completo!',

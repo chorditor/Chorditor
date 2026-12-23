@@ -855,11 +855,9 @@ const PEAK_AD_TESTING = false;
 const AD_DEBUG_ALERTS = false;
 // 광고 단위 ID는 플랫폼별로 다르다(AdMob에서 iOS 앱·Android 앱이 따로 등록됨).
 const AD_UNIT_IDS = (window.Capacitor?.getPlatform?.() === 'ios') ? {
-  mission_reward:      'ca-app-pub-3016297895973220/7254671386', // 데일리미션 2배 보상 (iOS)
   persona_promo_retry: 'ca-app-pub-3016297895973220/1633185754', // 승급시험 재도전 (iOS)
   peak_recharge:       'ca-app-pub-3016297895973220/7063099698', // 피크 완전소진 충전 (iOS)
 } : {
-  mission_reward:      'ca-app-pub-3016297895973220/6249417373', // 데일리미션 2배 보상
   persona_promo_retry: 'ca-app-pub-3016297895973220/8572328382', // 승급시험 재도전
   peak_recharge:       'ca-app-pub-3016297895973220/9420279694', // 피크 완전소진 충전
 };
@@ -963,7 +961,7 @@ function _preloadAllRewardedAds() {
   if (isAdFreeUser()) return; // Pro는 광고를 쓸 일이 없으므로 트래픽·메모리 낭비 방지
   _adRegisterListeners();
   const ids = [];
-  if (MS_AD_ENABLED) ids.push(AD_UNIT_IDS.mission_reward, AD_UNIT_IDS.persona_promo_retry);
+  if (MS_AD_ENABLED) ids.push(AD_UNIT_IDS.persona_promo_retry);
   if (PEAK_AD_ENABLED) ids.push(AD_UNIT_IDS.peak_recharge);
   if (!ids.some(id => !_adReady[id])) return;                 // 전부 앞 페이지가 받아둠
   const st = _adStateRead();
@@ -4953,17 +4951,16 @@ function _localAdvance() {
   return { advanced: true, day, makeup_left: mk, reward, full: day === ATTENDANCE_TOTAL_DAYS };
 }
 
-// SQL makeup_attendance_v3() 미러 — 일일 제한 없이 그 달 아무 때나(정규출석을 한 날도 가능), 월 3회.
-// 3회를 다 쓰면 광고를 보고(byAd) 1칸씩 더 채움 — 광고로 채울 땐 남은 횟수를 깎지 않음(이미 0)
-function _localMakeup(byAd) {
+// SQL makeup_attendance_v4() 미러 — 일일 제한 없이 그 달 아무 때나(정규출석을 한 날도 가능), 월 3회까지
+function _localMakeup() {
   const today = _kstToday();
   const month = _kstMonth();
   const a = _localAttGet();
   let day = a.day, mk = a.makeup, amonth = a.month, mlast = a.makeupLast;
   if (amonth !== month) { day = 0; mk = ATTENDANCE_MAKEUP_MAX; amonth = month; mlast = null; }
   if (day >= ATTENDANCE_TOTAL_DAYS) return { ok: false, reason: 'full', day, makeup_left: mk };
-  if (mk <= 0 && !byAd) return { ok: false, reason: 'no_left', day, makeup_left: 0 };
-  if (mk > 0) mk -= 1;
+  if (mk <= 0) return { ok: false, reason: 'no_left', day, makeup_left: 0 };
+  mk -= 1;
   day += 1;
   const reward = _attReward(day);
   _localAttSet(day, a.last, mk, amonth, today);
@@ -5021,12 +5018,11 @@ async function loadAttendanceState() {
 
   const doneToday = last === today;
   const isFull    = day >= ATTENDANCE_TOTAL_DAYS;
-  // 보충출석(2026-10-31): 일일 제한 없이 그 달 아무 때나 3회. 3회를 다 쓰면 광고를 보고 1칸씩(Pro는 광고가 없어 불가)
+  // 보충출석: 일일 제한 없이 그 달 아무 때나 3회까지(무료·Pro 같음)
   const canMakeup   = !isFull && makeup > 0;
-  const canMakeupAd = !isFull && makeup <= 0 && !isAdFreeUser();
   if (isFull) attendMarkFull();
   _attState = { day, makeup_left: makeup, full: isFull, loaded: true };
-  return { ..._attState, doneToday, canMakeup, canMakeupAd };
+  return { ..._attState, doneToday, canMakeup };
 }
 
 // 짧은 안내 토스트 — 페이지마다 따로 정의된 showTextToast는 #text-toast 요소가 있는 홈·에디터·사전에서만 동작해서, 훈련 페이지·오늘의 미션 페이지에서는 아무것도 안 떴다.
@@ -6965,21 +6961,21 @@ function closeXpInfoModal() {
 // 보충출석 v2 — 정규출석 안 한 날에만, 하루 1회, 월 3회. 갭 판정 없음(2026-09-01 개편).
 // 실패 사유(res.reason: already_regular/already_makeup/full/no_left)는 호출부(attendance.js)가
 // 보고 UI 처리(예: full이면 "이번 달 다 채웠어요" 팝업) — 여기선 결과를 그대로 반환만 한다.
-// byAd = 3회를 다 쓴 뒤 광고를 보고 채우는 경우(남은 횟수는 그대로 0). 서버 SQL = makeup_attendance_v3
+// 월 3회까지(2026-12-23 사용자 확정: 광고 보충 없음 — 무료·Pro 같음). 서버 SQL = makeup_attendance_v4. p_by_ad 는 항상 false(광고 보충은 1.5.2 앱만 씀)
 const ATT_MAKEUP_WAIT_MS = 15000;
-// 답을 못 받은 보충 요청(오늘 것만) — 다시 누르면 같은 번호로 보내 횟수·도장이 두 번 반영되지 않는다. 광고를 이미 본 요청이면 광고도 다시 안 봄
+// 답을 못 받은 보충 요청(오늘 것만) — 다시 누르면 같은 번호로 보내 횟수·도장이 두 번 반영되지 않는다
 function _makeupPending() {
   try { const p = JSON.parse(localStorage.getItem('att_mk_' + _attUid())); return p && p.date === _kstToday() ? p : null; } catch (_) { return null; }
 }
-async function makeupAttendance(byAd) {
+async function makeupAttendance() {
   const uid = _attUid();
   let req = _makeupPending();
   if (!req) {
-    req = { id: _newRequestId(), byAd: !!byAd, date: _kstToday() };
+    req = { id: _newRequestId(), date: _kstToday() };
     try { localStorage.setItem('att_mk_' + uid, JSON.stringify(req)); } catch (_) {}
   }
-  // 답이 끝까지 안 오면 화면 갱신이 계속 미뤄지므로 15초까지만 기다림(광고 시청 시간은 제외)
-  const r = await Promise.race([_peakRpc('makeup_attendance_v4', { p_by_ad: req.byAd, p_id: req.id }), new Promise(done => setTimeout(() => done(null), ATT_MAKEUP_WAIT_MS))]);
+  // 답이 끝까지 안 오면 화면 갱신이 계속 미뤄지므로 15초까지만 기다림
+  const r = await Promise.race([_peakRpc('makeup_attendance_v4', { p_by_ad: false, p_id: req.id }), new Promise(done => setTimeout(() => done(null), ATT_MAKEUP_WAIT_MS))]);
   let res;
   if (r) {
     res = r;
@@ -6987,7 +6983,7 @@ async function makeupAttendance(byAd) {
   } else if (getStoredAuth().token) {
     return { ok: false, reason: 'network' };   // 로그인 상태에서 RPC가 실패하면 로컬에 몰래 찍지 않음(다음 서버 조회 때 사라지는 유령 도장 방지)
   } else {
-    res = _localMakeup(req.byAd);   // 비로그인/dev
+    res = _localMakeup();   // 비로그인/dev
   }
   try { localStorage.removeItem('att_mk_' + uid); } catch (_) {}   // 답을 받음
   if (res && (res.full || res.reason === 'full')) attendMarkFull();
@@ -6997,20 +6993,6 @@ async function makeupAttendance(byAd) {
   // 재렌더 UI는 호출부(attendance.html) 몫 — 모달 자동오픈 로직은 페이지 전환으로 대체되며 제거됨
   if (res.reward > 0) setTimeout(() => showPeakboxRewardModal(res.reward, undefined, { source: 'attendance_milestone' }), STAMP_ANIM_MS + 150);
   return res;
-}
-
-// 보충출석 3회를 다 쓴 뒤: 광고를 끝까지 보면 도장 1칸을 채움(광고 단위는 옛 데일리미션 2배 보상용 mission_reward 재사용).
-// 반환은 makeupAttendance와 같은 형태 — reason: 'ad_unavailable'(웹/광고 꺼짐) / 'ad_not_rewarded'(중간 이탈·실패)
-async function makeupAttendanceByAd() {
-  const pending = _makeupPending();   // 답을 못 받은 요청이 있으면 광고 없이 그것부터 — 광고를 보고 옛 번호를 보내면 옛 결과만 돌아온다
-  if (pending) return makeupAttendance(pending.byAd);
-  if (isAdFreeUser()) return { ok: false, reason: 'no_left' };
-  if (!MS_AD_ENABLED) return { ok: false, reason: 'ad_unavailable' };
-  if (!window.Capacitor?.Plugins?.AdMob) { _adUnavailableOnWeb(); return { ok: false, reason: 'ad_unavailable' }; }
-  if (typeof analytics !== 'undefined') analytics.track('attendance_makeup_ad_clicked', {});
-  const rewarded = await _showRewardedAd(AD_UNIT_IDS.mission_reward, 'makeup');
-  if (!rewarded) return { ok: false, reason: 'ad_not_rewarded' };
-  return makeupAttendance(true);
 }
 
 // 오늘 칸 도장 찍힘 애니메이션 완료 시각(ms) — style.css delay(0.4s)+duration(0.7s) 합
