@@ -2336,7 +2336,7 @@ function attendShowScreen(day, opts) {
   grid.scrollLeft = today.offsetLeft - grid.offsetLeft - grid.clientWidth / 2 + today.offsetWidth / 2;   // 오늘 칸을 가운데
 
   const timers = [];
-  let stamped = false, sounded = false, allInAt = 0, closed = false;
+  let stamped = false, sounded = false, ready = false, skipAt = -Infinity, closed = false;
   const sound = () => { if (!sounded) { sounded = true; _playSfx('stamp.mp3'); } };
   const stamp = () => {
     if (stamped) return;
@@ -2346,7 +2346,7 @@ function attendShowScreen(day, opts) {
     if (typeof lucide !== 'undefined') lucide.createIcons();
     timers.push(setTimeout(sound, STAMP_IMPACT_OFFSET_MS));
   };
-  const allIn = () => { if (!allInAt) { allInAt = performance.now(); el.classList.add('att-screen--ready'); } };
+  const allIn = () => { ready = true; el.classList.add('att-screen--ready'); };
   const skip = () => {   // 남은 등장을 바로 끝냄
     timers.forEach(clearTimeout);
     stamp();
@@ -2365,10 +2365,13 @@ function attendShowScreen(day, opts) {
   };
   timers.push(setTimeout(stamp, ATT_SCREEN_STAMP_MS), setTimeout(allIn, ATT_SCREEN_ALL_MS));
   window.addEventListener('pagehide', close);
+  let armed = false;   // 이 화면에서 시작한 터치만 받음 — 손을 뗄 때 여는 버튼은 그 터치의 click이 막 뜬 이 화면에 닿아 연출을 건너뛰었다
+  el.addEventListener('pointerdown', () => { armed = true; });
   el.addEventListener('click', e => {
-    if (closed) return;
-    if (!allInAt) { skip(); return; }
-    if (!e.target.closest('.att-screen-btn') || performance.now() - allInAt < 300) return;   // 건너뛰기 터치 직후의 두 번째 터치는 무시
+    if (closed || !armed) return;
+    armed = false;
+    if (!ready) { skipAt = performance.now(); skip(); return; }
+    if (!e.target.closest('.att-screen-btn') || performance.now() - skipAt < 300) return;   // 건너뛰기 터치 직후의 두 번째 터치는 무시
     close();
     if (opts.onClose) opts.onClose();
   });
