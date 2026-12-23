@@ -95,16 +95,10 @@ function _comboSetBackIcon(inQuiz) {
   if (typeof lucide !== 'undefined') lucide.createIcons();
 }
 
-// ── 페이지 닫기 (훈련소로 복귀) ─────────────────────────────
+// ── 페이지 닫기 (들어온 곳으로, 기본 = 훈련소) ──────────────
 function closeChordCombo() {
   _playTap();
-  const shell = document.querySelector('.app-shell');
-  if (shell) {
-    shell.classList.add('project-exit');
-    setTimeout(() => { location.href = 'training.html'; }, 260);
-  } else {
-    location.href = 'training.html';
-  }
+  leaveTo('training.html');
 }
 
 // ── v2·강의 공용: 보이싱 → MIDI 변환 (옛 카드블록 사운드 — 낮은 프렛 보이싱 고정(코드진행 보이싱 알고리즘 후보군 중 최저 fretNumber 선택) ──

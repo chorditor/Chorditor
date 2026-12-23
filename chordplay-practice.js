@@ -688,15 +688,7 @@ async function goBack() {
   await _stopPlay({ hard: true, reason: 'leave' });   // 이탈 — 소리 즉시 중단
   _flushVisit('back');
   _clearUnlock();
-  const leave = () => {
-    const shell = document.querySelector('.app-shell');
-    if (shell) {
-      shell.classList.add('project-exit');
-      setTimeout(() => { location.href = 'chordplay.html'; }, 260);
-    } else {
-      location.href = 'chordplay.html';
-    }
-  };
+  const leave = () => leaveTo('chordplay.html');   // 들어온 곳으로(기본 = 코드반주 목록)
   if (typeof attendGate === 'function') attendGate(leave); else leave();   // 나갈 때 — 못 본 출석이 있으면 먼저
 }
 
