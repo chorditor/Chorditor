@@ -15,15 +15,12 @@ function _ccFormatB5(text) {
 }
 
 // ── 제출 정/오답 효과음 (코드 맞추기 퀴즈 chord-name-quiz.js의 벨/차임 사운드 그대로 이식) ──
-let _comboAudioCtx  = null;
 let _comboSfxMaster = null;
 
 function _comboGetAudioCtx() {
-  if (!_comboAudioCtx) {
-    _comboAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  }
-  if (_comboAudioCtx.state !== 'running') _comboAudioCtx.resume();
-  return _comboAudioCtx;
+  const ctx = _getSfxCtx();   // 앱 공용 효과음 장치(shared.js) — 파일마다 따로 만들지 않음
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
 }
 
 function _comboGetSfxBus(ctx) {
@@ -305,6 +302,8 @@ function _comboV2LogAbandon(via) {
   _comboV2Log('reharmony_level_abandoned', Object.assign({ level: lv, chapter: parseInt(lv, 10) || null, phase: s.phase, peak_cost: s.peakCost, via: via }, _comboV2SessStat()));
 }
 window.addEventListener('pagehide', function () { _comboV2LogAbandon('pagehide'); });
+// 연습 시간 적립 — 문제 화면에 있는 동안만
+if (typeof startPracticeMeter === 'function') startPracticeMeter(() => _comboV2InQuiz);
 
 async function _comboV2StartLevel(type, label) {
   if (_comboV2Entering) return;
@@ -361,6 +360,8 @@ const COMBO_V2_PAIR_COLORS = ['var(--icon-blue)', 'var(--icon-purple)', 'var(--i
 let _comboV2Sel = null;     // 선택 중인(아직 짝 없는) 카드
 let _comboV2Pairs = [];     // [{a, b, color}] a=왼쪽 카드, b=오른쪽 카드
 let _comboV2Judged = false; // 제출 후 잠금
+const COMBO_V2_TAP_GUARD_MS = 300;   // 채점 직후의 터치는 무시 — [제출하기]를 두 번 톡톡 누르면 두 번째가 [다음]에 닿아 정답 화면이 지나감
+let _comboV2JudgedAt = 0;
 
 function _comboV2Side(card) { return card.parentNode.dataset.side; }
 
@@ -703,6 +704,7 @@ document.getElementById('combo-v2-quiz-content')?.addEventListener('click', func
   _comboV2OnCardTap(card);
 });
 document.getElementById('combo-v2-submit')?.addEventListener('click', function () {
+  if (performance.now() - _comboV2JudgedAt < COMBO_V2_TAP_GUARD_MS) return;
   if (_comboV2Sess.canRetry) { _comboV2Retry(); return; }
   if (_comboV2Type === 'place') {
     if (_comboV2PJudged) _comboV2Next(); else _comboV2PJudge();
@@ -919,6 +921,7 @@ function _comboV2Verdict(ok) {
   const last = review ? s.rvPos >= s.wrong.length - 1 : s.idx >= s.n - 1 && (s.test || !s.wrong.length);   // 건너뛰기 테스트는 오답풀이가 없어 마지막 문제가 끝   // 본 문제 마지막이라도 오답이 있으면 오답풀이가 이어짐
   const btn = document.getElementById('combo-v2-submit');
   if (btn) {
+    _comboV2JudgedAt = performance.now();
     btn.textContent = s.canRetry ? '다시 풀기' : last ? '완료' : '다음';
     btn.disabled = false;
     btn.classList.add(ok ? 'combo-v2-submit--ok' : 'combo-v2-submit--ng');
@@ -1145,7 +1148,7 @@ function _comboV2Finish() {
   document.getElementById('combo-v2-clear-level').textContent = lv ? lv.num + ' · ' + lv.name : '';
   document.getElementById('combo-v2-clear-praise').textContent = reviewed ? '틀린 문제도 끝까지 풀어냈어요. 정말 잘했어요!' : '한 문제도 안 틀렸어요. 완벽해요!';
   const cleared = comboV2RecordClear(lv && lv.num);   // 완료 1회 기록 → 도넛 호 +1, 마지막 호면 레벨 클리어(다음 레벨 해금)
-  if (lv && typeof dailyMissionReport === 'function') dailyMissionReport('combo', lv.num);   // 일일 미션: 리하모니 화성학 레벨 완료
+  if (lv && typeof attendReport === 'function') attendReport('combo');   // 출석: 리하모니 화성학 레벨 완주
   s.logged = true;
   _comboV2Log('reharmony_level_completed', Object.assign({
     level: lv && lv.num, chapter: lv ? parseInt(lv.num, 10) || null : null,
@@ -1158,11 +1161,14 @@ function _comboV2Finish() {
   document.querySelector('#combo-v2-clear .combo-v2-clear-trophy').hidden = false;   // 건너뛰기 실패 화면에서 숨겼을 수 있음
   _comboV2ClearOn = true;
   flushPendingRefund('chord_combo');   // 클리어 — 환급을 바로 서버에 반영(클리어 화면에서 앱이 꺼져도 안 잃음)
-  const scene = _comboV2OverlayShow('combo-v2-clear');
-  if (!scene) { comboV2ExitQuiz(); return; }
-  _playSfx('reward.mp3');   // 클리어 효과음(앱 공용 보상음)
-  _comboV2SeqPlay(scene, 0, null);
-  _comboV2Confetti();
+  const show = function () {
+    const scene = _comboV2OverlayShow('combo-v2-clear');
+    if (!scene) { comboV2ExitQuiz(); return; }
+    _playSfx('reward.mp3');   // 클리어 효과음(앱 공용 보상음)
+    _comboV2SeqPlay(scene, 0, null);
+    _comboV2Confetti();
+  };
+  if (typeof attendGate === 'function') attendGate(show); else show();   // 완주 화면 직전에 출석
 }
 
 function _comboV2Confetti() {

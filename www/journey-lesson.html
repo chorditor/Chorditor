@@ -90,6 +90,7 @@
       <div class="test-btn-row combo-v2-lec-actions">
         <button type="button" class="test-submit-btn cd-btn cd-btn--brand combo-v2-lec-next" id="combo-v2-lec-next" disabled><span id="combo-v2-lec-next-label">다음</span></button>
         <div class="lec-pbar" id="lec-pbar">
+          <button type="button" class="lec-pbar-play" id="lec-pbar-play" aria-label="일시정지"><svg class="lec-ic-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg><svg class="lec-ic-play" viewBox="0 0 24 24"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12-7.5a1 1 0 0 0 0-1.72l-12-7.5A1 1 0 0 0 7 4.5z"/></svg></button>
           <div class="lec-pbar-bar" id="lec-pbar-bar">
             <span class="lec-pbar-rail" id="lec-pbar-rail"><span class="lec-pbar-mark"><svg viewBox="0 0 16 20"><path d="M3 1h10a2 2 0 0 1 2 2v9.2a2 2 0 0 1-.7 1.5L8 19l-6.3-5.3a2 2 0 0 1-.7-1.5V3a2 2 0 0 1 2-2z"/></svg></span></span>
             <div class="lec-pbar-track" id="lec-pbar-track"><div class="lec-pbar-fill" id="lec-pbar-fill"></div></div>
@@ -115,7 +116,12 @@
   <script src="chord-voicings.js"></script>
   <script src="chords-library.js"></script>
   <script src="voicing-canvas.js"></script>
+  <script src="journey-lesson-durs.js"></script>   <!-- 진행 바 칸 길이 표(자동 생성 — scripts/journey-durs-build.js) -->
   <script src="journey-lesson.js"></script>
+  <script src="journey-strum.js"></script>   <!-- 주법·코드진행 재생 공용 — 노드 파일(엔진이 뒤에 불러옴)이 씀 -->
   <script src="journey-quiz-kit.js"></script>
+  <script src="journey-quiz-types.js"></script>   <!-- 퀴즈 문제 유형 공용(점 찍기 등) — 키트 뒤, 노드 파일 앞 -->
+  <script src="journey-songs.js"></script>   <!-- 작은 별·생일 축하 노래·고요한 밤 — 강의 5·6·8·10과 반복 연습이 같이 씀. journey-quiz-types.js(강세 기호) 뒤 -->
+  <script src="journey-rhythm.js"></script>   <!-- 블럭·크로메틱 리듬 계산 — 강의 10·11(솔로)과 반복 연습이 같이 씀 -->
 </body>
 </html>

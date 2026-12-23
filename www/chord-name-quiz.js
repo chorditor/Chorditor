@@ -1576,15 +1576,12 @@ let _abandonSent        = false; // quiz_abandoned 중복 발화 방지
 const TRAINING_STATS_KEY = 'training_stats';
 
 // ── 효과음 ────────────────────────────────────────────────────
-let _audioCtx    = null;
 let _sfxMaster   = null; // 설정>사운드 마스터 볼륨용 최종 게인(엔벨로프 뒤 → 낮은 볼륨서도 클릭 없음)
 
 function _getAudioCtx() {
-  if (!_audioCtx) {
-    _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  }
-  if (_audioCtx.state !== 'running') _audioCtx.resume();
-  return _audioCtx;
+  const ctx = _getSfxCtx();   // 앱 공용 효과음 장치(shared.js) — 파일마다 따로 만들지 않음
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
 }
 
 // 마스터 볼륨 게인 버스 반환(재생 시점 최신값 반영). 엔벨로프는 full-range 유지.
@@ -2019,7 +2016,7 @@ function advanceQuestion() {
 // ── 세션 stats 저장 ──────────────────────────────────────────
 function saveSessionStats() {
   const levelId = _currentLevel;
-  if (typeof dailyMissionReport === 'function') dailyMissionReport('quiz', levelId);   // 일일 미션: 코드맞추기 세션 완료
+  if (typeof attendReport === 'function') attendReport('quiz');   // 출석: 코드맞추기 1회 완료
   const key     = `quiz_stats_level${levelId}`;
   const all     = loadLevelStats(levelId);
   const stats   = all[_currentMode];
@@ -2274,8 +2271,11 @@ function showResultView() {
   _quizStopEntrySound();
   _abandonSent = true; // 완주 세션 — 이후 페이지 이탈을 abandon으로 잡지 않는다
   saveSessionStats();
-  if (typeof questToastCheck === 'function') questToastCheck('quiz');   // 퀘스트 완료 알림(읽기 전용, 기록 RPC가 끝난 뒤 확인)
+  _trackQuizCompleted();   // 완료 기록은 출석 화면 앞에서 — 거기서 앱을 꺼도 남게
+  if (typeof attendGate === 'function') attendGate(_renderResultView); else _renderResultView();   // 결과 화면 직전에 출석
+}
 
+function _trackQuizCompleted() {
   const correctResults = _results.filter(r => r.isCorrect);
   const correctCount   = correctResults.length;
   const avgSec         = correctResults.length > 0
@@ -2291,7 +2291,13 @@ function showResultView() {
     is_new_record: _newRecordSpeed !== null,
     answers:       _answersPayload(),
   });
+}
 
+function _renderResultView() {
+  if (typeof questToastCheck === 'function') questToastCheck('quiz');   // 퀘스트 완료 알림(읽기 전용, 기록 RPC가 끝난 뒤 확인)
+
+  const correctResults = _results.filter(r => r.isCorrect);
+  const correctCount   = correctResults.length;
   // 상단 통계 — 레벨 자신의 실측 기준(quizByLevel). 예전엔 데일리미션 페르소나 기준
   // quiz()를 그대로 재사용해서 "레벨과 무관한 값"이 나오는 문제가 있었음(2026-09-01 분리).
   const records = _results.map(r => ({ isCorrect: r.isCorrect, timeSec: r.speedSec }));

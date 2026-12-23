@@ -88,3 +88,11 @@ I18N.add('en', {
       [/^(\d+)장 중 (\d+)장만 저장했어요\. 사진 접근 권한을 확인해 주세요\.$/, m => 'Saved only ' + m[2] + ' of ' + m[1] + ' pages. Please check photo access permission.'],
   ],
 });
+
+// ── 번역 누락 보강 (2026-12-22) ──
+I18N.add('en', {
+  exact: {
+    "가로 스크롤 모드": "Horizontal scroll mode",
+    "이 기기에서는 이미지 공유를 지원하지 않습니다.": "Image sharing isn't supported on this device.",
+  },
+});

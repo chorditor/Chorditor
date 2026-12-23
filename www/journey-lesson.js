@@ -17,29 +17,25 @@
   // 한국어 낱말 아래에 영어를 작은 라벨로 덧붙임 — 라벨은 줄 높이에 안 들어가(한국어 문장 기준 행간 그대로) 줄 아래 빈 자리에 걸쳐 놓임. 문구의 마지막 줄에만 쓸 것(아래 줄이 있으면 겹침)
   function an(ko, en) { return '<span class="lec-an">' + ko + '<span class="lec-al">' + en + '</span></span>'; }
   // 단계 묶기 — 진행 바에서 칸 하나로 보이게 여러 단계를 한 단계로 이어 붙임(지우지 않음). 문구·연출·간격은 엔진이 단계를 넘길 때와 똑같은 순서로 진행:
-  //  구성 단계마다 [문구 → (enter) → 1초 → 연출] 이고, 연출이 끝나고 그 문구가 최소 간격(CAPTION_GAP_MIN_MS)만큼 보인 뒤 AUTO_GAP_MS 쉬고 다음 구성 단계로.
-  //  첫 구성 단계의 문구·enter·1초 선행은 엔진이 처리하므로 합친 단계는 첫 단계의 text/seq/enter를 그대로 가짐. 합친 단계는 길어서 엔진의 안전 시간(20초)을 구성 수만큼 늘림(failsafe).
+  //  구성 단계마다 [문구 → (enter) → 문구 선행(CAPTION_LEAD_MS) → 연출] 이고, 연출이 끝나고 그 문구가 문구 시간(captionGapMs)만큼 보인 뒤 AUTO_GAP_MS 쉬고 다음 구성 단계로.
+  //  마지막 구성 단계는 연출만 끝나면 끝(문구 시간·ms를 기다리지 않음 — 다음 발화가 없으니 곧바로 "다음", 속도감 개선 2026-12-18)
+  //  첫 구성 단계의 문구·enter·문구 선행은 엔진이 처리하므로 합친 단계는 첫 단계의 text/seq/enter를 그대로 가짐. 합친 단계는 길어서 엔진의 안전 시간(20초)을 구성 수만큼 늘림(failsafe).
   //  모든 지연이 wait()라 빨리 돌리기(seek)·건너뛰기에서도 그대로 동작.
   function chainSteps(list) {
-    const first = list[0];
-    const capMsOf = function (s) {
-      const base = s.seq ? Math.max(MIN_STEP_MS, (s.text.split('\n').length - 1) * LINE_MS + 700) : MIN_STEP_MS;
-      if (s.gap != null) return s.gap - AUTO_GAP_MS;   // 여정 추가: 단계가 문구 간격을 직접 지정(도입부처럼 템포를 높일 때 — 사용자 지정)
-      return s.text ? Math.max(base, captionGapMs(s.text) - AUTO_GAP_MS) : base;
-    };
+    const first = list[0], last = list[list.length - 1];
     const guarded = function (s) {
       try { return Promise.resolve(s.run()).catch(function (e) { console.error('[combo-lecture] 묶음 연출 오류', e); }); }
       catch (e) { console.error('[combo-lecture] 묶음 연출 오류', e); return Promise.resolve(); }
     };
-    // est: 묶음이 최소로 걸리는 시간(연출 시작 기준 — 아래 run이 기다리는 문구 간격·구성 단계 ms의 합). 진행 바 칸 길이(durs)를 이 값보다 짧게 잡지 않음(register) —
-    //  손으로 적은 ms가 이보다 짧으면 마커가 칸 끝에 먼저 닿아 멈춰 있던 문제(2026-11-15, 노드1~6 전수 측정)
-    const part = function (s) { return Math.max(capMsOf(s) - CAPTION_LEAD_MS, s.ms || 0); };
+    const hold = function (s) { return s === last && !s.seq ? guarded(s) : Promise.all([guarded(s), wait(Math.max(0, stepCapMs(s) - CAPTION_LEAD_MS)), wait(s.ms || 0)]); };   // ms: 소리 꼬리까지(연출 시작 기준)
+    // est: 묶음이 최소로 걸리는 시간(연출 시작 기준 — 아래 run이 기다리는 문구 시간·구성 단계 ms의 합). 진행 바 칸 길이(durs)의 바탕(register)
+    const part = function (s) { return s === last && !s.seq ? (s.ms || 0) : Math.max(stepCapMs(s) - CAPTION_LEAD_MS, s.ms || 0); };
     let est = part(first);
     list.slice(1).forEach(function (s) { est += AUTO_GAP_MS + CAPTION_LEAD_MS + part(s); });
     return {
       text: first.text, seq: first.seq, enter: first.enter, scene: first.scene, gap: first.gap, failsafe: STEP_FAILSAFE_MS * list.length, est: est,
       run: function () {
-        let p = Promise.all([guarded(first), wait(Math.max(0, capMsOf(first) - CAPTION_LEAD_MS)), wait(first.ms || 0)]);   // ms: 소리 꼬리까지(연출 시작 기준)
+        let p = hold(first);
         list.slice(1).forEach(function (s) {
           p = p.then(function () { return wait(AUTO_GAP_MS); })
             .then(function () {
@@ -49,7 +45,7 @@
               if (s.enter) { try { s.enter(); } catch (e) { console.error('[combo-lecture] 묶음 enter 오류', e); } }
               return wait(CAPTION_LEAD_MS);
             })
-            .then(function () { return Promise.all([guarded(s), wait(Math.max(0, capMsOf(s) - CAPTION_LEAD_MS)), wait(s.ms || 0)]); });
+            .then(function () { return hold(s); });
         });
         return p;
       },
@@ -60,15 +56,19 @@
   // 문구는 여유 있게(읽는 시간·단계 사이 간격·페이드를 길게), 연출 자체(등장·전환·교체·회전)는 처음 속도 그대로 빠르게 — 이징은 시작이 빠르고 끝이 부드럽게 멈추는 곡선 위주
   const OPEN_DELAY_MS = 800;    // 본문이 올라온 뒤 첫 단계 시작까지
   const NEXT_BUFFER_MS = 100;   // 연출이 실제로 끝난 뒤 이만큼 있다가 "다음" 활성화 (style-guide §18)
-  const AUTO_GAP_MS = 400;      // 묶음 안에서 앞 단계가 끝난 뒤 다음 단계가 자동으로 시작되기까지의 간격
-  const CAPTION_LEAD_MS = 1000; // 문구가 뜬 뒤 연출·소리가 시작되기까지(문구 페이드 0.5초 + 읽는 시간 0.5초)
-  const MIN_STEP_MS = 2000;     // 단계가 시작된 뒤 최소 이만큼은 지나야 "다음" 활성화 — 연출이 짧은 단계도 읽을 시간 확보
-  const CAPTION_GAP_MIN_MS = 2000; // (2026-10-30 3초 → 4초, 2026-11-20 글자 수 비례 도입과 함께 3초 → 2초 — 아래 captionGapMs) 문구가 뜬 뒤 같은 묶음의 다음 문구가 뜨기까지 최소 간격(문구가 있는 단계에만) — 이보다 짧게 이어지지 않음. 새 강의·새 단계에도 자동 적용, 문구가 너무 빠르면 이 값만 키울 것. 묶음 끝의 "다음" 활성화도 이 시간 뒤
-  // 문구 간격 = 글자 수에 비례(하한은 CAPTION_GAP_MIN_MS 2초, 상한 6초) — 6자 이하만 2초, 7자부터는 글자 수에 비례(10자 2.5초, 20자 4초, 30자 5.5초, 상한 6초). 태그·공백 제외. 단계에 gap이 있으면 gap이 우선(2026-11-20)
-  const CAPTION_GAP_BASE_MS = 1000, CAPTION_GAP_PER_CHAR_MS = 120, CAPTION_GAP_MAX_MS = 6000;
+  const AUTO_GAP_MS = 200;      // 묶음 안에서 앞 단계가 끝난 뒤 다음 단계가 자동으로 시작되기까지의 간격
+  const CAPTION_LEAD_MS = 500;  // 문구가 뜬 뒤 연출·소리가 시작되기까지(문구 페이드 0.5초 — 2026-12-18 1초에서 줄임)
+  const MIN_STEP_MS = 2000;     // 한 줄씩 뜨는 문구(seq)의 최소 시간에만 씀
+  // 문구 시간(문구가 뜬 뒤 다음 문구가 뜨기까지) = 0.4초 + 글자당 35ms, 상한 1.5초 → 2026-12-22 하한 1초·상한 2.5초(아래)(사람은 글을 빨리 읽음 — 속도감 개선 2026-12-18, 사용자 지정. 이전: 1초 + 글자당 120ms, 2~6초).
+  //  태그·공백 제외. 단계의 gap(노드가 지정한 간격)도 상한을 넘지 않음. 연출이 도는 문구는 연출이 끝날 때까지 떠 있음(상한은 글자만 있는 문구의 기다림)
+  //  하한은 문구 선행(CAPTION_LEAD_MS) + 쉼(AUTO_GAP_MS) = 0.7초보다 길어서 글자만 있는 문구는 하한~상한
+  //  2026-12-22 사용자 지정: 하한 1초·상한 2.5초(1.5초는 너무 빠르게 느껴짐) — 400 + 35ms × 글자 수를 [1000, 2500]으로 묶음(17자 이하 1초, 60자 이상 2.5초)
+  //  2026-12-22 사용자 지정(노드22 페이즈1처럼 글자만 있는 칸이 너무 빨랐음): 글자당 100ms, 하한 2초·상한 4초 — 400 + 100ms × 글자 수를 [2000, 4000]으로 묶음(16자 이하 2초, 36자 이상 4초)
+  const CAPTION_GAP_BASE_MS = 400, CAPTION_GAP_PER_CHAR_MS = 100, CAPTION_GAP_MIN_MS = 2000, CAPTION_GAP_MAX_MS = 4000;
+  function clampGap(ms) { return Math.min(CAPTION_GAP_MAX_MS, Math.max(CAPTION_GAP_MIN_MS, ms)); }
   function captionGapMs(text) {
     const n = String(text || '').replace(/<[^>]*>/g, '').replace(/\s+/g, '').length;
-    return Math.min(CAPTION_GAP_MAX_MS, Math.max(CAPTION_GAP_MIN_MS, CAPTION_GAP_BASE_MS + n * CAPTION_GAP_PER_CHAR_MS));
+    return clampGap(CAPTION_GAP_BASE_MS + n * CAPTION_GAP_PER_CHAR_MS);
   }
   const STEP_FAILSAFE_MS = 20000; // 연출이 어떤 이유로 안 끝나도(샘플 로딩 실패 등) 이 시간 뒤엔 "다음"이 켜짐 — 영영 안 켜지는 일 방지(가장 긴 동요 단계도 약 13초)
   const READY_TIMEOUT_MS = 3000;  // 소리 샘플 준비를 기다리는 최대 시간 — 넘으면 소리 없이라도 진행
@@ -80,9 +80,58 @@
   // 화면 지연을 고정 120ms로 두면 화면이 소리보다 약 100ms 먼저 나옴. 강의를 열 때 실제 lookAhead를 읽어 갱신
   let LEAD_MS = 220;
 
+  // ── 알람표(예약 목록) — 이진 최소 힙(우선순위 큐) + id 사전 (2026-12-21) ──
+  //  가상 시간(건너뛰기·이동)에서 "가장 이른 알람"을 꺼내는 일이 반복됨 → 예전엔 목록을 매번 전부 훑음(O(n), n개를 다 당기면 O(n²)).
+  //  힙: 가장 이른 것이 늘 맨 위 — 넣기 O(log n), 가장 이른 것 보기·꺼내기 O(log n). 같은 시각이면 먼저 넣은 것이 먼저(열쇠 = (시각, 넣은 순번) — 예전 Map 순서와 같음).
+  //  지우기는 사전에서만 빼고(O(1)) 힙 안의 항목은 꺼낼 때 버림(게으른 삭제). 버려야 할 항목이 쌓이면 사전으로 힙을 다시 만듦(O(n), 드물게).
+  //  힙 항목은 넣을 때의 (at, seq, id)를 따로 들고 있음 — 같은 예약을 다시 걸면(일시정지 복귀) 예약의 id·at이 바뀌므로 옛 항목은 저절로 무효
+  //  밖에서 쓰는 모양은 Map과 같음(set·delete·clear·forEach·size) + min()
+  function TimerQueue() { this.heap = []; this.byId = new Map(); this.seq = 0; }
+  TimerQueue.prototype.set = function (id, rec) {
+    const e = { at: rec.at, seq: ++this.seq, id: id, rec: rec };
+    rec.qseq = e.seq;
+    this.byId.set(id, rec);
+    const h = this.heap;
+    h.push(e);
+    for (let i = h.length - 1; i > 0;) { const p = (i - 1) >> 1; if (qLess(h[p], h[i])) break; const t = h[p]; h[p] = h[i]; h[i] = t; i = p; }   // 위로 올리기
+    if (h.length > 64 && h.length > 2 * this.byId.size) this.rebuild();
+    return this;
+  };
+  TimerQueue.prototype.delete = function (id) { return this.byId.delete(id); };
+  TimerQueue.prototype.clear = function () { this.byId.clear(); this.heap.length = 0; };
+  TimerQueue.prototype.forEach = function (fn) { this.byId.forEach(fn); };
+  Object.defineProperty(TimerQueue.prototype, 'size', { get: function () { return this.byId.size; } });
+  TimerQueue.prototype.live = function (e) { return e.rec.id === e.id && this.byId.get(e.id) === e.rec; };
+  TimerQueue.prototype.min = function () {   // 가장 이른 살아 있는 예약(꺼내지는 않음) — 맨 위의 무효 항목은 버림
+    const h = this.heap;
+    while (h.length && !this.live(h[0])) qPop(h);
+    return h.length ? h[0].rec : null;
+  };
+  TimerQueue.prototype.rebuild = function () {   // 살아 있는 예약만으로 힙을 다시 만듦 — 아래에서부터 내리기(O(n))
+    const h = this.heap = [];
+    this.byId.forEach(function (rec, id) { h.push({ at: rec.at, seq: rec.qseq, id: id, rec: rec }); });
+    for (let i = (h.length >> 1) - 1; i >= 0; i--) qDown(h, i);
+  };
+  function qLess(a, b) { return a.at < b.at || (a.at === b.at && a.seq < b.seq); }
+  function qDown(h, i) {   // 아래로 내리기 — 두 자식 중 이른 쪽과 자리 바꿈
+    for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < h.length && qLess(h[l], h[m])) m = l; if (r < h.length && qLess(h[r], h[m])) m = r; if (m === i) return; const t = h[m]; h[m] = h[i]; h[i] = t; i = m; }
+  }
+  function qPop(h) { const last = h.pop(); if (h.length) { h[0] = last; qDown(h, 0); } }
+
   // ── 상태 ──
   // gen: 묶음이 바뀔 때마다 올라가는 번호 — 이전 묶음에서 늦게 도착한 콜백이 "다음"을 켜지 못하게 막음 / ready: 지금 묶음이 끝나서 "다음"을 눌러도 되는 상태 / watch: ready가 아닐 때 버튼을 강제로 꺼 두는 감시 타이머
-  const L = { open: false, ch: 0, step: -1, group: -1, gen: 0, ready: false, watch: null, tok: 0, timers: [], pend: new Map(), rewatch: false, skipping: false, draining: false, vnow: 0, vid: 0, anims: [], sounded: false, pianoUsed: false, trimmed: false, resetTimer: null, heard: -1, seeking: false, pbarJump: false, autoNext: false, paused: false, fs: new Set(), pausedAnims: [] };   // paused/fs/pausedAnims: 앱 전환(백그라운드) 일시정지 — 아래 pauseLecture / heard: 진행 바 — 이 챕터에서 끝까지 들은 마지막 단계 / seeking: 진행 바로 다른 단계로 가는 중(앞 단계를 빨리 돌리는 동안)
+  // mode(상태 기계 — 한 번에 하나만): 'play' 평소 재생 / 'done' 칸이 끝나 "다음"을 기다림 / 'line' 화면 터치로 문구 하나 당기는 중 / 'group' 칸 남은 부분 당기는 중 /
+  //   'blank' 이동 준비(빈 화면·무대 다시 만들기 — 진행 바 잠금, 시계는 실제) / 'seek' 이동 중 앞 칸들을 빨리 돌리는 중. 2026-12-21 흩어진 참/거짓 6개(ready·skipping·lineSkip·seeking…)를 하나로
+  // holds(멈춤 이유 모음): 'user'(일시정지 버튼)·'hidden'(앱 전환) — 하나라도 있으면 얼림, 모두 빠지면 이어서(이유가 겹쳐도 한 번만 얼리고 한 번만 풂)
+  const L = { open: false, ch: 0, step: -1, group: -1, gen: 0, mode: 'play', holds: new Set(), watch: null, tok: 0, timers: [], pend: new TimerQueue(), rewatch: false, draining: false, vnow: 0, vid: 0, anims: [], sounded: false, pianoUsed: false, trimmed: false, resetTimer: null, heard: -1, pbarJump: false, autoNext: false, fs: new Set(), pausedAnims: [], queued: null, lineT0: 0, lineRan: 0, clockOff: 0 };   // clockOff: 강의 시계가 실제 시계보다 앞선 만큼(문구 당기기로 건너뛴 시간의 합) — clockNow   // queued: 문구 당기는 순간 눌린 이동(끝나면 실행) / lineT0·lineRan: 문구 당기기 시작 가상 시각·실행한 예약 수   // fs/pausedAnims: 일시정지 때 얼려 둔 안전 타이머·애니메이션 — 아래 freeze / heard: 진행 바 — 이 챕터에서 끝까지 들은 마지막 단계
+  function fast() { return L.mode === 'line' || L.mode === 'group' || L.mode === 'seek'; }   // 가상 시간(기다리지 않고 예약을 시각 순서대로 바로 실행)으로 도는 중 — 옛 skipping
+  function seeking() { return L.mode === 'seek' || L.mode === 'blank'; }                       // 이동 중(진행 바·버튼 잠금) — 옛 seeking
+  function ready() { return L.mode === 'done'; }                                               // 칸이 끝나 "다음"을 기다림 — 옛 ready
+  function held() { return L.holds.size > 0; }
+  // 강의 시계(2026-12-21) — 노드의 반복 재생(박자 루프)이 "지금 몇 ms인가"를 물을 때 쓰는 시계. 문구 당기기 중엔 가상 시각, 끝나면 당긴 만큼 앞선 실제 시각.
+  //  예전 노드는 performance.now()(실제 시계)를 써서, 당기기 중 실제 시계는 멈춰 있는데 예약만 앞으로 가 박자 간격이 점점 벌어졌음(16칸 노래가 30초 상한에 걸려 멈춤).
+  //  음악 재생기의 '재생 시계'와 같은 방식 — 건너뛴 만큼 시계를 앞으로 돌려 둬서 반복이 끊김 없이 이어짐
+  function clockNow() { return (fast() ? L.vnow : Date.now()) + L.clockOff; }                                                  // 멈춰 있음(이유가 하나라도) — 옛 paused
 
   // 동요에서 줄였던 기타 출력을 되돌림 — 소리가 짧은 페이드로 끊긴 뒤에(그 사이 갑자기 커지지 않게). 하드컷(panic)은 스스로 되돌림
   function releaseTrim(hard) {
@@ -100,21 +149,21 @@
   // 예약한 콜백(pend)은 원래 실행 시각(at)과 함께 기억해 둠 — 이미 본 강의를 터치로 건너뛸 때(skipGroup) 시각 순서대로 한꺼번에 실행하기 위해
   function later(fn, ms) {
     const tok = L.tok;
-    if (L.skipping) {   // 건너뛰는 중: 실제로 기다리지 않고 가상 시각(vnow + ms)에 예약 — drainSkip이 시각 순서대로 곧바로 실행
+    if (fast()) {   // 건너뛰는 중: 실제로 기다리지 않고 가상 시각(vnow + ms)에 예약 — drainSkip이 시각 순서대로 곧바로 실행
       const r0 = { fn: fn, at: L.vnow + ms, id: --L.vid };
       L.pend.set(r0.id, r0);
       drainSkip();
       return r0.id;
     }
     const rec = { fn: fn, tok: tok };
-    if (L.paused) {   // 일시정지 중에 생긴 예약(소리 준비 완료 등 비동기로 도착) — 실제 타이머 없이 남은 시간만 들고 있다가 복귀 때 시작
+    if (held()) {   // 일시정지 중에 생긴 예약(소리 준비 완료 등 비동기로 도착) — 실제 타이머 없이 남은 시간만 들고 있다가 복귀 때 시작
       rec.id = --L.vid; rec.at = Date.now() + ms; rec.left = ms;
       L.pend.set(rec.id, rec);
       return rec.id;
     }
     return armLater(rec, ms);
   }
-  // 예약 하나를 실제 타이머로 걸기 — later()와 일시정지 복귀(resumeLecture)가 같이 씀
+  // 예약 하나를 실제 타이머로 걸기 — later()와 일시정지 복귀(thaw)가 같이 씀
   function armLater(rec, ms) {
     rec.at = Date.now() + ms;
     const id = setTimeout(function () { L.pend.delete(id); if (rec.tok === L.tok) rec.fn(); }, ms);
@@ -130,7 +179,7 @@
   function armFailsafe(r, ms) {
     r.at = Date.now() + ms;
     L.fs.add(r);
-    if (L.paused) { r.left = ms; return; }
+    if (held()) { r.left = ms; return; }
     r.id = setTimeout(function () { L.fs.delete(r); r.res(); }, ms);
     L.timers.push(r.id);
   }
@@ -155,28 +204,28 @@
   }
   // 애니메이션 — 목록에 모아 두었다가 정리 때 한꺼번에 취소
   function anim(el, frames, opts) {
-    const a = el.animate(frames, L.skipping ? Object.assign({}, opts, { duration: 0, delay: 0 }) : opts);   // 건너뛰는 중엔 길이 0 — 끝 상태로 바로
+    const a = el.animate(frames, fast() ? Object.assign({}, opts, { duration: 0, delay: 0 }) : opts);   // 건너뛰는 중엔 길이 0 — 끝 상태로 바로
     L.anims = L.anims.filter(function (x) { return x.playState !== 'idle' && x.playState !== 'finished'; });   // 끝난 것은 목록에서 뺌
     L.anims.push(a);
-    if (L.skipping) fireFinish(a, L.tok);
-    else if (L.paused) { try { a.pause(); } catch (e) {} L.pausedAnims.push(a); }   // 일시정지 중에 생긴 애니메이션도 멈춘 채로 두었다가 복귀 때 재생
+    if (fast()) fireFinish(a, L.tok);
+    else if (held()) { try { a.pause(); } catch (e) {} L.pausedAnims.push(a); }   // 일시정지 중에 생긴 애니메이션도 멈춘 채로 두었다가 복귀 때 재생
     return a;
   }
 
   // ── 소리 ──
   function audioT0() { return Tone.now() + AUDIO_LEAD_S; }
-  function strum(midis, t, dur, rel, mode, iv) {   // mode: 'weak'이면 약한 세기(벨로시티 0.4~0.72, 기본은 0.45~1.0) / iv: 줄 사이 간격(초, 없으면 0.012 — D11 칼립소는 코드반주 훈련 값 0.005)
-    if (L.skipping) return;
+  function strum(midis, t, dur, rel, mode, iv, until) {   // until: 친 시각부터 모든 줄을 놓을 때까지(초, 코드가 바뀔 때 — journey-strum.js) / mode: 'weak'이면 약한 세기(벨로시티 0.4~0.72, 기본은 0.45~1.0) / iv: 줄 사이 간격(초, 없으면 0.012 — D11 칼립소는 코드반주 훈련 값 0.005)
+    if (fast()) return;
     L.sounded = true;
-    GuitarAudio.strumAt(midis, iv == null ? 0.012 : iv, t, dur, rel, mode);
+    GuitarAudio.strumAt(midis, iv == null ? 0.012 : iv, t, dur, rel, mode, until == null ? undefined : t + until);
   }
   function note(midi, t, dur, rel) {
-    if (L.skipping) return;
+    if (fast()) return;
     L.sounded = true;
     GuitarAudio.strumAt([midi], 0, t, dur, rel);
   }
   function piano(midi, t, dur) {
-    if (L.skipping) return;
+    if (fast()) return;
     L.pianoUsed = true;
     GuitarAudio.playPianoChord([midi], dur, t, 1);   // 동요 멜로디가 기타 코드에 묻히지 않게 최대 세기(피아노 출력 게인은 다른 곳과 공용이라 건드리지 않음)
   }
@@ -240,10 +289,10 @@
   const LECTURES = {};   // 노드 id → def (register로 채움)
 
   // ── 진행 ──
-  // "다음" 버튼 상태는 활성/비활성 둘뿐이고, 그 기준은 L.ready 하나. aria-disabled도 같이 맞춰 CSS가 :hover·:focus와 상관없이 비활성 모양을 고정함
+  // "다음" 버튼 상태는 활성/비활성 둘뿐이고, 그 기준은 ready()(mode === 'done') 하나. aria-disabled도 같이 맞춰 CSS가 :hover·:focus와 상관없이 비활성 모양을 고정함
   function setNext(disabled, label) {
     const btn = $('combo-v2-lec-next');
-    L.ready = !disabled;
+    if (!disabled) L.mode = 'done'; else if (L.mode === 'done') L.mode = 'play';   // 켜면 칸 끝 상태, 끄면(새 칸 시작·다음 누름) 재생 — 당기기·이동 중이면 그대로
     btn.disabled = disabled;
     btn.setAttribute('aria-disabled', disabled ? 'true' : 'false');
     if (label) $('combo-v2-lec-next-label').textContent = label;
@@ -254,12 +303,14 @@
     clearInterval(L.watch);
     L.watch = setInterval(function () {
       const b = $('combo-v2-lec-next');
-      if (b && !L.ready && !b.disabled) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
+      if (b && !ready() && !b.disabled) { b.disabled = true; b.setAttribute('aria-disabled', 'true'); }
     }, 100);
   }
   // seq: 문구를 한 줄씩 차례로 띄움(첫 줄은 평소처럼, 다음 줄부터 LINE_MS 간격으로 페이드 — CSS .lec-ln). 마무리 단계용
   const LINE_MS = 1100;
   function showCaption(text, seq) {
+    if (L.mode === 'line') stopLineSkip();   // 화면 터치 건너뛰기(skipLine)는 다음 문구가 뜨는 순간 멈춤 — 이 문구부터는 평소 속도
+    L.capAt = Date.now();             // 문구가 뜬 시각 — 연타로 문구를 못 읽고 지나가지 않게(skipLine)
     const qEl = $('combo-v2-lec-text');
     // 번역: 문구를 통째로(강조 span·줄바꿈 포함) 사전에서 찾음 — DOM에 넣은 뒤 조각별로 바뀌면 어순이 깨지므로(locales/<언어>/journey.js)
     if (typeof I18N !== 'undefined' && I18N.t) text = I18N.t(text);
@@ -271,10 +322,11 @@
     qEl.classList.add('test-question--in');
   }
   // 칸의 문구 최소 시간 — 한 줄씩 뜨는 문구(seq)는 마지막 줄이 다 뜬 뒤에야 다음으로 / gap: 여정 추가(단계별 문구 간격) /
-  //  문구가 있는 단계는 다음 문구(자동 진행 간격 AUTO_GAP_MS 뒤)가 최소 CAPTION_GAP_MIN_MS 뒤에 뜨도록. goGroup과 진행 바 칸 길이(register)가 같이 씀
+  //  문구가 있는 단계는 다음 문구(자동 진행 간격 AUTO_GAP_MS 뒤)가 문구 시간(captionGapMs, 하한 2초·상한 4초) 뒤에 뜨도록 — 묶음(chainSteps)의 중간 문구가 씀. goGroup과 진행 바 칸 길이(register)가 같이 씀
   function stepCapMs(st) {
-    const capBase = st.seq ? Math.max(MIN_STEP_MS, (st.text.split('\n').length - 1) * LINE_MS + 700) : MIN_STEP_MS;
-    return st.gap != null ? st.gap - AUTO_GAP_MS : (st.text ? Math.max(capBase, captionGapMs(st.text) - AUTO_GAP_MS) : capBase);
+    if (st.seq) return Math.max(MIN_STEP_MS, (st.text.split('\n').length - 1) * LINE_MS + 700);
+    const gap = st.gap != null ? clampGap(st.gap) : captionGapMs(st.text);   // 노드가 정한 간격도 하한·상한 안으로
+    return Math.max(CAPTION_LEAD_MS, gap - AUTO_GAP_MS);
   }
   // 한 묶음 재생 — (진행 바 챕터는 단계마다 멈춤: 단계가 끝나면 마커가 그 칸 끝에 멈추고 "다음"이 켜지며, 눌러야 다음 단계가 재생됨. 아래 설명은 옛 방식(진행 바 없는 챕터) 기준)
   // 묶음 안 단계를 차례로 자동 진행하고, 마지막 단계가 끝나야 "다음"(마지막 묶음은 "완료")이 켜짐.
@@ -288,7 +340,7 @@
     const gen = ++L.gen;   // 이 묶음의 번호 — 아래 모든 콜백이 확인함
     L.autoNext = false;
     L.group = g;
-    L.skipping = false;
+    L.mode = 'play';
     $('combo-v2-lec-stage').classList.remove('is-skip');
     if (L.phaseStart) $('combo-v2-lec-stage').classList.add('is-skip');   // 페이즈 첫 칸: 이 칸의 enter(앞 장면 치우기)가 서서히가 아니라 즉시 적용되게 — 복원한 장면이 서서히 나타나는 동안 옛 장면이 같이 사라지며 비치지 않음
     setNext(true, !hasPbar() && g === lec.groups.length - 1 ? '완료' : '다음');   // 묶음이 시작되면 무조건 비활성(진행 바 챕터는 단계가 끝날 때 아래에서 라벨을 정함)
@@ -317,17 +369,17 @@
         try { return Promise.resolve(lec.steps[i].run()).catch(function (e) { console.error('[combo-lecture] step ' + (i + 1) + ' 연출 오류', e); }); }
         catch (e) { console.error('[combo-lecture] step ' + (i + 1) + ' 연출 오류', e); }
       });
-      const floor = (hasPbar() || k === ids.length - 1) ? (lec.steps[i].ms || 0) + CAPTION_LEAD_MS : 0;   // ms는 연출 시작 기준이라 문구 선행 시간만큼 더함. 진행 바 챕터는 모든 단계가 멈춤 지점이라 단계마다 소리 꼬리까지 기다림
-      Promise.all([Promise.race([run, failsafe(lec.steps[i].failsafe || STEP_FAILSAFE_MS)]), wait(capMs), wait(floor)]).then(function () {   // chainSteps로 합친 단계는 구성 단계 수만큼 안전 시간을 늘림
+      // 칸의 끝 = 연출이 끝난 순간(문구 시간·ms를 기다리지 않음 — 마지막 문구 뒤엔 발화가 없으니 곧바로 "다음", 속도감 개선 2026-12-18). 진행 바가 없는 옛 방식만 문구 시간을 지킴
+      Promise.all([Promise.race([run, failsafe(lec.steps[i].failsafe || STEP_FAILSAFE_MS)]), wait(hasPbar() && !lec.steps[i].seq ? 0 : capMs)]).then(function () {   // seq(한 줄씩 뜨는 문구)는 줄이 다 뜰 때까지   // chainSteps로 합친 단계는 구성 단계 수만큼 안전 시간을 늘림
         if (tok !== L.tok || gen !== L.gen || L.step !== i) return;
         if (hasPbar()) {   // 단계가 끝나면 마커를 이 칸의 끝(세로선)에 멈춤(예측 길이와 달라도 맞춤) + 끝까지 들은 단계로 기록
           const end = segRange(i)[1];
-          pbarFreeze(); pbarSet(end, L.skipping ? 0 : 200); pbarDivs(end);   // > 로 건너뛰었으면 다른 이동처럼 한 번에, 평소엔 남은 틈만 짧게
+          pbarFreeze(); pbarSet(end, fast() || Date.now() - (L.pbarSkipAt || 0) < 100 ? 0 : 200); pbarDivs(end);   // > 로 건너뛰었으면 다른 이동처럼 한 번에, 평소엔 남은 틈만 짧게
           if (i > L.heard) { L.heard = i; heardSave(L.ch, i); }
           pbarNav();
         }
         //  노드 단계의 settle(선택): 단계가 끝나 마커가 멈춘 순간 한 번 부름 — '다시보기' 같은 멈춤 상태 전용 부품을 이때만 띄움(노드 4 코드 전환). 빨리 돌리는 중엔 부르지 않음. 칸이 바뀌면 노드 onCut이 치움
-        if (!L.skipping && lec.steps[i].settle) { try { lec.steps[i].settle(); } catch (e) { console.error('[journey-lesson] settle 오류', e); } }
+        if (L.mode !== 'group' && L.mode !== 'seek' && lec.steps[i].settle) { try { lec.steps[i].settle(); } catch (e) { console.error('[journey-lesson] settle 오류', e); } }
         if (!hasPbar() && k < ids.length - 1) later(function () { clearDelays(); playAt(k + 1); }, AUTO_GAP_MS);   // 옛 방식(진행 바 없는 챕터): 묶음 안은 자동으로 다음 단계
         else later(function () { if (gen === L.gen) { endSkip(); setNext(false, g === lec.groups.length - 1 && k === ids.length - 1 ? '완료' : '다음'); if (L.autoNext) { L.autoNext = false; advance(); } } }, NEXT_BUFFER_MS);              // 멈춤 지점: 버튼 활성화(이 묶음 번호일 때만). 건너뛰기로 끝났으면 건너뛰기 상태도 여기서 풀어 둠
       });
@@ -342,12 +394,21 @@
   // 이동: 칸 터치 = 그 단계 처음부터 / 다음 = 위와 같음 / < = 칸이 끝나 마커가 멈춘 상태면 지금 칸을 처음부터 다시, 재생 중이면 이전 단계 처음부터(페이즈 첫 단계면 이전 페이즈를 다 들은 상태 — 마커 끝, 다음 대기).
   // 처음 듣는 강의는 끝까지 들은 단계(heard)의 바로 다음까지만 갈 수 있고, 수강 완료한 강의(rewatch)는 어디든.
   // heard는 이 기기에만 저장(localStorage) — 지워져도 복구하지 않음(수강 완료 여부만 진행도 객체 _lec에 기록). 다시 열면 늘 처음부터 재생
-  const HEARD_KEY = 'jnyLessonHeard';   // 노드 id별로 끝까지 들은 마지막 단계
+  // 1.5.3: 여정별 열쇠(jnyKey — 주소의 course) + 기록할 때의 칸 수를 함께 저장 { i: 들은 칸, n: 그때 칸 수 }.
+  //  같은 노드라도 여정마다 칸 구성이 다르고(dominant7 등), 업데이트로 칸을 합치거나 빼면 옛 번호가 다른 칸을 가리키므로 — 칸 수가 지금과 다르면 기록을 버림(처음 듣는 강의로).
+  //  옛 열쇠('jnyLessonHeard', 숫자만)는 읽지 않음
+  const HEARD_KEY = jnyKey('jnyLessonHeard');
+  function heardTotal(n) { return LECTURES[n] ? LECTURES[n].heardN : -1; }   // 다시듣기에서 칸을 잘라내기 전의 칸 수(register)
   function heardLoad(n) {
-    try { const o = JSON.parse(localStorage.getItem(HEARD_KEY) || '{}'); return typeof o[n] === 'number' ? o[n] : -1; } catch (e) { return -1; }
+    try { const r = (JSON.parse(localStorage.getItem(HEARD_KEY) || '{}') || {})[n]; return r && typeof r.i === 'number' && r.n === heardTotal(n) ? r.i : -1; } catch (e) { return -1; }
   }
   function heardSave(n, i) {
-    try { const o = JSON.parse(localStorage.getItem(HEARD_KEY) || '{}'); if (!(o[n] >= i)) { o[n] = i; localStorage.setItem(HEARD_KEY, JSON.stringify(o)); } } catch (e) {}
+    try {
+      const o = JSON.parse(localStorage.getItem(HEARD_KEY) || '{}') || {}, r = o[n], tot = heardTotal(n);
+      if (r && r.n === tot && r.i >= i) return;
+      o[n] = { i: i, n: tot };
+      localStorage.setItem(HEARD_KEY, JSON.stringify(o));
+    } catch (e) {}
   }
   // 여정 추가: 사용자 입력을 기다리는 단계(lock: true — 직접 눌러 보기)는 건너뛸 수 없음. 정답을 눌러 단계가 끝나야 "다음"이 켜짐
   function stepLocked() { const st = LECTURES[L.ch] && LECTURES[L.ch].steps[L.step]; return !!(st && st.lock); }
@@ -375,6 +436,18 @@
     const fill = $('lec-pbar-fill'), tw = $('lec-pbar-track').getBoundingClientRect().width;
     pbarSet(tw ? fill.getBoundingClientRect().width / tw : 0, 0);
   }
+  // 화면 터치로 당긴 시간(ms)만큼 마커를 즉시 앞으로 옮기고, 남은 길이는 평소 속도로 이어 참(2026-12-22 사용자 지정).
+  //  예전엔 문구만 당겨지고 마커는 원래 속도로 가다가 칸이 끝날 때 남은 길이를 한꺼번에 뛰었음 — 재생 위치와 화면 표시가 따로 움직임
+  function pbarAdvance(ms) {
+    if (!hasPbar() || L.step < 0 || L.group < 0) return;
+    const r = segRange(L.step), len = r[1] - r[0], dur = LECTURES[L.ch].durs[L.step];
+    if (!(dur > 0) || !(len > 0)) return;
+    const tw = $('lec-pbar-track').getBoundingClientRect().width, now = tw ? $('lec-pbar-fill').getBoundingClientRect().width / tw : r[0];
+    const f = Math.min(r[1], Math.max(r[0], now) + len * ms / dur);
+    pbarSet(f, 0);
+    if (f < r[1]) pbarSet(r[1], dur * (r[1] - f) / len);
+    L.pbarSkipAt = Date.now();
+  }
   // 지금 페이즈의 칸(경계 세로선 + 터치 영역)을 새로 그림
   function pbarBuild() {
     const ids = LECTURES[L.ch].groups[L.group];
@@ -395,24 +468,26 @@
   function isLastCell() { const gs = LECTURES[L.ch].groups; return L.group === gs.length - 1 && L.step === gs[L.group][gs[L.group].length - 1]; }   // 마지막 페이즈의 마지막 칸
   function pbarNav() {
     if (!hasPbar()) return;
-    const busy = !L.open || L.seeking || L.group < 0;
-    $('lec-pbar-prev').disabled = busy || (L.step <= 0 && !L.ready);   // 첫 칸은 재생 중엔 갈 곳이 없지만, 끝나 멈춘 뒤엔 "처음부터 다시"가 됨
-    $('lec-pbar-next').disabled = busy || !(L.ready || ((L.rewatch || L.step <= L.heard) && !stepLocked()));   // lock 단계(직접 눌러 보기)는 들은 적이 있어도 끝나기 전엔 잠금
+    setPlayBtn();
+    const busy = !L.open || seeking() || L.group < 0;
+    $('lec-pbar-prev').disabled = busy || (L.step <= 0 && !ready());   // 첫 칸은 재생 중엔 갈 곳이 없지만, 끝나 멈춘 뒤엔 "처음부터 다시"가 됨
+    $('lec-pbar-next').disabled = busy || !(ready() || ((L.rewatch || L.step <= L.heard) && !stepLocked()));   // lock 단계(직접 눌러 보기)는 들은 적이 있어도 끝나기 전엔 잠금
     // 마지막 페이즈의 마지막 칸이 끝나 멈춘 상태면 버튼이 "완료"(누르면 수강 완료) — 그 외엔 "다음"
-    $('lec-pbar-next').textContent = !busy && L.ready && isLastCell() ? (LECTURES[L.ch].doneLabel || '완료') : '다음';   // doneLabel: 여정 추가(노드가 마지막 버튼 이름을 정함 — 예: '퀴즈 시작!')
+    $('lec-pbar-next').textContent = !busy && ready() && isLastCell() ? (LECTURES[L.ch].doneLabel || '완료') : '다음';   // doneLabel: 여정 추가(노드가 마지막 버튼 이름을 정함 — 예: '퀴즈 시작!')
   }
   // 실행 중인 것만 즉시 중단(강의는 열린 채) — 타이머·애니메이션 취소, 소리 하드컷. 세대 번호를 올려 늦게 도착하는 콜백을 막음
   function halt() {
+    userResume();   // 멈춘 상태에서 이동하면 먼저 풀고(얼려 둔 예약·애니메이션·오디오 시계를 되살린 뒤 아래에서 정리)
     L.tok++;
     L.gen++;
     L.phaseStart = false;
-    L.ready = false;
+    L.queued = null;
+    L.mode = 'play';   // 칸 끝·당기기 상태를 남기지 않음(당기기가 남으면 seek가 빨리 돌리는 중 첫 문구에서 실제 타이머로 풀려 버림)
     L.autoNext = false;
     L.timers.forEach(clearTimeout);
     L.timers = [];
     L.fs.clear();
     L.pend.clear();
-    L.skipping = false;
     L.anims.forEach(function (a) { try { a.cancel(); } catch (e) {} });
     L.anims = [];
     if (typeof GuitarAudio !== 'undefined') {
@@ -426,7 +501,65 @@
   }
   // 노드가 엔진 밖에서 따로 돌리는 소리(D15 자유 연주 반주 — BackingTrack의 드럼·베이스·피아노, 자체 타이머)를 엔진의 하드컷 지점에서 같이 끊음.
   //  노드 register의 onCut(멱등이어야 함). 하드컷 지점 = 칸 이동(advance)·이동/다시 시작(halt)·건너뛰기(skipGroup)·닫기/이탈(close). 앱 전환 일시정지는 오디오 시계가 멈춰 함께 멈춤(lecAudioClock)
+  // ── 다이어그램 확대(2026-12-22 사용자 지정, 작은 별 화면) — 위의 작은 코드 다이어그램을 누르면 그 그림이 제자리에서 화면 가운데로 커짐. 아무 데나 누르면 제자리로.
+  //  강의·노래는 계속 진행(사용자 지정). 덮개는 body에 붙여 누른 터치가 강의(문구 당기기·마디 터치)로 가지 않음.
+  //  닫힘 = 덮개 터치 / 뒤로가기 / 화면 크기 변화 / 앱 전환 / 엔진 하드컷 지점(nodeCut: 칸 이동·건너뛰기·닫기·이탈). 상태는 zoom 하나(열림·닫히는 중·없음)라 연타해도 덮개는 하나
+  const ZOOM_MS = 300, ZOOM_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  let zoom = null, zoomHintSeen = false;
+  function zoomFrom(r, left, top, w) { return 'translate(' + (r.left - left) + 'px,' + (r.top - top) + 'px) scale(' + (r.width / w) + ')'; }
+  function zoomClose(now) {
+    const z = zoom;
+    if (!z) return false;
+    const done = function () { clearTimeout(z.timer); z.el.remove(); z.src.style.visibility = ''; if (zoom === z) zoom = null; };
+    if (now) { done(); return true; }
+    if (z.closing) return true;
+    z.closing = true;
+    z.el.classList.remove('is-on');
+    z.cv.style.transform = zoomFrom(z.src.getBoundingClientRect(), z.left, z.top, z.w);
+    z.timer = setTimeout(done, ZOOM_MS);
+    return true;
+  }
+  function zoomOpen(src, draw, cx) {
+    if (zoom) return;
+    const vw = window.innerWidth, max = window.matchMedia('(min-width: 481px)').matches ? 340 : window.matchMedia('(min-width: 412px)').matches ? 300 : 245;
+    const w = Math.min(vw - 32, max), el = document.createElement('div'), cv = document.createElement('canvas');
+    el.className = 'jl-zoom';
+    el.setAttribute('data-sfx', 'none');
+    el.appendChild(cv);
+    draw(cv, src.dataset.c, w);   // 큰 크기로 새로 그림(작은 그림을 늘리면 흐려짐)
+    const h = w * VoicingCanvas.BASE_H / VoicingCanvas.BASE_W, left = vw / 2 - cx * w, top = (window.innerHeight - h) / 2;   // 지판 가운데 = 화면 가운데
+    cv.style.left = left + 'px';
+    cv.style.top = top + 'px';
+    cv.style.transform = zoomFrom(src.getBoundingClientRect(), left, top, w);
+    const z = zoom = { el: el, cv: cv, src: src, left: left, top: top, w: w, at: Date.now(), closing: false, timer: 0 };
+    el.addEventListener('click', function (e) { e.stopPropagation(); if (Date.now() - z.at >= ZOOM_MS) zoomClose(); });   // 커지는 중의 연타는 무시
+    document.body.appendChild(el);
+    src.style.visibility = 'hidden';   // 그 그림이 옮겨 간 것처럼
+    void cv.offsetWidth;
+    el.classList.add('is-on');
+    cv.style.transform = 'none';
+    zoomHintSeen = true;
+    document.querySelectorAll('.jl-zoom-hint').forEach(function (n) { n.classList.add('is-seen'); });
+  }
+  // 노드가 build에서 부름 — trio = 다이어그램 줄(.n5-trio), draw(canvas, 코드 id, 폭) = 그 노드의 그리기(점·손가락 번호 포함), cx = 캔버스 폭에서 지판 가운데 비율
+  function zoomable(trio, draw, cx) {
+    if (!trio) return;
+    const hint = document.createElement('span');
+    hint.className = 'jl-zoom-hint' + (zoomHintSeen ? ' is-seen' : '');
+    hint.textContent = '코드를 터치하면 크게 볼 수 있어요';
+    trio.parentNode.appendChild(hint);
+    trio.classList.add('jl-zoomable');
+    trio.addEventListener('click', function (e) {
+      const c = e.target.closest('.n5-tc');
+      if (!c) return;
+      e.stopPropagation();   // 화면 터치(문구 당기기·멈춤 풀기)로 이어지지 않게
+      zoomOpen(c.querySelector('canvas'), draw, cx);
+    });
+  }
+  window.addEventListener('resize', function () { zoomClose(true); });
+
   function nodeCut() {
+    zoomClose(true);
     const lec = LECTURES[L.ch];
     if (lec && lec.onCut) { try { lec.onCut(); } catch (e) { console.error('[journey-lesson] onCut 오류', e); } }
   }
@@ -434,19 +567,19 @@
   // target 직전의 화면을 만든 뒤, target부터 평소처럼 재생. 앞 단계는 모두 마이크로태스크로 끝나서 중간 화면이 그려지지 않음.
   // done: target(페이즈의 마지막 단계)까지 빨리 돌려 그 페이즈를 다 들은 상태로 멈춤 — 게이지 100%, > 를 기다림(이전 페이즈로 돌아갈 때)
   async function seek(target, done, fresh) {
-    if (!L.open || L.seeking || !canReach(target)) return;
+    if (!L.open || seeking() || !canReach(target)) return;
     const lec = LECTURES[L.ch], stage = $('combo-v2-lec-stage');
     let g = 0, k = 0;
     lec.groups.forEach(function (ids, gi) { const j = ids.indexOf(target); if (j >= 0) { g = gi; k = j; } });
     if (!fresh) phaseFadeCancel();   // fresh(페이즈를 넘어가는 중)면 무대를 숨긴 채 다시 만들고 아래에서 서서히 나타냄
     halt();
     const tok = L.tok;
-    L.seeking = true;
+    L.mode = 'blank';   // 무대 다시 만드는 동안(시계는 실제)
     pbarNav();
     stage.innerHTML = '';
     stage.classList.remove('is-ch2', 'is-ch3', 'is-ch4', 'is-ch5', 'is-ch6', 'is-ch7', 'is-ch8', 'is-ch9');
     buildFor(L.ch);
-    L.skipping = true;
+    L.mode = 'seek';   // 앞 칸들을 가상 시간으로
     L.vnow = Date.now();
     stage.classList.add('is-skip');
     for (let i = 0; i < target + (done ? 1 : 0) && tok === L.tok; i++) {
@@ -464,8 +597,8 @@
         qEl.textContent = '';
       }
     }
-    L.seeking = false;
     if (tok !== L.tok) return;   // 빨리 돌리는 사이 닫힘·다른 이동
+    L.mode = 'group';   // 이동 잠금은 풀고, 남은 예약은 아래 endSkip이 마저 실행
     endSkip();
     clearDelays();
     if (fresh) {
@@ -486,6 +619,7 @@
   }
   // 묶음이 끝난 뒤 다음 묶음으로("다음" 버튼·진행 바 > 공용). 마지막 묶음이면 완료
   function advance() {
+    userResume();
     setNext(true);   // 누르는 즉시 비활성 — 다음 묶음이 끝날 때까지 다시 켜질 수 없음
     const lec = LECTURES[L.ch], ids = lec.groups[L.group], k = ids.indexOf(L.step), lastStep = k < 0 || k >= ids.length - 1;
     if (lastStep && L.group >= lec.groups.length - 1) { finish(); return; }   // 마지막 페이즈의 마지막 단계에서 → 완료
@@ -541,7 +675,7 @@
   }
   function crossPhase(target) {
     const qEl = $('combo-v2-lec-text');
-    L.seeking = true;   // 빈 화면 동안 진행 바 잠금(곧바로 seek가 이어받음) — 닫히면 close()가 풀어 줌
+    L.mode = 'blank';   // 빈 화면 동안 진행 바 잠금(곧바로 seek가 이어받음) — 닫히면 close()가 풀어 줌
     qEl.classList.remove('test-question--in');
     qEl.textContent = '';
     $('combo-v2-lec-stage').innerHTML = '';
@@ -552,7 +686,7 @@
     pbarDivs(0);
     pbarNav();
     later(function () {
-      L.seeking = false;
+      L.mode = 'play';
       seek(target, false, true);
     }, PHASE_BLANK_MS);
   }
@@ -575,8 +709,9 @@
   function close(hard) {
     L.tok++;
     L.gen++;
+    L.queued = null;
+    L.mode = 'play';   // 빨리 돌리던 중 닫혀도 이동 잠금이 남지 않게(남으면 다음에 열 때 진행 바가 계속 막힘)
     L.phaseStart = false;
-    L.ready = false;
     L.autoNext = false;
     clearInterval(L.watch);
     L.watch = null;
@@ -584,8 +719,6 @@
     L.timers = [];
     L.fs.clear();
     L.pend.clear();
-    L.skipping = false;
-    L.seeking = false;   // 빨리 돌리던 중 닫히면 그 루프는 영영 안 끝나므로(예약·안전 타이머가 지워짐) 여기서 풀어 둠 — 안 풀면 다음에 열 때 진행 바가 계속 막힘
     L.rewatch = false;
     L.anims.forEach(function (a) { try { a.cancel(); } catch (e) {} });
     L.anims = [];
@@ -603,8 +736,9 @@
     L.sounded = false;
     L.pianoUsed = false;
     nodeCut();
-    if (L.paused) lecAudioClock(true);   // 일시정지 중 닫혀도(뒤로가기 확인 등) 멈춰 둔 오디오 시계·상태가 남지 않게
-    L.paused = false;
+    if (held()) lecAudioClock(true);   // 일시정지 중 닫혀도(뒤로가기 확인 등) 멈춰 둔 오디오 시계·상태가 남지 않게
+    L.holds.clear();
+    setPlayBtn();
     L.pausedAnims = [];
     const was = L.open;
     L.open = false;
@@ -658,10 +792,11 @@
 
   // 이미 수강 완료한 강의에서 화면을 터치하면(진행 바 챕터는 > 화살표 — 이미 끝까지 들은 단계도 허용) 지금 단계의 남은 연출을 바로 끝냄 — 예약된 콜백은 원래 시각 순서대로 기다림 없이 실행,
   // 새로 만드는 애니메이션은 길이 0·CSS 전환은 끔(.is-skip), 소리는 하드컷. 이 단계가 끝나면 다음 단계는 평소 속도(playAt이 해제). 묶음의 마지막 단계면 "다음"이 켜짐
-  function skipGroup() {
-    if (!L.open || !(L.rewatch || L.step <= L.heard) || stepLocked() || L.skipping || L.ready || L.group < 0 || L.seeking) return false;
-    L.skipping = true;
-    L.pbarJump = true;   // 진행 바: 다음 단계는 칸 시작으로 바로 맞춤(이어서 차면 건너뛴 몫까지 천천히 채우게 됨)
+  function skipGroup(line) {
+    if (!line && (!L.open || !(L.rewatch || L.step <= L.heard) || stepLocked() || fast() || ready() || L.group < 0 || seeking())) return false;   // line: 화면 터치 문구 건너뛰기(skipLine이 조건을 이미 확인)
+    L.mode = line ? 'line' : 'group';
+    if (line) { L.lineT0 = Date.now(); L.lineRan = 0; }
+    if (!line) L.pbarJump = true;   // 진행 바: 다음 단계는 칸 시작으로 바로 맞춤(이어서 차면 건너뛴 몫까지 천천히 채우게 됨). 문구 건너뛰기는 칸 안이라 해당 없음
     L.vnow = Date.now();
     $('combo-v2-lec-stage').classList.add('is-skip');
     // 소리는 하드컷 — 연출이 시작될 때 이미 뒤의 소리까지 예약해 두므로 페이드(stop)로는 예약된 소리가 남음
@@ -670,7 +805,7 @@
       if (L.pianoUsed) GuitarAudio.resetPiano();
     }
     releaseTrim(true);
-    nodeCut();
+    if (!line) nodeCut();   // 문구 당기기는 칸 안의 일 — 노드가 따로 돌리는 반주·연습 루프는 살려 둠(칸 이동·칸 건너뛰기만 노드 정리)
     L.pend.forEach(function (r) { if (r.id > 0) clearTimeout(r.id); });   // 실제 타이머는 끄고 가상 시각 목록으로만 실행
     // 아직 진행 중인 애니메이션만 끝냄 — 이미 취소(idle)·종료된 것에 finish()를 부르면 되살아나고, 글자 교체·굴러 바뀜의 '사라지는' 애니메이션(fill: both, 투명 상태로 끝남)이
     // 다시 적용돼 앞서 바뀐 글자·음(C·G 이름, E 음 등)이 투명한 채 남음. 이미 끝난 것의 onfinish도 다시 부르지 않음(글자를 옛 값으로 되돌림)
@@ -685,10 +820,11 @@
   }
   // 예약 목록(pend)에서 가장 이른 것부터 하나씩 실행하고, 그 결과로 이어지는 약속(then)이 새 예약을 만들 시간을 준 뒤 다음으로 — 새 예약도 가상 시각에 끼어들어
   // 원래 연출 시각 순서가 그대로 지켜짐(한꺼번에 0ms로 밀어 넣으면 나중에 생긴 예약이 먼저 예약된 것 뒤로 밀려 순서가 뒤바뀜)
-  function nextRec() { let b = null; L.pend.forEach(function (r) { if (!b || r.at < b.at) b = r; }); return b; }
+  function nextRec() { return L.pend.min(); }   // 힙 맨 위 = 가장 이른 예약(같은 시각이면 먼저 넣은 것) — O(log n)
   // 건너뛰기 종료 — 해제하기 전에 남은 예약(앞 단계의 마무리 표시 등)을 시각 순서대로 모두 실행. 하나라도 빠지면 그 표시가 영영 안 나타남
   function endSkip() {
-    if (!L.skipping) return;
+    if (L.mode === 'line') { stopLineSkip(); return; }
+    if (!fast()) return;
     for (let g = 0; g < 5000; g++) {
       const r = nextRec();
       if (!r) break;
@@ -696,7 +832,7 @@
       L.vnow = Math.max(L.vnow, r.at);
       try { r.fn(); } catch (e) { console.error('[combo-lecture] skip 오류', e); }
     }
-    L.skipping = false;
+    L.mode = 'play';
     $('combo-v2-lec-stage').classList.remove('is-skip');
     // 동요 단계가 시작되기 전에 건너뛰면(또는 seek로 빨리 돌리면) 소리 없이 기타 출력만 줄여 둔 채 끝남 — 하드컷(panic)이 없어 스스로 안 돌아오므로 직접 되돌림
     if (L.trimmed) { L.trimmed = false; if (typeof GuitarAudio !== 'undefined') GuitarAudio.setOutputTrim(1); }
@@ -708,50 +844,122 @@
     const flush = async function () { for (let k = 0; k < 8; k++) await null; };
     try {
       await null;   // later()가 부른 경우 호출한 쪽 코드가 끝난 뒤에 시작
-      for (let guard = 0; guard < 20000 && L.skipping && tok === L.tok; guard++) {
+      for (let guard = 0; guard < 20000 && fast() && tok === L.tok; guard++) {
         let r = nextRec();
-        if (!r) { await flush(); if (!L.skipping || tok !== L.tok) break; r = nextRec(); if (!r) break; }   // 기다리는 사이 빨리 돌리기가 끝났으면(seek가 endSkip 후 새 칸을 시작) 그 새 예약(문구 선행 1초 등)을 지금 실행하면 안 됨
+        if (!r) { await flush(); if (!fast() || tok !== L.tok) break; r = nextRec(); }
+        if (!r && L.mode === 'line') { await new Promise(function (res) { setTimeout(res, 0); }); if (!fast() || tok !== L.tok) break; r = nextRec(); }   // 문구 당기기: "알람 없음"을 확정하기 전에 작업 한 바퀴를 기다림 — 이어지는 약속이 여러 겹이라 8번으로는 새 알람이 아직 안 걸렸을 수 있음(브라우저가 마이크로태스크를 다 비운 뒤에야 다음 작업을 돌린다는 규칙)
+        if (!r) break;
+        if (L.mode === 'line' && r.at - L.lineT0 > LINE_SKIP_MAX_MS) { stopLineSkip(); break; }   // 시간 상한 — 다음 문구가 안 오는데(입력 대기 등) 반복 재생이 스스로 다시 예약하면 끝없이 당기게 됨. 이만큼 당겼으면 평소 속도로
+        if (L.mode === 'line') L.lineRan++;   // 기다리는 사이 빨리 돌리기가 끝났으면(seek가 endSkip 후 새 칸을 시작) 그 새 예약(문구 선행 1초 등)을 지금 실행하면 안 됨
         L.pend.delete(r.id);
         L.vnow = Math.max(L.vnow, r.at);
         try { r.fn(); } catch (e) { console.error('[combo-lecture] skip 오류', e); }
         await flush();
       }
     } finally { L.draining = false; }
-    if (L.skipping && tok === L.tok && L.pend.size) drainSkip();   // 마지막 확인 사이에 예약이 늘었으면 이어서
+    if (fast() && L.pend.size) drainSkip();   // 마지막 확인 사이에 예약이 늘었으면 이어서 — tok이 바뀌었어도(이 당기기 도중 이동이 시작됨) 새 이동의 예약을 당겨야 함.
+    //  2026-12-21 연타 검사로 발견: 문구 당기기가 작업 한 바퀴를 기다리는 사이 칸 터치(이동)가 끼어들면, 새 이동이 부른 drainSkip은 "이미 도는 중"이라 그냥 돌아가고
+    //  옛 당기기는 tok이 달라 이어 주지 않아 이동이 안전 시간(칸마다 20초)까지 멈춰 있었음 — 깨워 줄 쪽이 아무도 없는 '잃어버린 깨우기'
+    else if (L.mode === 'line' && tok === L.tok) stopLineSkip();          // 화면 터치 건너뛰기인데 더 당길 예약이 없음(입력 대기 등) — 건너뛰기 상태를 남겨 두지 않음
+  }
+  // ── 화면 터치 = 문구 하나 건너뛰기(속도감 개선 2026-12-18, 사용자 지정) ──
+  //  지금 문구의 남은 기다림·연출을 가상 시계로 당겨 실행하다가(skipGroup과 같은 방법) 다음 문구가 뜨는 순간(showCaption) 멈추고 평소 속도로 돌아감.
+  //  칸의 마지막 문구면 칸 끝까지(→ "다음"이 켜짐). 문구·시연을 하나씩 당길 뿐 건너뛰지는 않아 모든 문구를 반드시 거침. 처음 듣는 칸에도 됨.
+  //  하드컷: 지금 문구의 소리·예약된 음(맥락 전환 — CLAUDE.md 0-7). 입력 대기 칸(lock)·칸이 끝난 상태(ready)·이동 중·일시정지 중엔 안 됨
+  const LINE_SKIP_MAX_MS = 30000;   // 터치 한 번에 당길 수 있는 가상 시간의 상한(위 drainSkip)
+  const SKIP_MIN_SHOW_MS = 300;   // 문구가 뜬 뒤 이만큼은 지나야 터치 건너뛰기가 먹음 — 연타 두 번에 문구 두 개가 순식간에 지나가는 것 방지
+  function skipLine() {
+    if (!L.open || !hasPbar() || stepLocked() || fast() || ready() || L.group < 0 || seeking() || held()) return false;
+    if (Date.now() - (L.capAt || 0) < SKIP_MIN_SHOW_MS) return false;
+    return skipGroup(true);
+  }
+  // 건너뛰기를 멈추고 남은 가상 예약을 실제 타이머로 되돌림 — 남은 시간(at − 가상 시각)을 그대로 지켜 계속 재생 루프 등이 평소처럼 이어짐
+  function stopLineSkip() {
+    if (L.mode !== 'line') return;
+    pbarAdvance(Math.max(0, L.vnow - Date.now()));
+    L.clockOff += Math.max(0, L.vnow - Date.now());   // 당긴 시간만큼 강의 시계를 앞으로(clockNow — 반복 재생이 끊김 없이 이어짐)
+    L.mode = 'play';
+    // 당기는 동안 노드가 직접 예약한 기타·피아노 소리(엔진 strum을 거치지 않음)는 모두 지금 시각에 몰려 있음 → 한꺼번에 울리지 않게 하드컷. 다음 문구 소리는 문구 선행 뒤에 시작
+    if (L.lineRan && typeof GuitarAudio !== 'undefined') { GuitarAudio.panic(); if (L.pianoUsed) GuitarAudio.resetPiano(); }
+    $('combo-v2-lec-stage').classList.remove('is-skip');
+    const recs = [];   // 남은 예약 전부 — 건너뛰기 시작 때 실제 타이머는 모두 껐고(skipGroup), 그 뒤 예약은 가상이라 지금 살아 있는 타이머가 없음
+    L.pend.forEach(function (r) { recs.push(r); });
+    recs.forEach(function (r) {
+      L.pend.delete(r.id); r.tok = L.tok;
+      const left = Math.max(0, r.at - L.vnow);
+      if (held()) { r.id = --L.vid; r.at = Date.now() + left; r.left = left; L.pend.set(r.id, r); }   // 당기는 사이 앱이 숨겨졌으면(멈춤 이유) 타이머를 걸지 않고 남은 시간만 — 돌아오면 thaw가 검
+      else armLater(r, left);
+    });
+    if (L.trimmed) { L.trimmed = false; if (typeof GuitarAudio !== 'undefined') GuitarAudio.setOutputTrim(1); }
+    const q = L.queued;   // 당기는 순간 눌린 이동(이전·다음·칸 터치) — 이제 실행
+    L.queued = null;
+    if (q) Promise.resolve().then(q);
+  }
+  // 문구 아래에 줄 하나 덧붙이기(노드가 시연 뒤 안내를 더할 때 — 예 D20 '아래 지판으로 따라해보세요!'). 엔진 문구와 같이 터치 당기기의 브레이크 지점(2026-12-21)
+  //  예전엔 노드가 직접 DOM에 붙이고 "빨리 돌리는 중이면 생략"이라 터치하면 줄이 영영 안 나타났음. 이동·칸 당기기 중엔 지금처럼 생략(곧 다른 칸으로 바뀜)
+  function capLine(text) {
+    if (L.mode === 'line') stopLineSkip();
+    else if (fast()) return;
+    const cap = document.querySelector('#combo-v2-lec-text .lec-cap');
+    if (typeof I18N !== 'undefined' && I18N.t) text = I18N.t(text);
+    if (cap) cap.insertAdjacentHTML('beforeend', '\n<span class="lec-ln">' + text + '</span>');
+    L.capAt = Date.now();
   }
   // ── 이벤트 ──
+  // 화면 빈 곳 터치: 진행 바 챕터 = 문구 하나 건너뛰기(skipLine), 옛 방식 = 묶음 건너뛰기. 버튼·진행 바·누를 수 있는 무대 요소(노드가 .jl-tap 표시 또는 커서가 손가락)는 제외
+  function isTapTarget(t) {
+    if (!t || !t.closest) return false;
+    if (t.closest('button, a, input, select, textarea, [role="button"], .lec-pbar, .jl-tap')) return true;
+    // 강의 중 눌러 쓰는 무대 요소(2026-12-18 노드 전수 확인): 지판(…-neck — 음 누르기·자유 연주), 폼 고르기(…-sel), 노래 악보(…-sc — 마디 터치), 잼 화살표(…-jam), 코드 비교 줄(n7-cmp-row)
+    //  새 노드에서 눌러 쓰는 요소를 만들면 jl-tap 클래스를 붙일 것(안 붙이면 그 요소를 누를 때 문구 건너뛰기가 같이 일어남)
+    if (t.closest('#combo-v2-lec-stage [id$="-neck"], #combo-v2-lec-stage [id$="-sel"], #combo-v2-lec-stage [id$="-sc"], #combo-v2-lec-stage [id$="-jam"], #n7-cmp-row')) return true;
+    for (let el = t; el && el !== document.body; el = el.parentElement) {
+      try { if (getComputedStyle(el).cursor === 'pointer') return true; } catch (e) {}
+      if (el.id === 'combo-v2-lecture') break;
+    }
+    return false;
+  }
   $('combo-v2-lecture')?.addEventListener('click', function (e) {
-    if (e.target.closest && e.target.closest('button')) return;   // 버튼(다음·닫기)은 제외
-    if (hasPbar()) return;   // 진행 바 챕터는 화면 터치 건너뛰기 없음(진행 바로 이동)
-    skipGroup();
+    const t = e.target;
+    if (t && t.closest && t.closest('button, a, input, select, textarea, [role="button"], .lec-pbar')) return;   // 버튼·진행 바는 자기 일만(정지 버튼을 누른 클릭이 여기까지 올라와 곧바로 다시 재생되지 않게)
+    if (L.holds.has('user')) { userResume(); return; }   // 멈춘 상태에서 무대 어디를 누르든(지판 등 누르는 요소 포함) 다시 재생 — 멈춘 채 지판을 누르면 오디오 시계가 멈춰 소리가 안 남
+    if (isTapTarget(t)) return;   // 멈춘 상태에서 화면 터치 = 다시 재생(건너뛰지 않음)
+    if (hasPbar()) skipLine();
+    else skipGroup();
   });
   $('combo-v2-lec-next')?.addEventListener('click', function () {
     const btn = $('combo-v2-lec-next');
-    if (!L.open || !L.ready || btn.disabled) return;   // 묶음이 끝나 ready일 때만 눌림(버튼이 어떤 이유로 켜져 있어도 ready가 아니면 무시)
+    if (!L.open || !ready() || btn.disabled) return;   // 묶음이 끝나 ready일 때만 눌림(버튼이 어떤 이유로 켜져 있어도 ready가 아니면 무시)
     btn.blur();      // 포커스가 남아 버튼 모양이 활성처럼 보이는 것 방지
     advance();
   });
   // 진행 바 — 이전·다음 버튼과 칸 터치. 막힌 이동(아직 안 들은 단계 등)은 아무 일도 하지 않음. 이전·다음은 실제로 이동할 때 앱 공용 팝사운드(pop.mp3 — 주요 버튼 효과음과 같음)
   // 강의 소리(GuitarAudio)와 별개 경로(WebAudio _playSfx)라 이동 직후의 하드컷(panic)에 안 끊김
   function pbarPop() { try { if (typeof _playSfx === 'function') _playSfx('pop.mp3'); } catch (e) {} }
-  $('lec-pbar-prev')?.addEventListener('click', function () {
-    if (!hasPbar() || !L.open || L.seeking || L.group < 0 || (L.step <= 0 && !L.ready)) return;
+  $('lec-pbar-prev')?.addEventListener('click', function onPrev() {
+    if (L.mode === 'line') { L.queued = onPrev; return; }   // 문구 당기는 찰나에 누름 → 당기기가 끝나면 실행
+    if (!hasPbar() || !L.open || seeking() || L.group < 0 || (L.step <= 0 && !ready())) return;
     pbarPop();
-    if (L.ready) { seek(L.step); return; }   // 칸이 끝나 마커가 멈춘 상태 → 이전 칸이 아니라 지금 칸을 처음부터 다시
+    if (ready()) { seek(L.step); return; }   // 칸이 끝나 마커가 멈춘 상태 → 이전 칸이 아니라 지금 칸을 처음부터 다시
     const gs = LECTURES[L.ch].groups;
     if (L.step === gs[L.group][0]) { const pg = gs[L.group - 1]; seek(pg[pg.length - 1], true); }   // 페이즈 첫 단계 → 이전 페이즈를 다 들은 상태(게이지 100%)로
     else seek(L.step - 1);                                                                          // 페이즈 안 → 이전 단계 처음부터
   });
-  $('lec-pbar-next')?.addEventListener('click', function () {
-    if (!hasPbar() || !L.open || L.seeking || L.group < 0) return;
+  $('lec-pbar-next')?.addEventListener('click', function onNext() {
+    if (L.mode === 'line') { L.queued = onNext; return; }
+    if (!hasPbar() || !L.open || seeking() || L.group < 0) return;
     pbarPop();
     // 다음 버튼 = "다음 단계를 재생"하는 트리거 하나(들었든 안 들었든 같음). 멈춘 상태면 바로 다음 단계, 아직 재생 중인 단계(들은 단계·수강 완료)면 지금 단계를 즉시 끝내고 곧바로 다음 단계
-    if (L.ready) advance();
+    userResume();
+    if (ready()) advance();
     else { L.autoNext = !isLastCell(); if (!skipGroup()) L.autoNext = false; }   // 즉시 끝난 뒤 멈추지 않고 이어감(단계 끝 처리에서 autoNext를 보고 advance). 마지막 칸은 바로 완료하지 않고 끝난 채 멈춰 버튼이 "완료"로 바뀜
   });
   $('lec-pbar-segs')?.addEventListener('click', function (e) {
     const b = e.target.closest && e.target.closest('.lec-pbar-seg');
-    if (b && hasPbar()) seek(+b.dataset.step);
+    if (!b || !hasPbar()) return;
+    const st = +b.dataset.step;
+    if (L.mode === 'line') { L.queued = function () { seek(st); }; return; }
+    seek(st);
   });
   // 탑바 X / Android 뒤로가기(handleComboBack이 부름): 시작·완료 페이지는 바로 닫고, 강의 중이면 확인 모달(그동안 강의는 계속 진행). 처리했으면 true
   // 홈(여정 경로)으로 — 페이지 이동이라 pagehide가 오지만 이미 닫혀 있어 abort는 아무 일도 안 함(멱등)
@@ -783,7 +991,7 @@
     const nextBtn = $('combo-v2-clear-next'), homeBtn = $('combo-v2-clear-btn');
     const nx = nextStep(star);
     const props = function (action) {
-      return { action: action, next_type: nx ? nx.type : null, course_kind: new URLSearchParams(location.search).get('course'),
+      return { action: action, next_type: nx ? nx.type : null, course_kind: new URLSearchParams(location.search).get('course'), extra: typeof jnyExtraPage === 'function' && jnyExtraPage(),
         day: parseInt(new URLSearchParams(location.search).get('day'), 10) || null, quiz_k: star,
         boost: typeof jnyBoostOn === 'function' ? jnyBoostOn() : null };
     };
@@ -796,10 +1004,10 @@
     nextBtn.hidden = !nx;
     if (!nx) { nextBtn.onclick = null; return; }
     nextBtn.textContent = nx.type === 'quiz' ? '다음 퀴즈 풀기' : '다음 강의 듣기';
-    nextBtn.onclick = function () {
+    const go = function (url, isQuiz, action, noSfx) {   // url이 null이면 홈. noSfx = 모달 버튼이 이미 확인음을 냄
       const pro = typeof getPlan === 'function' && getPlan() === 'pro';
       const boost = typeof jnyBoostOn === 'function' && jnyBoostOn();
-      if (nx.type === 'quiz' && !pro && !boost && typeof _peakState !== 'undefined' && _peakState.loaded) {
+      if (url && isQuiz && !pro && !boost && typeof _peakState !== 'undefined' && _peakState.loaded && !(typeof _peakBadgeLoading !== 'undefined' && _peakBadgeLoading)) {   // 다시 받는 중이면 옛 숫자로 막지 않음
         const visible = (_peakState.balance || 0) + (typeof _peakRefundPending === 'function' ? _peakRefundPending() : 0);
         if (visible < 1) {   // 다음 퀴즈 첫 문제를 낼 피크가 없음 — 넘어가지 않고 부족 안내(퀴즈 안과 같은 앱 공용 완충 모달)
           if (typeof analytics !== 'undefined') analytics.track('journey_quiz_clear_action', props('next_short'));
@@ -807,11 +1015,15 @@
           return;
         }
       }
-      if (typeof _playConfirmSfx === 'function') _playConfirmSfx();
-      if (typeof analytics !== 'undefined') analytics.track('journey_quiz_clear_action', props('next'));
+      if (!noSfx && typeof _playConfirmSfx === 'function') _playConfirmSfx();
+      if (typeof analytics !== 'undefined') analytics.track('journey_quiz_clear_action', props(action || 'next'));
+      if (!url) { goHome(); return; }
       const shell = document.querySelector('.app-shell');
       if (shell) shell.classList.add('project-exit');
-      setTimeout(function () { location.href = nx.url; }, 260);
+      setTimeout(function () { location.href = url; }, 260);
+    };
+    nextBtn.onclick = function () {
+      go(nx.url, nx.type === 'quiz');
     };
   }
   // 마지막 단계의 "완료"(노드가 정한 이름 — 예: '퀴즈 시작!') — 강의를 닫고, 노드에 퀴즈(def.quiz)가 있으면 강의 본문이 내려간 뒤 퀴즈를 시작, 없으면 홈으로
@@ -819,20 +1031,25 @@
     const def = LECTURES[L.ch];
     close(true);   // 강의 → 퀴즈·홈 = 맥락 전환 → 하드컷(CLAUDE.md 0-7, 예전엔 페이드)
     // 설명 노드 완료 기록(노드 늘리기 2026-11-24) — 강의를 끝까지 들으면 퀴즈 노드 1이 열림(journey.js jnyLecDone). 다시듣기는 기록할 것 없음
-    if (typeof analytics !== 'undefined') analytics.track('journey_lecture_completed', { node_id: L.ch, course_kind: new URLSearchParams(location.search).get('course'), replay: !!(def && def.replay) });
-    if (def && !def.replay) { try { const o = JSON.parse(localStorage.getItem('jnyLecDone') || '{}') || {}; if (!o[L.ch]) { o[L.ch] = Date.now(); localStorage.setItem('jnyLecDone', JSON.stringify(o)); } } catch (e) {} }
+    if (typeof analytics !== 'undefined') analytics.track('journey_lecture_completed', { node_id: L.ch, course_kind: new URLSearchParams(location.search).get('course'), replay: !!(def && def.replay), extra: typeof jnyExtraPage === 'function' && jnyExtraPage() });
+    if (def && !def.replay) { try { const o = JSON.parse(localStorage.getItem(jnyKey('jnyLecDone')) || '{}') || {}; if (!o[L.ch]) { o[L.ch] = Date.now(); localStorage.setItem(jnyKey('jnyLecDone'), JSON.stringify(o)); } } catch (e) {} }
     if (def && typeof def.onDone === 'function') def.onDone();   // 퀴즈 없는 노드(D11 크로메틱 리듬): 강의를 끝까지 보면 노드 완료 기록
-    if (def && typeof def.quiz === 'function') setTimeout(function () { def.quiz(); }, LEC_SLIDE_MS);
-    else goHome();
+    const next = function () {
+      if (def && typeof def.quiz === 'function') setTimeout(function () { def.quiz(); }, LEC_SLIDE_MS);
+      else goHome();
+    };
+    if (typeof attendReport === 'function') attendReport('journey');
+    if (typeof attendGate === 'function') attendGate(next); else next();   // 퀴즈·홈으로 가기 직전에 출석
   }
   let quizBack = null;   // 퀴즈 중 X·뒤로가기 처리(노드 퀴즈가 setQuizBack으로 등록, 끝나면 null)
   // 탑바 X / Android 뒤로가기(#back-btn → shared.js handleNativeBack): 강의 중이면 확인 모달(그동안 강의는 계속 진행), 아니면 바로 홈으로
   window.journeyLessonBack = function () {
     if (typeof _playTap === 'function') _playTap();
+    if (zoomClose()) return;   // 확대 그림이 떠 있으면 뒤로가기 = 확대 닫기
     if (L.open) {
       if (typeof isLeavePracticeOpen === 'function' && isLeavePracticeOpen()) return;
       showLeavePracticeModal(function () {
-        if (typeof analytics !== 'undefined') analytics.track('journey_lecture_left', { node_id: L.ch, course_kind: new URLSearchParams(location.search).get('course'), step_index: L.step, step_total: (LECTURES[L.ch] && LECTURES[L.ch].steps.length) || null });
+        if (typeof analytics !== 'undefined') analytics.track('journey_lecture_left', { node_id: L.ch, course_kind: new URLSearchParams(location.search).get('course'), extra: typeof jnyExtraPage === 'function' && jnyExtraPage(), step_index: L.step, step_total: (LECTURES[L.ch] && LECTURES[L.ch].steps.length) || null });
         abort('back'); goHome();
       }, { title: '강의를 그만두시겠어요?', desc: '지금 나가면 강의를<br>처음부터 다시 봐야 해요.' });
       return;
@@ -858,9 +1075,17 @@
     if (!sec || typeof document.getAnimations !== 'function') return L.anims.slice();
     return document.getAnimations().filter(function (a) { const t = a.effect && a.effect.target; return t && sec.contains(t); });
   }
-  function pauseLecture() {
-    if (!L.open || L.paused) return;
-    L.paused = true;
+  // 멈춤 이유 넣기·빼기 — 이유가 0개 → 1개가 될 때만 얼리고(freeze), 1개 → 0개가 될 때만 풂(thaw). 이유가 겹쳐도(정지 버튼 + 앱 전환) 한 번씩만
+  function hold(reason) {
+    if (!L.open || L.holds.has(reason)) return;
+    L.holds.add(reason);
+    if (L.holds.size === 1) freeze();
+  }
+  function release(reason) {
+    if (!L.holds.delete(reason) || L.holds.size) return;
+    thaw();
+  }
+  function freeze() {
     const now = Date.now();
     L.pend.forEach(function (r) {   // 실제 타이머만(건너뛰기용 가상 예약은 id가 음수 — 그대로 둠)
       if (!(r.id > 0) || r.left != null) return;
@@ -876,9 +1101,27 @@
     L.pausedAnims.forEach(function (a) { try { a.pause(); } catch (e) {} });
     lecAudioClock(false);
   }
-  function resumeLecture() {
-    if (!L.paused) return;
-    L.paused = false;
+  // 일시정지 버튼(속도감 개선 2026-12-18, 사용자 지정): 유저가 집중할 곳을 스스로 정함 — 앱 전환 일시정지(freeze — 멈춤 이유 hold/release)를 그대로 써서 타이머·애니메이션·소리를 그 자리에 얼림.
+  //  유저가 멈춘 상태(userPaused)는 앱 전환에서 돌아와도 풀지 않음. 이동(다음·이전·칸 터치·화면 터치)·닫기는 먼저 풀고 진행
+  function setPlayBtn() {
+    const b = $('lec-pbar-play');
+    if (!b) return;
+    const u = L.holds.has('user');
+    b.classList.toggle('is-paused', u);
+    b.setAttribute('aria-label', u ? '재생' : '일시정지');
+    b.disabled = !L.open || seeking() || L.group < 0;
+  }
+  function userPause() {
+    if (!L.open || seeking() || fast() || L.holds.has('user')) return;   // 빨리 돌리는 중(이동·건너뛰기)엔 가상 예약이라 얼릴 수 없음 — 끝난 뒤 누르면 됨
+    hold('user');
+    setPlayBtn();
+  }
+  function userResume() {
+    if (!L.holds.has('user')) return;
+    release('user');   // 앱 전환으로도 멈춰 있으면(hidden) 그 이유가 남아 계속 멈춤 — 돌아올 때 풀림
+    setPlayBtn();
+  }
+  function thaw() {
     if (!L.open) { L.pausedAnims = []; return; }
     lecAudioClock(true);
     const recs = [];
@@ -901,8 +1144,12 @@
   }
   // 페이지 이탈(pagehide)은 그대로 처음 상태로 정리. 단 iOS는 앱을 백그라운드로 보낼 때도 pagehide가 오고 문서가 살아 있으므로(guitar-audio.js 복귀 처리 참고),
   // 이미 일시정지된 상태(앞서 visibilitychange로 숨겨짐)면 정리하지 않고 멈춘 채 둔다 — 실제로 페이지가 바뀌면 문서와 함께 타이머·소리도 사라짐
-  window.addEventListener('pagehide', function () { if (L.paused) return; abort('pagehide'); });
-  document.addEventListener('visibilitychange', function () { if (document.hidden) pauseLecture(); else resumeLecture(); });
+  window.addEventListener('pagehide', function () { if (held() || !L.open) return; L.leftByHide = true; abort('pagehide'); });
+  // 페이지 이동으로 강의를 정리한 뒤 브라우저가 이 페이지를 얼려 두었다가 뒤로가기로 되살리면(bfcache) 닫힌 빈 강의 화면이 남음 → 새로 불러 처음부터(나가면 처음부터 — 나가기 모달 안내와 같은 정책)
+  //  앱 전환으로 멈춰 둔 강의(iOS는 이때도 pagehide)는 정리하지 않았으므로 그대로 이어짐(visibilitychange가 멈춤 이유를 뺌)
+  window.addEventListener('pageshow', function (e) { if (e.persisted && L.leftByHide) location.reload(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden) { zoomClose(true); hold('hidden'); } else release('hidden'); });   // 유저가 멈춘 상태면('user'가 남음) 돌아와도 멈춘 채
+  $('lec-pbar-play')?.addEventListener('click', function () { if (L.holds.has('user')) userResume(); else userPause(); });
 
   // ── 노드 파일 연결 — 코스·일차 → journey-lessons/<파일>.js. 양쪽 코스의 같은 노드(D1 등)는 같은 파일을 가리킨다 ──
   const JL_NODE_FILES = {
@@ -916,9 +1163,17 @@
   function register(id, def) {
     // 진행 바 칸 길이 = 그 칸이 끝나기까지의 최소 시간(goGroup이 기다리는 것과 같은 식): 문구 최소 시간 / ms + 문구 선행 / 묶음은 구성 단계 합(est) + 문구 선행.
     //  연출(run)이 이보다 길면 노드가 ms로 알려 줘야 함 — 짧게 잡으면 마커가 칸 끝에서 먼저 멈춤(가상 시계 측정으로 확인)
-    if (!def.durs) def.durs = def.steps.map(function (st) { return Math.max(stepCapMs(st), (st.ms || 0) + CAPTION_LEAD_MS, st.est != null ? st.est + CAPTION_LEAD_MS : 0); });
+    //  ms가 있으면 그 칸의 실제 길이(연출 시작 기준, 가상 시계 측정값)를 그대로 — 엔진은 ms를 기다리지 않고 진행 바 칸 길이로만 씀(속도감 개선 2026-12-18)
+    //  표(journey-lesson-durs.js — 모든 여정·일차·추가 학습을 가상 시계로 잰 실제 길이, scripts/journey-durs-build.js로 생성)에 칸 수가 맞는 값이 있으면 그것을 씀. 없으면 식
+    const q0 = new URLSearchParams(location.search), tbl = (window.JNY_LESSON_DURS || {})[q0.get('course') + '|' + q0.get('day') + (q0.get('extra') === '1' ? '|x' : '')];
+    const useTbl = tbl && tbl.length === def.steps.length;
+    if (!def.durs) def.durs = def.steps.map(function (st, i) { return useTbl && tbl[i] > 0 ? tbl[i] : CAPTION_LEAD_MS + (st.ms != null ? st.ms : st.est != null ? st.est : 0); });   // 0 = 잴 수 없는 칸(입력 대기 등)
+    def.heardN = def.steps.length;   // 들은 칸 기록의 기준 칸 수 — 아래 다시듣기의 replayCut으로 잘리기 전 값(heardLoad·heardSave)
     LECTURES[id] = def;
     const q = new URLSearchParams(location.search);
+    // 추가 학습(extra=1)은 설명만(사용자 지정 2026-12-17) — 퀴즈·이어 풀기 없음, 퀴즈 안내 칸(replayCut부터)은 빼고 마지막 버튼 '완료' → 홈
+    const extra = typeof jnyExtraPage === 'function' && jnyExtraPage();
+    if (extra) { def.quiz = null; def.canResume = null; }
     const resume = q.get('replay') !== '1' && typeof def.canResume === 'function' && def.canResume();   // 하던 퀴즈(새로고침·앱 종료 뒤) — 강의를 건너뛰고 그 문제부터
     if ((q.get('quiz') === '1' || resume) && typeof def.quiz === 'function') { def.quiz(); return; }
     // DEV 빌드(APP_VERSION에 _dev — 모든 노드가 별 1로 채워져 홈에선 늘 '설명 다시듣기'로 들어옴): 칸 이동은 자유로 두되 퀴즈 안내 칸·'퀴즈 시작!'은 남겨
@@ -927,13 +1182,17 @@
     if (q.get('replay') === '1' && dev) def.replay = true;
     else if (q.get('replay') === '1') {   // 설명 다시듣기(홈 말풍선): 퀴즈로 넘어가지 않고 종료 → 홈. 노드가 replayCut을 주면 그 칸부터(퀴즈 안내 등)는 빼고 끝냄
       def.replay = true; def.quiz = null; def.doneLabel = '종료';
-      if (typeof def.replayCut === 'number') {
-        def.steps = def.steps.slice(0, def.replayCut);
-        def.groups = def.groups.map(function (g) { return g.filter(function (i) { return i < def.replayCut; }); }).filter(function (g) { return g.length; });
-        def.durs = def.durs.slice(0, def.replayCut);
-      }
+      cutAt(def, def.replayCut);
     }
+    if (extra) { cutAt(def, def.replayCut); if (!def.replay || dev) def.doneLabel = '완료'; }   // DEV는 다시듣기로 들어와도 def.replay만 켜고 '퀴즈 시작!'을 남기므로 추가 학습에선 '완료'로(퀴즈가 없음)
     open(id);
+  }
+  // 칸 n부터 잘라냄(퀴즈 안내 칸 빼기 — 설명 다시듣기·추가 학습). n이 없거나 이미 잘렸으면 그대로
+  function cutAt(def, n) {
+    if (typeof n !== 'number' || def.steps.length <= n) return;
+    def.steps = def.steps.slice(0, n);
+    def.groups = def.groups.map(function (g) { return g.filter(function (i) { return i < n; }); }).filter(function (g) { return g.length; });
+    def.durs = def.durs.slice(0, n);
   }
 
   // ── 퀴즈 출제 순서 — 같은 문제가 바로 다음에 나오지 않게(사용자 지정 2026-11-16, 전 노드 공통) ──
@@ -980,10 +1239,11 @@
   window.JourneyLesson = {
     noRepeat: noRepeat,
     // 풀 퀴즈 단계(1~3) — 지도의 퀴즈 노드 k로 들어오면 URL ?star=k(노드 늘리기 2026-11-24: 퀴즈 노드 1·2·3 = 별 1·2·3 퀴즈, 다시 풀기도 그 노드 난이도).
-    //  star가 없으면(설명 → 퀴즈 1, 이어 풀기) 예전처럼 다음 단계. 아직 안 열린 단계(딴 별 + 1 초과)는 받지 않음(dev 빌드도 같음 — 2026-11-25 전체 열림 폐기)
+    //  star가 없으면(설명 → 퀴즈 1, 이어 풀기) 예전처럼 다음 단계. 아직 안 열린 단계(딴 별 + 1 초과)는 받지 않음(dev 빌드는 2026-12-17부터 받음 — 지도 잠금 우회와 같이)
     quizStar: function (stars) {
       const s = parseInt(new URLSearchParams(location.search).get('star'), 10);
-      if (s >= 1 && s <= 3 && s <= stars + 1) return s;
+      const dev = typeof APP_VERSION !== 'undefined' && String(APP_VERSION).includes('_dev');   // ⚠ DEV ONLY(2026-12-17): 지도에서 고른 퀴즈 단계를 순서와 상관없이 그대로(잠금 우회)
+      if (s >= 1 && s <= 3 && (dev || s <= stars + 1)) return s;
       return Math.min(stars + 1, 3);
     },
     register: register,
@@ -991,23 +1251,35 @@
     clearNext: clearNext,   // 완주 화면 "다음 학습" 버튼 준비(showClear가 장면을 띄우기 직전에 부름)
     setQuizBack: function (fn) { quizBack = fn || null; },
     $: $, em: em, an: an, wait: wait, later: later, anim: anim, fx: fx, swap: swap, spin: spin, chainSteps: chainSteps,
+    zoomable: zoomable,
     strum: strum, note: note, piano: piano, audioT0: audioT0,
     // 동요 소리 균형(기타 출력 줄임 + 피아노 게인) — 칸이 끝나거나 이탈·건너뛰기에서 엔진이 기타 출력을 되돌림(releaseTrim). 피아노 게인은 샘플러가 새로 만들어질 때 기본값으로
-    songMix: function (trim, gain) { if (L.skipping || typeof GuitarAudio === 'undefined') return; GuitarAudio.setOutputTrim(trim); GuitarAudio.setPianoGain(gain); L.trimmed = true; },
+    songMix: function (trim, gain) { if (fast() || typeof GuitarAudio === 'undefined') return; GuitarAudio.setOutputTrim(trim); GuitarAudio.setPianoGain(gain); L.trimmed = true; },
     leadMs: function () { return LEAD_MS; },
-    skipping: function () { return L.skipping; },   // 빨리 돌리는 중(이동·건너뛰기) — 사용자 입력을 기다리는 단계는 이때 기다리지 않고 바로 끝내야 함   // 화면 연출을 소리와 맞추는 지연(소리 예약 지연 + lookAhead) — 강의를 열 때 갱신되므로 함수로
+    syncLead: function () { try { LEAD_MS = Math.round((AUDIO_LEAD_S + (Tone.getContext().lookAhead || 0)) * 1000); } catch (e) {} },   // 강의를 열지 않는 화면(연습)이 재생 전에 — open()과 같은 계산
+    skipping: function () { return L.mode === 'group' || L.mode === 'seek'; },   // 칸 이동·칸 건너뛰기 중만(노드가 반복·입력 대기를 끝냄). 화면 터치 문구 당기기('line')는 아님 — 반주·연습 루프가 이어져야 함(2026-12-21)
+    capLine: capLine,
+    now: clockNow,   // 노드의 박자 루프는 performance.now() 대신 이것을 씀(문구 당기기와 같은 시계)
+    _state: function () { return { mode: L.mode, holds: Array.from(L.holds), step: L.step, locked: stepLocked(), pend: L.pend.size, open: L.open, draining: L.draining, fs: L.fs.size, tok: L.tok }; },   // 검사 도구(scripts/journey-engine-sim.js)가 상태를 읽음 — 앱 동작에는 안 씀   // 빨리 돌리는 중(이동·건너뛰기) — 사용자 입력을 기다리는 단계는 이때 기다리지 않고 바로 끝내야 함   // 화면 연출을 소리와 맞추는 지연(소리 예약 지연 + lookAhead) — 강의를 열 때 갱신되므로 함수로
     EASE_IN: EASE_IN, EASE_OUT: EASE_OUT, FADE_MS: FADE_MS, CAPTION_LEAD_MS: CAPTION_LEAD_MS,
   };
 
   document.addEventListener('DOMContentLoaded', function () {
     const q = new URLSearchParams(location.search);
-    const file = (JL_NODE_FILES[q.get('course')] || {})[q.get('day')];
+    const course = q.get('course');
+    // 챌린지(여정 완료 뒤 전체 복습) — 일차가 없음, 강의 없이 바로 퀴즈(journey-lessons/challenge.js)
+    const practice = q.get('practice') && (course === 'comping' || course === 'soloing');   // 반복 연습(journey-lessons/practice.js) — 일차 없음
+    const file = practice ? 'practice' : q.get('challenge') === '1' ? (course === 'comping' || course === 'soloing' ? 'challenge' : '') : (JL_NODE_FILES[course] || {})[q.get('day')];
     if (window.lucide) lucide.createIcons();
     const shell = document.querySelector('.app-shell');
     if (shell) shell.classList.add('project-enter');
     const cover = $('page-cover');
     if (cover) requestAnimationFrame(function () { cover.classList.add('cover-out'); setTimeout(function () { cover.style.display = 'none'; }, 200); });
     if (!file) { console.warn('[journey-lesson] 노드 없음', q.toString()); return; }
+    if (file === 'challenge') {   // 챌린지는 그 여정을 전부 마친 뒤에만(지도 버튼과 같은 조건, dev 빌드는 열림) — 주소로 직접 들어온 경우 홈으로
+      const c = jnyCourseView(course).progressCount();
+      if (!jnyDev() && !(c.all > 0 && c.done >= c.all)) { location.replace('home.html'); return; }
+    }
     if (typeof jnyRefreshQuizRefund === 'function') jnyRefreshQuizRefund();   // 퀴즈 환급량(실험 그룹) — 홈을 거치지 않고 들어온 경우 대비(shared.js)
     const sc = document.createElement('script');
     sc.src = 'journey-lessons/' + file + '.js';
@@ -1015,3 +1287,6 @@
     document.body.appendChild(sc);
   });
 })();
+
+// 연습 시간 적립(이 페이지는 강의·퀴즈 전용)
+if (typeof startPracticeMeter === 'function') startPracticeMeter();

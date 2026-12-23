@@ -238,7 +238,13 @@ const I18N = (() => {
     document.addEventListener('DOMContentLoaded', () => _walk(document.documentElement));
   }
 
-  return { lang, t, add, addPairs, data, get missing() { return Array.from(missing); } };
+  // 노래 가사 — 글자(음절)가 음표와 1:1이라 원문 열쇠가 아니라 순번으로 바꿈(data.lyrics.<노래>). 없으면 한국어 글자 그대로
+  function syl(song, i, ch) {
+    const a = data.lyrics && data.lyrics[song];
+    return a && a[i] != null ? a[i] : ch;
+  }
+
+  return { lang, t, add, addPairs, syl, data, get missing() { return Array.from(missing); } };
 })();
 
 document.documentElement.lang = I18N.lang;

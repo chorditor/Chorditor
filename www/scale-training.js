@@ -157,7 +157,7 @@ function onScalePracticeTap(btn) {
   try { unlocked = sessionStorage.getItem(`scale_unlock_${card.dataset.key}_${parseInt(card.dataset.level, 10)}`) === '1'; } catch (e) {}
   // 확인 생략: Pro(소모 없음) / 이미 소모해 언락된 상태 / 잔액 부족이 확실할 때(바로 충전 모달로)
   const skip = unlocked || getPlan() === 'pro'
-    || (_peakState.loaded && _peakState.balance < SCALE_PRACTICE_PEAK_COST);
+    || (_peakState.loaded && !_peakBadgeLoading && _peakState.balance < SCALE_PRACTICE_PEAK_COST);   // 다시 받는 중이면 옛 숫자로 부족 판정하지 않음
   if (skip || SCALE_PRACTICE_PEAK_COST < PEAK_CONFIRM_MIN_COST) { _enterScalePractice(btn); return; }
   showLeavePracticeModal(() => _enterScalePractice(btn), {
     title: '연습을 시작할까요?',

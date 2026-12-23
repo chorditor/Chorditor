@@ -62,6 +62,7 @@ function parseChordNameToComponents(name) {
     ['sus4',   { triad: '',    seventh: '',   func: 'sus4' }],
     ['sus2',   { triad: '',    seventh: '',   func: 'sus2' }],
     ['add9',   { triad: '',    seventh: '',   func: 'add9' }],
+    ['5',      { triad: '',    seventh: '',   func: '5' }],   // 파워코드 C5 (1.5.3, editor.js와 같은 수정)
     ['m',      { triad: 'm',   seventh: '',   func: '' }],
     ['',       { triad: '',    seventh: '',   func: '' }],
   ];
@@ -77,7 +78,10 @@ function parseChordNameToComponents(name) {
   let tension = '';
   const tensionMatch = rest.match(/\(([^)]+)\)/);
   if (tensionMatch) {
-    tension = tensionMatch[1].split(',')[0].trim(); // 첫 번째 텐션만 적용
+    // 텐션 휠의 쌍(1.5.3)이면 쌍 전체, 아니면 첫 번째 텐션만 적용 (editor.js와 같은 수정)
+    const TENSION_PAIRS = ['9,13', '9,#11', '#11,13', 'b9,b13', '#9,b13', 'b9,13'];
+    const inner = tensionMatch[1].replace(/\s/g, '');
+    tension = TENSION_PAIRS.includes(inner) ? inner : tensionMatch[1].split(',')[0].trim();
     rest = rest.replace(tensionMatch[0], '');
   }
 

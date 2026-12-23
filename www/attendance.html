@@ -6,7 +6,7 @@
   <script src="i18n.js"></script>
   <meta name="color-scheme" content="light dark" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Chorditor - 오늘의 미션</title>
+  <title>Chorditor - 출석</title>
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
@@ -16,7 +16,7 @@
   <!-- 페이지 커버: 초기화 완료 전 화면 가림 -->
   <div id="page-cover"></div>
 
-  <!-- 일일 미션 + 출석 통합 페이지 (2026-10-31): 매일 첫 접속 때 뜨던 데일리미션 게이트를 대체. 뼈대는 style-guide.md §11 -->
+  <!-- 출석 페이지 (1.5.3, 2026-12-23): 달력·보충출석·출석 방법. 뼈대는 style-guide.md §11 -->
   <div class="app-shell" id="attendance-page">
 
     <!-- ── 뒤로가기/닫기 전용 (첫 접속 진입이면 JS가 아이콘을 X로 교체) ── -->
@@ -29,41 +29,62 @@
     <main class="cd-main" id="main-content">
 
       <header class="cd-head">
-        <div class="cd-title"><img src="image/calender.png" class="dm-title-icon" alt="">오늘의 미션</div>
-        <p class="dm-desc">4개 중 <span class="dm-desc-accent">2개</span>를 완료하면 <span class="dm-desc-accent">출석</span>해요!</p>
+        <div class="cd-title"><img src="image/calender.png" class="dm-title-icon" alt="">출석</div>
       </header>
 
       <section class="cd-body">
-        <!-- 미션 4개 — JS가 채움 -->
-        <ul class="dm-missions" id="dm-missions"></ul>
+        <!-- 연속 기록(불꽃) -->
+        <section class="att-hero">
+          <img src="image/boost_fire.png" alt="" class="att-fire att-fire--off" id="att-fire">
+          <h2 class="att-streak" id="att-streak">&nbsp;</h2>
+          <p class="att-status" id="attendance-status" hidden></p>   <!-- 연결 실패 때만 -->
+        </section>
 
-        <!-- 출석 진행바 + 보충출석 -->
-        <section class="dm-att">
-          <div class="dm-att-head">
-            <h2 class="dm-att-title" id="attendance-month"></h2>
+        <!-- 달력: 빠진 지난 날을 누르면 보충출석 -->
+        <section class="att-cal">
+          <div class="att-month">
+            <button type="button" id="att-prev" onclick="attMoveMonth(-1)" aria-label="이전 달" disabled><i data-lucide="chevron-left"></i></button>
+            <h2 id="attendance-month"></h2>
+            <button type="button" id="att-next" onclick="attMoveMonth(1)" aria-label="다음 달" disabled><i data-lucide="chevron-right"></i></button>
           </div>
-          <div class="attend-cal-grid dm-cal" id="attendance-cal-grid"></div>
-          <p class="dm-att-status" id="attendance-status"></p>
-          <div class="dm-makeup-row">
-            <button class="cd-btn cd-btn--brand cd-btn--auto-width" id="attendance-makeup-btn" onclick="attendanceMakeupClick()">
-              <span id="attendance-makeup-label">보충출석</span>
-              <span class="dm-makeup-count" id="attendance-makeup-count">3</span>
-            </button>
+          <div class="acal-grid" id="attendance-cal-grid"></div>
+        </section>
+
+        <!-- 내 기록 -->
+        <section class="att-rec">
+          <h2>내 기록</h2>
+          <div class="att-rec-row">
+            <div><img src="image/trophy.png" alt=""><b id="att-rec-best">–</b><span>최장 연속</span></div>
+            <div><img src="image/guitar.png" alt=""><b id="att-rec-time">–</b><span>연습 시간</span></div>
+            <div><img src="image/badge.png" alt=""><b id="att-rec-nodes">–</b><span>끝낸 여정 노드</span></div>
           </div>
-          <p class="dm-att-hint" id="dm-att-hint"></p>
+        </section>
+
+        <!-- 글로 된 정보는 전부 맨 아래에 -->
+        <section class="att-info">
+          <dl>
+            <div><dt>주간 연속</dt><dd id="att-weeks">–</dd></div>
+            <div><dt>이번 달 출석</dt><dd id="att-count">–</dd></div>
+            <div><dt>다음 상자까지</dt><dd id="att-next-box">–</dd></div>
+            <div><dt>남은 보충출석</dt><dd id="att-makeup">–</dd></div>
+          </dl>
+          <p>여정 노드 1개, 퀴즈 1회, 코드반주 5분 중 하나를 끝내면 출석이에요.</p>
+          <p>달력에서 빠진 날을 누르면 보충출석으로 채울 수 있어요.</p>
         </section>
       </section>
 
     </main>
   </div>
 
-  <!-- ── 모달: 이번 달 출석 25회 다 채웠을 때(보충출석 눌러도 더 안 오름) ── -->
-  <div class="modal-overlay hidden" id="attendance-full-modal-overlay" onclick="closeAttendanceFullModal()">
-    <div class="event-modal" onclick="event.stopPropagation()">
-      <div class="event-modal-icon"><img src="image/confetti.png" alt=""></div>
-      <h3 class="event-modal-title">이번 달 출석 완료!</h3>
-      <p class="event-modal-message">이번 달 출석을 모두 채웠어요.<br>다음 달에 새로 시작해요!</p>
-      <button class="event-modal-btn" onclick="closeAttendanceFullModal()">확인</button>
+  <!-- ── 모달: 보충출석 확인 ── -->
+  <div class="modal-overlay hidden" id="att-makeup-overlay" onclick="if(event.target===this)attCloseMakeup()">
+    <div class="cd-modal" id="att-makeup-modal">
+      <div class="cd-modal-title" id="att-makeup-title"></div>
+      <div class="cd-modal-desc" id="att-makeup-desc"></div>
+      <div class="cd-modal-actions">
+        <button type="button" class="cd-btn cd-btn--gray" onclick="attCloseMakeup()">취소</button>
+        <button type="button" class="cd-btn cd-btn--brand" onclick="attConfirmMakeup()">채우기</button>
+      </div>
     </div>
   </div>
 

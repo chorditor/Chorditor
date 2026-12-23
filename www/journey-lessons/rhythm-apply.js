@@ -9,6 +9,7 @@
 (function () {
   'use strict';
   const J = window.JourneyLesson, K = window.JQuizKit, B = K.board;
+  const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(코드반주 메인 유저 — 크로메틱(솔로 D3)을 안 배움 → 크로메틱 노드 도입에서 처음 설명, 여정 구조 개편 2026-12-17)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
   const DAY = (function () { const m = /[?&]day=(\d+)/.exec(location.search); return m ? +m[1] : 10; })();
   const PENTA = DAY !== 11;
@@ -26,8 +27,7 @@
     D: [[6, 10, 'D', 2, 1], [6, 12, 'E', 3, 3], [5, 10, 'G', 5, 1], [5, 12, 'A', 6, 3], [4, 10, 'C', 1, 1], [4, 12, 'D', 2, 3], [3, 9, 'E', 3, 1], [3, 12, 'G', 5, 4], [2, 10, 'A', 6, 1], [2, 13, 'C', 1, 4], [1, 10, 'D', 2, 1], [1, 12, 'E', 3, 3]],
   };
   const FORM_KEYS = ['G', 'C', 'A', 'E', 'D'];   // 많이 쓰는 G폼·C폼부터(사용자 지정)
-  const CHROMA = [];   // 크로메틱 — 1번줄 → 6번줄(솔로는 1·2번줄이 중심 — 사용자 지정 2026-11-24), 5~8프렛, 손가락 = 프렛 − 4
-  [1, 2, 3, 4, 5, 6].forEach(function (s) { [5, 6, 7, 8].forEach(function (f) { CHROMA.push([s, f, '', 0, f - 4]); }); });
+  const CHROMA = window.JnyRhythm.CHROMA;   // 크로메틱 음 목록 — 공용(journey-rhythm.js)
   function winOf(blk) {
     const fr = blk.map(function (n) { return n[1]; }), lo = Math.min.apply(null, fr), hi = Math.max.apply(null, fr);
     return { lo: lo - 1, cols: hi - lo + 3, minF: lo, maxF: hi, fade: true };
@@ -119,34 +119,19 @@
     if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();
     later(function () { if (gen === demoGen && loopOn) loopStart(); }, 500);
   }
-  // ── 끝없는 상하행(사용자 지정 2026-11-24 — 블럭을 계속 올라갔다 내려오기를 반복) ──
-  //  한 바퀴 = 맨 위·맨 아래 음을 한 번씩만(2n−2음: 펜타 22 · 크로메틱 46). 마디마다 4×sub음씩 이어 치면
-  //  lcm(한 바퀴, 한 마디 음 수)만큼 돌아야 마디 첫 음이 다시 맞음 → 타브 마디 수 = 펜타 11 · 크로메틱 23(리듬과 관계없이)
-  //  크로메틱은 줄 순서만 되돌아옴(줄마다 늘 1234 — 5678프렛): 1→6번줄 하행 후 5→1번줄 상행, 다시 2→6번줄 … (끝 줄은 되풀이하지 않음) = 한 바퀴 10줄 40음 → 2연음·4연음 5마디, 3연음 10마디(2연음은 두 마디씩 보이려고 10마디 루프 — barsOf)(사용자 지정 2026-11-24)
-  function cycleOf(b) {
-    if (PENTA) return b.concat(b.slice(1, -1).reverse());
-    const out = [];
-    [1, 2, 3, 4, 5, 6, 5, 4, 3, 2].forEach(function (st) { b.forEach(function (n) { if (n[0] === st) out.push(n); }); });
-    return out;
-  }
-  function gcd(a, b) { return b ? gcd(b, a % b) : a; }
-  //  마디 수가 홀수인데 한 화면이 두 마디면(2연음 — 펜타 11마디·크로메틱 5마디) 두 바퀴(22·10마디)를 한 루프로 — 마지막 화면이 한 마디로 줄지 않고 늘 두 마디씩(사용자 지정 2026-11-24, D10·D11)
-  function barsOf(sub) { const c = cycleOf(blk()).length, nb = c / gcd(c, 4 * sub); return nb % ppOf(sub) ? nb * 2 : nb; }
-  function ppOf(sub) { return sub >= 3 ? 1 : 2; }   // 한 화면 마디 수 — 3·4연음은 음이 많아 한 마디씩(두 자리 숫자가 겹치지 않게)
+  // 한 바퀴·마디 수·TAB 마디 = 공용(journey-rhythm.js, 반복 연습과 같이 씀)
+  const RHY = window.JnyRhythm;
+  function cycleOf(b) { return RHY.cycle(b, PENTA); }
+  function barsOf(sub) { return RHY.bars(cycleOf(blk()).length, sub); }
+  const ppOf = RHY.perPage;
   function perPage() { return ppOf(curSub); }
-  const TAB_D = { 1: 2, 2: 1, 3: 2 / 3, 4: 0.5 };   // 음 길이(8분음표 수) — 4·8·12(셋잇단)·16비트
   // 타브악보 병행 표기(사용자 지정 2026-11-24) — 지금 화면의 마디(들) + 리듬 기호 + 피킹 기호(다운·업 번갈아). 리듬이 없으면 비움
   function drawTab() {
     const el = $('n10s-tab');
     if (!el) return;
     tabLast = null;
     if (!curSub) { el.innerHTML = ''; return; }
-    const pp = perPage(), nb = barsOf(curSub), cyc = cycleOf(blk()), n = 4 * curSub, ms = [];
-    for (let m = tabPage * pp; m < Math.min(nb, tabPage * pp + pp); m++) {
-      const notes = [], rh = [];
-      for (let k = 0; k < n; k++) { const nt = cyc[(m * n + k) % cyc.length]; notes.push({ s: nt[0], f: nt[1] }); rh.push({ n: k, d: TAB_D[curSub], p: k % 2 ? 'U' : 'D' }); }
-      ms.push({ notes: notes, marks: [], rhythm: rh });
-    }
+    const pp = perPage(), ms = RHY.tabMeasures(cycleOf(blk()), curSub, tabPage);
     const w = size().w;
     el.innerHTML = TabRender.svg(ms, { width: ms.length < pp ? Math.round(w * 0.55) : w });   // 홀수 마디의 마지막 화면 = 한 마디만(폭도 반쯤)
   }
@@ -256,13 +241,18 @@
   ] : [
     // 크로메틱(D11) — 문구·구성 사용자 지정(2026-11-24). 퀴즈 없는 노드(마지막 칸 '완료' → 노드 완료 기록 → 홈)
     // P1 도입(무대 없음)
-    J.chainSteps([
+    J.chainSteps((EXTRA ? [   // 추가 노드: 크로메틱이 무엇인지 먼저(솔로 D3 tab-chromatic.js 칸 7과 같은 말)
+      { text: '이번 시간에는 ' + em('크로메틱') + '을 배워볼게요!', run: none },
+      { text: em('크로메틱') + '은 한 칸씩 빠짐없이\n차례로 치는 연습이에요', run: none },
+      { text: '5프렛부터 8프렛까지\n' + em('손가락 1, 2, 3, 4') + '를 하나씩 써요', run: none },
+    ] : [
       { text: '이번 시간에는 크로메틱을\n본격적으로 훈련해 볼게요!', run: none },
-      { text: '크로메틱은 손풀기 연습 정도로\n생각하는 경우가 많지만', run: none },
+    ]).concat([
+      { text: EXTRA ? '크로메틱은 단순한 손풀기처럼\n보이지만' : '크로메틱은 손풀기 연습 정도로\n생각하는 경우가 많지만', run: none },   // 추가 노드는 처음 배우는 크로메틱이라 '흔히 그렇게 생각한다'는 전제를 뺌
       { text: '크로메틱 연습을 통한 손가락의 감각이\n실제 연주에서 도움되는 경우가 많아요!', run: none },
       { text: '지금부터 기초적인\n크로메틱 훈련 루틴을 알려드릴게요!', run: none },
       { text: '꾸준히 반복적으로 연습해두면\n반드시 하길 잘했다는 순간이 올 거예요~!', run: none },
-    ]),
+    ])),
     // P2 S1 사전 주의사항 — 타브(2연음, 1번줄부터)를 먼저 띄움(리듬 이름은 아직 없음)
     J.chainSteps([
       { text: '기타 솔로연주는 주로 ' + em('1, 2번줄') + '이\n핵심이 되는 경우가 많아요', scene: 'n10s-main', enter: function () { setRh(2, true); }, run: mainOn },
@@ -275,11 +265,12 @@
     chRhStep(3, '마지막은 3연음 연습이에요!', '3연음의 피킹이 가장 헷갈릴 거예요\n끈기를 가지고 연습해주세요!'),
     // P5 마무리
     J.chainSteps([
-      { text: '고생하셨어요!\n크로메틱 연습부터는 조금 어려우셨죠?', scene: 'n10s-main', enter: function () { jamOn = false; setRh(0); }, run: none },
+      { text: EXTRA ? '고생하셨어요!\n크로메틱 연습은 조금 어려우셨죠?' : '고생하셨어요!\n크로메틱 연습부터는 조금 어려우셨죠?', scene: 'n10s-main', enter: function () { jamOn = false; setRh(0); }, run: none },
       { text: '지루한 연습이겠지만\n' + em('Ckey 반주') + '를 틀어놓고 연습하면', run: none },
       { text: '조금 덜 지루하게 연습할 수 있을 거예요!\n힘내세요!', run: none },
+    ].concat(EXTRA ? [] : [   // 추가 학습은 모든 노드가 설명만이라 '이번엔 퀴즈가 없다'는 안내를 뺌
       { text: '이번 학습엔 별도의 퀴즈가 없어요!\n가끔은 쉬어가는 것도 필요하죠~!', run: none },
-    ]),
+    ])),
   ];
   const groups = PENTA ? [[0], [1, 2], [3]] : [[0], [1, 2], [3], [4], [5]];
   // 칸 길이(ms) = 측정값(scripts/journey-lesson-timing.js)
@@ -371,8 +362,8 @@
   }
   // 퀴즈 없는 노드(D11)의 완료 기록 — 퀴즈 별 1과 같은 자리(jnyStars = 1, jnyDoneAt = 다음 노드 6시간 타이머 기준). 홈은 이 노드의 별을 그리지 않음(journey.js noQuiz)
   function markDone() {
-    try { const o = JSON.parse(localStorage.getItem('jnyStars') || '{}'); o[NODE_ID] = Math.max(o[NODE_ID] || 0, 1); localStorage.setItem('jnyStars', JSON.stringify(o)); } catch (e) {}
-    try { const t = JSON.parse(localStorage.getItem('jnyDoneAt') || '{}'); if (!t[NODE_ID]) { t[NODE_ID] = Date.now(); localStorage.setItem('jnyDoneAt', JSON.stringify(t)); } } catch (e) {}
+    try { const o = JSON.parse(localStorage.getItem(jnyKey('jnyStars')) || '{}'); o[NODE_ID] = Math.max(o[NODE_ID] || 0, 1); localStorage.setItem(jnyKey('jnyStars'), JSON.stringify(o)); } catch (e) {}
+    try { const t = JSON.parse(localStorage.getItem(jnyKey('jnyDoneAt')) || '{}'); if (!t[NODE_ID]) { t[NODE_ID] = Date.now(); localStorage.setItem(jnyKey('jnyDoneAt'), JSON.stringify(t)); } } catch (e) {}
   }
 
   J.register(NODE_ID, PENTA

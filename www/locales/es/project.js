@@ -89,3 +89,11 @@ I18N.add('es', {
       [/^(\d+)장 중 (\d+)장만 저장했어요\. 사진 접근 권한을 확인해 주세요\.$/, m => 'Solo se guardaron ' + m[2] + ' de ' + m[1] + ' páginas. Revisa el permiso de acceso a las fotos.'],
   ],
 });
+
+// ── 번역 누락 보강 (2026-12-22) ──
+I18N.add('es', {
+  exact: {
+    "가로 스크롤 모드": "Modo de desplazamiento horizontal",
+    "이 기기에서는 이미지 공유를 지원하지 않습니다.": "Este dispositivo no permite compartir imágenes.",
+  },
+});

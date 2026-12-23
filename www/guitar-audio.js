@@ -241,7 +241,8 @@ const GuitarAudio = (() => {
   //   absTime: Tone.now() 기준 절대 오디오 시각(초) — 드리프트 없는 정밀 스케줄용
   //   dur: 각 노트 길이(초). 지정 시 그 시간 뒤 페이드아웃(triggerAttackRelease). 미지정 시 무한 어택.
   //   releaseSec: release 엔벨로프 길이(초). 길게 주면 자연스러운 감쇄. 미지정 시 기본 유지.
-  function _doStrum(sampler, midis, interval, absTime, dur, releaseSec, velRange) {
+  // endAt(선택): 이 시각에 모든 줄을 한꺼번에 놓음(줄마다 치는 시각이 달라도 끝은 같음 — 코드가 바뀔 때 손으로 줄을 막는 것과 같음). 있으면 dur 대신 씀
+  function _doStrum(sampler, midis, interval, absTime, dur, releaseSec, velRange, endAt) {
     if (!sampler) return;
     const notes = midis.map(midiToName);
     const base = interval ?? 0.015;
@@ -262,13 +263,14 @@ const GuitarAudio = (() => {
       if (sampler.detune) sampler.detune.setValueAtTime(detune, t);
       // 새 음 감쇄
       if (releaseSec != null) sampler.release = releaseSec;
-      if (dur != null) sampler.triggerAttackRelease(note, dur, t, vel);
+      if (endAt != null) sampler.triggerAttackRelease(note, Math.max(0.02, endAt - t), t, vel);
+      else if (dur != null) sampler.triggerAttackRelease(note, dur, t, vel);
       else sampler.triggerAttack(note, t, vel);
     });
     return notes;
   }
 
-  function strumAt(midis, interval, absTime, dur, releaseSec, mode) {
+  function strumAt(midis, interval, absTime, dur, releaseSec, mode, endAt) {
     _run(() => {
       _restoreOutput();
       if (_releaseTimer) { clearTimeout(_releaseTimer); _releaseTimer = null; }
@@ -278,7 +280,7 @@ const GuitarAudio = (() => {
       const velRange = mode === 'acc' ? [0.7, 1.0]
                      : mode === 'weak' ? [0.4, 0.72]
                      : null;
-      const notes = _doStrum(_sampler, midis, interval, absTime, dur, releaseSec, velRange);
+      const notes = _doStrum(_sampler, midis, interval, absTime, dur, releaseSec, velRange, endAt);
       if (notes) _lastNotes = _lastNotes.concat(notes);
     });
   }
@@ -608,7 +610,7 @@ const GuitarAudio = (() => {
     _autoInit();
   }
 
-  async function resume() { await Tone.start(); }
+  async function resume() { await withAudioWakeTimeout(Tone.start()); }   // iOS 복귀 직후 응답이 안 오는 경우가 있어 shared.js 공용 3초 제한
 
   // 설정>사운드 슬라이더 실시간 조절용 — 재생 중인 소리에 즉시 반영(컴프레서 뒤 최종단)
   function setOutputVolume(v) {
@@ -634,7 +636,7 @@ const GuitarAudio = (() => {
     if (!externalCtx || typeof Tone === 'undefined') return;
     const toneCtx = new Tone.Context({ context: externalCtx, lookAhead: 0 });
     Tone.setContext(toneCtx);
-    await Tone.start();
+    await withAudioWakeTimeout(Tone.start());
     // 샘플러 재생성
     _ready = false;
     _tapDispose();

@@ -65,7 +65,7 @@ if (window.Capacitor?.getPlatform?.() === 'ios') {
 // ── 상수 ─────────────────────────────────────────────────────
 const SUPABASE_URL  ='https://jbvkygeksohlysyvaoab.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impidmt5Z2Vrc29obHlzeXZhb2FiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzOTk5NjgsImV4cCI6MjA5MTk3NTk2OH0.6RSgChy0Yq0H2TJpZPSoMKQ2V-OYfR0XzE1aJBBZkXI';
-const APP_VERSION   = '1.5.2';
+const APP_VERSION   = '1.5.3_pre1';
 const SUPABASE_STORAGE_KEY = 'sb-jbvkygeksohlysyvaoab-auth-token';
 
 // 이용약관/개인정보처리방침 버전 — 광고식별자 수집 항목 추가(2026-09) 시 1로 올림.
@@ -305,6 +305,7 @@ function isMobileOrTablet() {
 //   home.js / user_project.js 처럼 단계가 여러 겹인 페이지는 이 함수를 재정의한다
 //   (shared.js가 먼저 로드되므로 나중 선언이 이긴다).
 function handleNativeBack() {
+  if (typeof attendScreenBack === 'function' && attendScreenBack()) return;
   const btn = document.getElementById('back-btn');
   // getClientRects: position:fixed 버튼은 offsetParent가 null이라 판정에 못 쓴다
   if (btn && btn.getClientRects().length) {
@@ -854,11 +855,9 @@ const PEAK_AD_TESTING = false;
 const AD_DEBUG_ALERTS = false;
 // 광고 단위 ID는 플랫폼별로 다르다(AdMob에서 iOS 앱·Android 앱이 따로 등록됨).
 const AD_UNIT_IDS = (window.Capacitor?.getPlatform?.() === 'ios') ? {
-  mission_reward:      'ca-app-pub-3016297895973220/7254671386', // 데일리미션 2배 보상 (iOS)
   persona_promo_retry: 'ca-app-pub-3016297895973220/1633185754', // 승급시험 재도전 (iOS)
   peak_recharge:       'ca-app-pub-3016297895973220/7063099698', // 피크 완전소진 충전 (iOS)
 } : {
-  mission_reward:      'ca-app-pub-3016297895973220/6249417373', // 데일리미션 2배 보상
   persona_promo_retry: 'ca-app-pub-3016297895973220/8572328382', // 승급시험 재도전
   peak_recharge:       'ca-app-pub-3016297895973220/9420279694', // 피크 완전소진 충전
 };
@@ -962,7 +961,7 @@ function _preloadAllRewardedAds() {
   if (isAdFreeUser()) return; // Pro는 광고를 쓸 일이 없으므로 트래픽·메모리 낭비 방지
   _adRegisterListeners();
   const ids = [];
-  if (MS_AD_ENABLED) ids.push(AD_UNIT_IDS.mission_reward, AD_UNIT_IDS.persona_promo_retry);
+  if (MS_AD_ENABLED) ids.push(AD_UNIT_IDS.persona_promo_retry);
   if (PEAK_AD_ENABLED) ids.push(AD_UNIT_IDS.peak_recharge);
   if (!ids.some(id => !_adReady[id])) return;                 // 전부 앞 페이지가 받아둠
   const st = _adStateRead();
@@ -1102,6 +1101,7 @@ async function _peakGrantByAd() {
 // 훈련을 나가거나 클리어할 때 flushPendingRefund가 서버 refund_peak RPC로 한 번에 반영한다. 앱이 꺼져도 대기분이 남아 다음 로드 때 보낸다.
 const _PEAK_REFUND_PENDING_KEY = 'chorditor_peak_refund_pending';
 let _peakRefundFlushing = false;
+let _peakRefundInflight = null;   // 전송 중인 환급 — 잔액 조회(_peakFetch)가 끝나길 기다림
 
 function _peakRefundPending() {
   let n = 0;
@@ -1113,6 +1113,16 @@ function _peakRefundPendingSet(n) {
   try { localStorage.setItem(_PEAK_REFUND_PENDING_KEY, String(Math.max(0, n))); } catch (_) {}
 }
 
+// 보낸 환급 묶음 {id, n, source} — 보내기 전에 저장하고 답을 받으면 지움. 답을 못 받으면(화면 이동·끊김) 같은 번호로 다시 보내
+// 서버가 한 번만 반영(refund_peak_once). 묶음의 n개는 대기분에 들어 있지만 처리됐을 수 있어 퀴즈에서 쓰지 않음
+const _PEAK_REFUND_BATCH_KEY = 'chorditor_peak_refund_batch';
+function _peakRefundBatch() {
+  try { const o = JSON.parse(localStorage.getItem(_PEAK_REFUND_BATCH_KEY) || 'null'); return o && o.id && o.n > 0 ? o : null; } catch (_) { return null; }
+}
+function _peakRefundBatchSet(o) {
+  try { if (o) localStorage.setItem(_PEAK_REFUND_BATCH_KEY, JSON.stringify(o)); else localStorage.removeItem(_PEAK_REFUND_BATCH_KEY); } catch (_) {}
+}
+
 // 환급 대기분 추가 + 화면 숫자 즉시 반영. Pro는 소모가 없으니 환급도 없음(false)
 function addPendingRefund(amount) {
   if (getPlan() === 'pro') return false;
@@ -1121,18 +1131,20 @@ function addPendingRefund(amount) {
   return true;
 }
 
-// 서버(또는 DEV/비로그인 로컬)에 amount만큼 반영. 잔액 상태만 갱신하고 화면은 호출부가 그림(대기분 차감 전에 그리면 숫자가 두 번 보임).
+// 서버(또는 DEV/비로그인 로컬)에 묶음만큼 반영. 잔액 상태만 갱신하고 화면은 호출부가 그림(대기분 차감 전에 그리면 숫자가 두 번 보임).
 // true = 반영됨 / false = 반영 안 됨(로그인 상태 RPC 실패 — _peakGrantByAd와 같은 이유로 로컬 성공 처리하지 않음, 대기분을 남겨 다음에 다시 보냄)
-async function _sendPeakRefund(amount, source) {
+async function _sendPeakRefund(batch, source) {
+  const amount = batch.n;
   if (APP_VERSION.includes('_dev')) { // DEV 빌드는 소모를 안 하므로 서버·로컬 저장 없이 화면 잔액만 올림(환급 연출 확인용)
     _peakState = { ..._peakState, balance: (_peakState.balance || 0) + amount, loaded: true };
     return true;
   }
   const { token, userId } = getStoredAuth();
-  const r = await _peakRpc('refund_peak', { p_amount: amount });
+  const r = await _peakRpc('refund_peak_once', { p_id: batch.id, p_amount: amount });
   if (r && r.ok) {
     _peakState = { ..._peakState, balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
-    analytics.track('peak_refunded', { amount, balance_after: r.balance, training_type: source });
+    // amount = 서버가 실제로 준 수(환급 한도에 걸리면 requested보다 작음). 이미 반영된 묶음(duplicate)은 다시 기록하지 않음
+    if (!r.duplicate) analytics.track('peak_refunded', { amount: r.amount, requested: amount, balance_after: r.balance, training_type: source });
     return true;
   }
   if (!token || !userId) { // 비로그인 — consumePeak의 로컬 폴백과 짝
@@ -1142,7 +1154,7 @@ async function _sendPeakRefund(amount, source) {
     analytics.track('peak_refunded', { amount, balance_after: _peakState.balance, training_type: source });
     return true;
   }
-  console.warn('[Peak] refund_peak RPC 실패(로그인 상태) — 대기분 유지, 다음에 다시 전송');
+  console.warn('[Peak] refund_peak_once RPC 실패(로그인 상태) — 대기분·묶음 유지, 다음에 같은 번호로 다시 전송');
   return false;
 }
 
@@ -1150,15 +1162,69 @@ async function _sendPeakRefund(amount, source) {
 async function flushPendingRefund(source) {
   const n = _peakRefundPending();
   if (!n || _peakRefundFlushing) return;
-  if (getPlan() === 'pro') { _peakRefundPendingSet(0); renderPeakBadge(); return; } // 무료였다가 Pro가 된 경우 — 환급 불필요
+  if (getPlan() === 'pro') { _peakRefundPendingSet(0); _peakRefundBatchSet(null); renderPeakBadge(); return; } // 무료였다가 Pro가 된 경우 — 환급 불필요
   _peakRefundFlushing = true;
-  try {
-    if (await _sendPeakRefund(n, source)) _peakRefundPendingSet(_peakRefundPending() - n);
-  } finally {
-    _peakRefundFlushing = false;
-  }
+  _peakRefundInflight = (async () => {
+    try {
+      let batch = _peakRefundBatch();   // 답을 못 받은 묶음이 있으면 그것부터(같은 번호)
+      if (!batch) { batch = { id: _newRequestId(), n, source }; _peakRefundBatchSet(batch); }
+      if (await _sendPeakRefund(batch, batch.source || source)) {
+        _peakRefundPendingSet(_peakRefundPending() - batch.n);
+        _peakRefundBatchSet(null);
+      }
+    } finally {
+      _peakRefundFlushing = false;
+      _peakRefundInflight = null;
+    }
+  })();
+  await _peakRefundInflight;
   renderPeakBadge();
 }
+
+// ── 오디오 깨우기·복귀 처리 (앱 전체 공용) ──
+// iOS WebKit은 백그라운드에서 돌아온 뒤 ① resume()·Tone.start() 응답이 영영 오지 않거나 ② 상태는 'running'인데 소리가 안 나는 경우가 있다.
+// ① 깨우기를 기다리는 곳은 이 함수로 3초까지만 기다린다(못 깨워도 재생 흐름은 계속 진행 — 버튼이 먹통이 되지 않게).
+const AUDIO_WAKE_TIMEOUT_MS = 3000;
+function withAudioWakeTimeout(promise) {
+  return Promise.race([
+    Promise.resolve(promise).catch(() => {}),
+    new Promise(res => setTimeout(res, AUDIO_WAKE_TIMEOUT_MS)),
+  ]);
+}
+// ② 화면에 돌아오면 상태값을 믿지 않고 멈췄다가 0.25초 뒤 다시 켠다(외부에 보고된 우회법). iOS(앱·사파리)에서만 — 안드로이드는 보고된 문제가 없어 건드리지 않는다.
+//   대상: 페이지에서 만든 오디오 장치 전부(만드는 곳에서 registerAudioContext로 등록) + Tone 컨텍스트.
+//   이미 멈춤 상태인 장치는 강의 일시정지처럼 일부러 멈춘 것이라 건드리지 않는다(단, 이 처리가 멈춘 채 화면이 다시 숨겨진 장치는 다음 복귀 때 이어서 켠다).
+const _audioCtxs = new Set();
+function registerAudioContext(ctx) { if (ctx) _audioCtxs.add(ctx); return ctx; }
+const _AUDIO_REVIVE_DELAY_MS = 250;
+const _audioSuspendedByRevive = new Set();
+let _audioReviveTimer = null;
+function _isIOSDevice() {
+  if (_isIOSNative()) return true;
+  const ua = navigator.userAgent || '';
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);   // iPadOS 사파리는 Mac으로 표시됨
+}
+// 무음 스위치: iOS는 웹 오디오를 '주변음'으로 다뤄 무음 스위치를 켜면 앱 소리가 전부 꺼진다. '재생'으로 바꿔 볼륨 버튼으로만 조절되게 한다.
+//  대신 다른 앱에서 듣던 음악은 우리 소리가 나면 멈춘다(2026-12-17 사용자 결정, 네이티브 mixWithOthers 대신 웹 설정 선택). audioSession이 없는 환경은 그대로 둔다.
+try { if (navigator.audioSession && _isIOSDevice()) navigator.audioSession.type = 'playback'; } catch (e) {}
+function _reviveAudioOnReturn() {
+  if (document.hidden || _audioReviveTimer || !_isIOSDevice()) return;   // iOS는 복귀 때 visibilitychange·pageshow가 연달아 와서 진행 중이면 한 번만
+  const ctxs = new Set(_audioCtxs);
+  try { if (typeof Tone !== 'undefined') ctxs.add(Tone.getContext().rawContext); } catch (e) {}
+  const targets = [...ctxs].filter(c => c && c.state !== 'closed' && (c.state !== 'suspended' || _audioSuspendedByRevive.has(c)));
+  if (!targets.length) return;
+  targets.forEach(c => { _audioSuspendedByRevive.add(c); try { c.suspend().catch(() => {}); } catch (e) {} });
+  _audioReviveTimer = setTimeout(() => {
+    _audioReviveTimer = null;
+    if (document.hidden) return;   // 그사이 다시 나감 — 다음 복귀 때 이어서 켠다
+    targets.forEach(c => {
+      _audioSuspendedByRevive.delete(c);
+      if (c.state !== 'closed') { try { c.resume().catch(() => {}); } catch (e) {} }
+    });
+  }, _AUDIO_REVIVE_DELAY_MS);
+}
+document.addEventListener('visibilitychange', _reviveAudioOnReturn);
+window.addEventListener('pageshow', _reviveAudioOnReturn);
 
 // 효과음 프리로드 캐시 — 매번 new Audio()의 디스크 로드·디코드 지연 제거.
 // 프리로드 안 하면 첫 재생이 100ms+ 늦어 화면전환(페이지 이동)과 레이스로 소리가 잘림.
@@ -1174,7 +1240,7 @@ function _getSfxCtx() {
   if (_sfxCtx) return _sfxCtx;
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!AC) return null;
-  try { _sfxCtx = new AC(); } catch (e) { _sfxCtx = null; }
+  try { _sfxCtx = registerAudioContext(new AC()); } catch (e) { _sfxCtx = null; }
   return _sfxCtx;
 }
 document.addEventListener('pointerdown', () => { try { if (_sfxCtx && _sfxCtx.state !== 'running') _sfxCtx.resume(); } catch (e) {} }, { capture: true, passive: true });  // 오래 켜둔 뒤 효과음 무음 방지
@@ -1548,14 +1614,27 @@ function _localPeakSet(balance, peakbox_count) {
   localStorage.setItem(_PEAKBOX_FALLBACK_KEY, String(Math.max(0, peakbox_count)));
 }
 
-async function refreshPeakState() {
-  const r = await _peakRpc('get_peak_state');
-  if (r) {
-    _peakState = { balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
-  } else {
-    const local = _localPeakGet();
-    _peakState = { balance: local.balance, peakbox_count: local.peakbox_count, loaded: true };
+// 서버에서 피크를 받아 _peakState에 반영 — 조회는 이 함수 한 곳(화면은 부른 쪽이 그림). 받은 값을 돌려주고, 못 받으면 null.
+//  · 답을 못 받은 환급 묶음이 있으면 먼저 다시 보냄(서버엔 이미 반영됐을 수 있어 대기분까지 더하면 많게 보임)
+//  · 환급 전송 중이면 끝난 뒤에 조회(서버엔 반영됐는데 대기분을 아직 안 지워 두 번 더해 보이는 것 방지)
+//  · 기다리는 사이 다른 코드가 _peakState를 바꿨으면(객체가 달라짐: 소모·환급·상자 등) 늦게 온 값은 반영하지 않음
+//  · 로그인 상태에서 실패하면 지금 값 유지(기본값·기기값으로 바꾸지 않음). 비로그인만 기기 저장값 사용
+async function _peakFetch() {
+  if (_peakRefundInflight) await _peakRefundInflight.catch(() => {});
+  else if (_peakRefundBatch()) await flushPendingRefund('chord_combo').catch(() => {});
+  const before = _peakState;
+  let r = await _peakRpc('get_peak_state');
+  if (!r) {
+    if (getStoredAuth().token) return null;
+    const local = _localPeakGet();   // dev 폴백: 실제 타이머가 없어 남은 개수 × 30분으로 근사
+    r = { balance: local.balance, peakbox_count: local.peakbox_count, seconds_to_full: Math.max(0, PEAK_CAP - local.balance) * 30 * 60 };
   }
+  if (_peakState === before) _peakState = { balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
+  return r;
+}
+
+async function refreshPeakState() {
+  await _peakFetch();
   renderPeakBadge();
   renderPeakboxBadge();
   if (typeof _comboV2InQuiz === 'undefined' || !_comboV2InQuiz) flushPendingRefund('chord_combo');   // 앱이 꺼져서 못 보낸 환급 대기분(훈련 중엔 나갈 때 보냄)
@@ -1565,9 +1644,10 @@ async function refreshPeakState() {
 // 탑바 피크 칸 다시 받기(1.5.3) — 앱이 살아 있는 채로 피크충전 푸시를 눌렀거나, 60초 넘게 뒤에 있다가 돌아왔을 때.
 // 받는 동안 숫자 자리에 스피너(충전 전 옛 숫자를 보여 주지 않음). 기존 refreshPeakState는 그대로 두고 따로 둔다:
 //  - 받는 중엔 renderPeakBadge/renderPeakboxBadge가 숫자를 쓰지 않음(_peakBadgeLoading) → 끝나면 한 번 그림
-//  - 응답 전에 다른 코드가 _peakState를 바꿨으면(객체가 달라짐: 소모·환급·상자 등) 늦게 온 응답은 버림
-//  - 응답이 없으면(네트워크 실패) 지금 값 유지 — 로컬 폴백(기본 30) 값으로 바꾸지 않음
+//  - 조회·늦은 응답·실패 처리는 _peakFetch
+//  - 5초 안에 답이 없으면 스피너를 끝내고 지금 값(늦게 온 답은 도착하면 반영)
 //  - 받는 중엔 피크 칸 누르기 막음(상자 모달이 옛 상자 수로 열리지 않게), Pro는 아무것도 안 함
+const PEAK_RELOAD_WAIT_MS = 5000;
 let _peakBadgeLoading = false;
 let _peakBadgeReloadP = null;
 function _peakBadgeReload() {
@@ -1585,9 +1665,8 @@ function _peakBadgeReload() {
       if (item) item.style.pointerEvents = 'none';
     });
     try {
-      const before = _peakState;
-      const r = await _peakRpc('get_peak_state');
-      if (r && _peakState === before) _peakState = { balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
+      const fetching = _peakFetch().then(r => { if (r) { renderPeakBadge(); renderPeakboxBadge(); } });   // 늦게 오면 여기서 그림
+      await Promise.race([fetching, new Promise(res => setTimeout(res, PEAK_RELOAD_WAIT_MS))]);
     } catch (_) {
     } finally {
       _peakBadgeLoading = false;
@@ -1606,13 +1685,30 @@ function _peakBadgeReload() {
   })();
   return _peakBadgeReloadP;
 }
-// 60초 넘게 뒤에 있다가 돌아오면 피크 다시 받기(그사이 시간 충전·푸시 충전이 반영되게)
-let _peakHiddenAt = 0;
+// ── 앱 복귀(공용) ─────────────────────────────────────────────
+// "앱이 돌아왔다"를 여기서 한 번만 알아낸다. 화면 값이 낡는 곳은 onAppReturn으로 등록 — 인자 { awayMs: 나가 있던 시간, dayChanged: 그사이 KST 날짜가 바뀜 }.
+//  복귀 때 visibilitychange·pageshow가 겹쳐 와서, 나갈 때 남긴 기록을 먼저 지운 쪽만 실행한다. 얼마나 나가 있어야 갱신할지는 등록한 쪽이 정한다.
+const _returnFns = [];
+let _away = null;   // 나가 있는 동안만 { at, day }
+function onAppReturn(fn) { _returnFns.push(fn); }
+function _runAppReturn() {
+  if (document.hidden || !_away) return;
+  const away = _away;
+  _away = null;
+  const info = { awayMs: Date.now() - away.at, dayChanged: _kstToday() !== away.day };
+  _returnFns.forEach(fn => { try { fn(info); } catch (e) { console.error('복귀 처리 실패:', e); } });   // 하나가 실패해도 나머지는 실행
+  document.documentElement.classList.remove('is-away');   // 갱신(스피너 등)을 시작한 뒤에 가림 해제
+}
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { _peakHiddenAt = Date.now(); return; }
-  if (_peakHiddenAt && Date.now() - _peakHiddenAt > 60000 && getStoredAuth().token) _peakBadgeReload();
-  _peakHiddenAt = 0;
+  if (document.hidden) {
+    _away = { at: Date.now(), day: _kstToday() };
+    document.documentElement.classList.add('is-away');   // 낡으면 안 되는 값은 나가는 순간 가림(무엇을 가릴지는 style.css) — 돌아온 첫 화면에 옛 값이 안 보이게
+  } else _runAppReturn();
 });
+window.addEventListener('pageshow', _runAppReturn);
+
+// 60초 넘게 뒤에 있다가 돌아오면 피크 다시 받기(그사이 시간 충전·푸시 충전이 반영되게)
+onAppReturn(({ awayMs }) => { if (awayMs > 60000 && getStoredAuth().token) _peakBadgeReload(); });
 
 function renderPeakBadge() {
   if (_peakBadgeLoading) return;   // 다시 받는 중 — 스피너 유지(끝나면 _peakBadgeReload가 그림)
@@ -1669,14 +1765,16 @@ async function consumePeak(cost, source) {
 // ── 여정 퀴즈 — 답할 때 피크 소모(2026-11-27 사용자 지정) ──
 // 부족 안내(완충 모달)는 퀴즈 화면이 "보이는 피크 수(잔액 + 환급 대기분) 0 + 아직 안 낸 문제로 가는 버튼"일 때만 띄운다.
 // 그래서 이 함수는 어떤 경우에도 모달을 띄우지 않는다(완주·오답풀이 화면 위에 부족 모달이 뜨던 버그 방지).
-//  ① 환급 대기분이 있으면 거기서 먼저 뺀다(서버 호출 없음) → "서버 잔액 = 보이는 수 − 대기분"이 유지돼 서버 차감이 거절될 일이 없다
+//  ⓪ 서버 잔액이 모자라고 답을 못 받은 환급 묶음이 있으면 그것부터 다시 보냄
+//  ① 환급 대기분(보낸 묶음은 빼고)이 있으면 거기서 먼저 뺀다(서버 호출 없음) → "서버 잔액 = 보이는 수 − 대기분"이 유지돼 서버 차감이 거절될 일이 없다
 //  ② 대기분이 없을 때만 서버에서 차감. 보이는 숫자는 응답을 기다리지 않고 바로 1 내린다(다음 버튼 판정이 늘 화면 숫자와 같게)
 //  ③ 그래도 서버가 거절하면(다른 기기에서 써서 어긋남) 모달 없이 진행하고 기록만 남긴다
 async function consumePeakInQuiz(cost, source) {
   if (getPlan() === 'pro') return true;
-  const pend = _peakRefundPending();
-  if (pend >= cost && !_peakRefundFlushing) {   // 전송 중인 대기분은 건드리지 않음(전송 성공 뒤 대기분에서 빼는 값과 엇갈림)
-    _peakRefundPendingSet(pend - cost);
+  if ((_peakState.balance || 0) < cost && _peakRefundBatch()) await (_peakRefundInflight || flushPendingRefund(source)).catch(() => {});
+  const batch = _peakRefundBatch();
+  if (_peakRefundPending() - (batch ? batch.n : 0) >= cost) {   // 보낸 묶음은 건드리지 않음(답을 받으면 대기분에서 통째로 빠짐)
+    _peakRefundPendingSet(_peakRefundPending() - cost);
     renderPeakBadge();
     analytics.track('peak_consumed', { cost, from_pending: true, balance_after: _peakState.balance + _peakRefundPending(), training_type: source });
     return true;
@@ -1704,67 +1802,50 @@ async function consumePeakInQuiz(cost, source) {
   return local.balance >= cost;
 }
 
-// ── 2×2 관찰 실험(2026-11-27, supabase/experiment_refund_boost.sql) — 퀴즈 환급(+4/+3) × 부스트(7일/1일) ──
-// 서버 get_or_start_boost가 부스트를 처음 시작할 때 그룹을 배정하고 refund를 돌려줌 → 이 기기에 저장해 퀴즈가 읽음.
-// 홈(journey.js jnyFetchBoost)과 퀴즈 화면(journey-lesson.js)에서 부름. 값이 없으면(비로그인·첫 응답 전) 3
-// 2026-12-02: 환급은 별도 실험 refund_2026_12로 다시 배정 — +3 75% / +4 25%(supabase/experiment_refund_75_25_20261202.sql). 부스트 길이는 2×2 배정 그대로
-const JNY_QUIZ_REFUND_KEY = 'chorditor_quiz_refund';
-function jnyQuizRefund() {
-  let n = 3;
-  try { n = parseInt(localStorage.getItem(JNY_QUIZ_REFUND_KEY), 10); } catch (_) {}
-  return n >= 1 && n <= 4 ? n : 3;
+// ── 여정 퀴즈 피크 환급(2026-12-22 사용자 확정 — 환급·부스트 실험 종료) ──
+//  문제를 풀 때 1개 소모(전 유저 같음). 정답 5개마다 돌려주는 수는 환급할 때마다 뽑음: 80% = 4개, 20% = 3개.
+//  퀴즈 1회 분량을 한 번에 뽑아 qz.refunds에 두고 이어 풀기 기록(SESS_FIELDS)에 저장 — 껐다 켜도 같은 값
+const JNY_REFUND_EVERY = 5;          // 정답 이만큼마다 환급(노드·키트의 QZ_REFUND_EVERY와 같은 값)
+const JNY_REFUND_HIGH_RATE = 0.8;    // 4개를 돌려받을 확률
+function jnyQuizRefunds(qz) {
+  if (!Array.isArray(qz.refunds)) qz.refunds = Array.from({ length: Math.floor(qz.qs.length / JNY_REFUND_EVERY) }, () => (Math.random() < JNY_REFUND_HIGH_RATE ? 4 : 3));
+  return qz.refunds;
 }
-// 서버 응답 처리 — 환급량·부스트 시각 저장 + 처음 배정된 순간 experiment_assigned 한 번
-//  부스트 시각(종료·시작·가입·길이·시계 차)도 여기서 저장 — 홈(jnyFetchBoost)을 거치지 않고 퀴즈 화면에서 먼저 받은 경우에도
-//  퀴즈가 부스트 여부를 알 수 있게(2026-12-01 학습 부스트 무료화). 신규 가입 판단(시작 − 가입 < 24시간)에 가입 시각을 씀(없으면 '0' = 기존 배정 없음)
-function jnyApplyBoostResult(r) {
+function jnyQuizRefundAt(qz, k) { return jnyQuizRefunds(qz)[k] || 0; }   // k번째(0부터) 환급 개수
+function jnyQuizNetCost(qz) { return Math.max(0, qz.qs.length - jnyQuizRefunds(qz).reduce((a, b) => a + b, 0)); }   // 퀴즈 1회 최종 순소모
+// 서버 get_or_start_boost 응답 처리 — 학습 부스트 시각 저장. 홈(journey.js jnyFetchBoost)과 퀴즈 화면(journey-lesson.js)에서 부름
+//  홈을 거치지 않고 퀴즈 화면에서 먼저 받은 경우에도 퀴즈가 부스트 여부를 알 수 있게(2026-12-01 학습 부스트 무료화).
+//  신규 가입 판단(시작 − 가입 < 24시간)에 가입 시각을 씀(없으면 '0')
+//  sentAt = 요청을 보낸 시각. 답이 JNY_SKEW_MAX_RTT_MS 넘게 걸렸으면 시각 차는 저장하지 않음(앱이 뒤에 있다가 늦게 받으면 그 시간만큼 틀어짐)
+const JNY_SKEW_MAX_RTT_MS = 10000;
+function jnyApplyBoostResult(r, sentAt) {
   if (!r || !r.ok) return;
-  if (typeof r.refund === 'number') { try { localStorage.setItem(JNY_QUIZ_REFUND_KEY, String(r.refund)); } catch (_) {} }
   try {
     if (r.end) localStorage.setItem(JNY_BOOST_END_LS, String(r.end));
     if (typeof r.start === 'number') localStorage.setItem(JNY_BOOST_SRV_START_LS, String(r.start));
-    if (typeof r.start === 'number' && r.end) localStorage.setItem('chorditor_boost_days', String(Math.max(1, Math.round((r.end - r.start) / 86400000))));   // 부스트 길이(2×2 실험: 1일·7일)
-    if (typeof r.now === 'number') localStorage.setItem(JNY_SKEW_LS, String(r.now - Date.now()));
+    if (typeof r.start === 'number' && r.end) localStorage.setItem('chorditor_boost_days', String(Math.max(1, Math.round((r.end - r.start) / 86400000))));   // 부스트 길이(일)
+    if (typeof r.now === 'number' && Date.now() - sentAt <= JNY_SKEW_MAX_RTT_MS) localStorage.setItem(JNY_SKEW_LS, String(r.now - Date.now()));
     localStorage.setItem(JNY_BOOST_SIGNUP_LS, String(typeof r.signup_at === 'number' ? r.signup_at : 0));
-    localStorage.setItem(JNY_BOOST_GROUP_LS, r.group || '');   // 2×2 실험 그룹(A~D, 미배정이면 빈 값) — 안내 화면 이벤트에 같이 남김
     const uid = getStoredAuth().userId;
     if (uid) localStorage.setItem(JNY_BOOST_UID_LS, uid);       // 위 값들의 주인 계정 — 한 기기에서 계정을 바꾸면 새 응답 전까지 쓰지 않음(jnyBoostMine)
   } catch (_) {}
-  // 환급 실험(refund_2026_12)에 처음 배정된 순간 한 번
-  if (r.refund_assigned && r.refund_experiment && typeof analytics !== 'undefined') {
-    analytics.track('refund_assigned', {
-      experiment: r.refund_experiment, group: r.refund_group, refund: r.refund,
-      boost_group: r.group || null, boost_days: r.boost_days || null,
-      peak_visible: (_peakState.balance || 0) + _peakRefundPending(),
-      plan: getPlan(),
-    });
-  }
-  if (r.assigned && r.experiment && typeof analytics !== 'undefined') {
-    let cleared = 0;
-    try { const st = JSON.parse(localStorage.getItem('jnyStars') || '{}'); cleared = Object.keys(st).filter(k => st[k] >= 3).length; } catch (_) {}
-    analytics.track('experiment_assigned', {
-      experiment: r.experiment, group: r.group, refund: r.refund, boost_days: r.boost_days,
-      signup_at: r.signup_at ? new Date(r.signup_at).toISOString() : null,
-      peak_visible: (_peakState.balance || 0) + _peakRefundPending(),   // 배정 순간 화면 피크 수(잔액 + 환급 대기분)
-      nodes_cleared: cleared,                                          // 퀴즈 3까지 끝낸 노드 수(이 기기 기록)
-      plan: getPlan(),
-    });
-  }
 }
-// 여정 퀴즈 시작·이탈 이벤트(2026-11-27 실험 분석 — 이어 풀기율·중도 포기율). 공용 퀴즈 코드와 노드 파일이 같은 속성으로 남김
+// 여정 퀴즈 시작·이탈 이벤트(이어 풀기율·중도 포기율). 공용 퀴즈 코드와 노드 파일이 같은 속성으로 남김
 function jnyQuizTrack(name, nodeId, qz, extra) {
   if (typeof analytics === 'undefined' || !qz) return;
   analytics.track(name, Object.assign({
     node_id: nodeId, quiz_k: qz.star, phase: qz.phase, idx: qz.idx, done: qz.done,
-    total: qz.qs ? qz.qs.length : null, wrong: qz.wrong ? qz.wrong.length : 0, refund: jnyQuizRefund(),
-    boost: jnyQuizBoost(qz),   // 이 퀴즈가 부스트(무료) 퀴즈인가 — 시작 때 정한 값(2026-12-01). 실험 분석에서 무료·유료 퀴즈를 나눔
+    total: qz.qs ? qz.qs.length : null, wrong: qz.wrong ? qz.wrong.length : 0, refund_total: qz.qs ? jnyQuizRefunds(qz).reduce((a, b) => a + b, 0) : null,
+    boost: jnyQuizBoost(qz),   // 이 퀴즈가 부스트(무료) 퀴즈인가 — 시작 때 정한 값(2026-12-01). 분석에서 무료·유료 퀴즈를 나눔
     course_kind: new URLSearchParams(location.search).get('course'),
+    extra: jnyExtraPage(),   // 추가 노드(다른 여정 내용)에서 푼 퀴즈인가 — 여정 구조 개편 2026-12-17
   }, extra || {}));
 }
 // 퀴즈 화면 진입 때 — 홈을 거치지 않고 들어온 경우에도 서버 값으로 맞춤(dev·비로그인은 건너뜀)
 async function jnyRefreshQuizRefund() {
   if (APP_VERSION.includes('_dev')) return;
-  try { jnyApplyBoostResult(await _peakRpc('get_or_start_boost')); } catch (_) {}
+  const sentAt = Date.now();
+  try { jnyApplyBoostResult(await _peakRpc('get_or_start_boost'), sentAt); } catch (_) {}
 }
 
 // ── 학습 부스트 = 여정 무료(2026-12-01 사용자 지정) ──
@@ -1773,11 +1854,10 @@ async function jnyRefreshQuizRefund() {
 //  홈(journey.js)과 퀴즈 화면(journey-quiz-kit.js·노드 파일)이 같이 쓰므로 여기 둔다.
 const JNY_BOOST_END_LS = 'chorditor_boost_end';           // 서버 종료 시각(ms)
 const JNY_BOOST_SRV_START_LS = 'chorditor_boost_srv_start'; // 서버 시작 시각(ms)
-const JNY_BOOST_SIGNUP_LS = 'chorditor_boost_signup';      // 가입 시각(ms, 실험 배정 기록) — '0' = 알 수 없음/기존 배정 없음
+const JNY_BOOST_SIGNUP_LS = 'chorditor_boost_signup';      // 가입 시각(ms) — '0' = 알 수 없음/기존 배정 없음
 const JNY_BOOST_DEV_START_LS = 'chorditor_boost_start';    // dev 전용: 기기 기준 시작 시각
 const JNY_SKEW_LS = 'jnyClockSkew';                         // 서버 시각 − 기기 시각(ms) — journey.js JNY_SKEW_KEY와 같은 키
 const JNY_BOOST_UID_LS = 'chorditor_boost_uid';           // 위 값들을 받은 계정 id(1.5.0이 저장한 옛 값엔 없음)
-const JNY_BOOST_GROUP_LS = 'chorditor_boost_group';       // 2×2 실험 그룹(A~D)
 const JNY_BOOST_FREE_SINCE_LS = 'chorditor_boost_free_since';   // 이 기기에서 부스트 무료화 버전(1.5.1~)을 처음 연 시각 — 시작 안내 대상 판정(journey.js jnyBoostIntroDue)
 const JNY_BOOST_DEV_MS = 7 * 24 * 60 * 60 * 1000;
 try { if (!localStorage.getItem(JNY_BOOST_FREE_SINCE_LS)) localStorage.setItem(JNY_BOOST_FREE_SINCE_LS, String(Date.now())); } catch (_) {}   // 모든 페이지가 shared.js를 먼저 불러오므로 첫 실행 때 한 번 찍힘(가입·부스트 시작보다 먼저)
@@ -1834,12 +1914,17 @@ function jnyQuizBoost(qz) {
 // 어떤 경로로 나가든 저장하고, 마지막으로 답한 때(at)부터 24시간이 지나면 버린다(학습이 끊긴 것으로 봄).
 // 화면에 들어오기만 하고 답하지 않으면 at이 그대로라 기한이 늘지 않는다. at이 없는 옛 저장분도 버린다.
 const JNY_QUIZ_SESS_TTL_MS = 24 * 60 * 60 * 1000;
-function _jnyQuizSessKey(nodeId) { return 'jnyQuizSess:' + (getStoredAuth().userId || 'guest') + ':' + nodeId; }
+// 1.5.3: 과정별로 따로(공통 노드를 두 과정에서 각각 풀 수 있으므로) — jnyQuizSess:<계정>:<과정>:<노드>
+function _jnyQuizSessKey(nodeId) { return 'jnyQuizSess:' + (getStoredAuth().userId || 'guest') + ':' + jnyRecKind() + ':' + nodeId; }   // 추가 노드는 기록 공간이 따로(jnyRecKind)
 function jnyQuizSessWrite(nodeId, o) {
   try { localStorage.setItem(_jnyQuizSessKey(nodeId), JSON.stringify(o)); } catch (_) {}
 }
 function jnyQuizSessRead(nodeId) {
   try { localStorage.removeItem('jnyQuizSess:' + nodeId); localStorage.removeItem('jnyQuizSess'); } catch (_) {}   // 계정 구분 전 옛 열쇠(기한 정보 없음) 정리 — 'jnyQuizSess'는 노드 1(fretboard-reading)의 옛 열쇠
+  try {   // 과정 구분 전(1.5.2) 열쇠 jnyQuizSess:<계정>:<노드> — 업데이트 순간 풀던 퀴즈를 잃지 않게 지금 과정으로 한 번 옮김(별 단계가 안 맞으면 sessLoad가 버림)
+    const oldKey = 'jnyQuizSess:' + (getStoredAuth().userId || 'guest') + ':' + nodeId, old = localStorage.getItem(oldKey);
+    if (old !== null) { if (localStorage.getItem(_jnyQuizSessKey(nodeId)) === null) localStorage.setItem(_jnyQuizSessKey(nodeId), old); localStorage.removeItem(oldKey); }
+  } catch (_) {}
   try {
     const o = JSON.parse(localStorage.getItem(_jnyQuizSessKey(nodeId)) || 'null');
     if (!o) return null;
@@ -1849,6 +1934,346 @@ function jnyQuizSessRead(nodeId) {
 }
 function jnyQuizSessRemove(nodeId) {
   try { localStorage.removeItem(_jnyQuizSessKey(nodeId)); } catch (_) {}
+}
+
+// ── 챌린지 완주 횟수(2026-12-23) ──
+//  기기 기록 = jnyChal:<계정>:<여정> { srv: 서버에 있는 횟수, pend: [{ id, at }] 아직 서버 답을 못 받은 완주, news: 지도에서 아직 안 보여 준 증가의 직전 횟수 }.
+//  보이는 횟수 = srv + pend. 완주마다 고유 번호를 붙여 같은 완주를 다시 보내도 서버가 한 번만 센다. 서버 답을 받은 뒤에만 pend에서 뺀다.
+//  서버 = sync_journey_challenge(p_items [{ id, course, at }]) → { ok, counts: { comping, soloing } }. 함수가 아직 없으면 pend에 남아 있다가 생긴 뒤 올라감
+const JNY_CHAL_SEND_MAX = 100;
+function _jnyChalKey(course, uid) { return 'jnyChal:' + (uid || getStoredAuth().userId || 'guest') + ':' + course; }
+function _jnyChalRead(key) {
+  const o = _jnyMap(key);
+  return { srv: Math.max(0, Number(o.srv) || 0), pend: Array.isArray(o.pend) ? o.pend : [], news: typeof o.news === 'number' ? o.news : null };
+}
+function jnyChalCount(course) { const o = _jnyChalRead(_jnyChalKey(course)); return o.srv + o.pend.length; }
+function _newRequestId() {   // 서버가 같은 요청을 알아보는 번호(환급 묶음·챌린지 완주)
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+}
+// 완주 1번 기록 → 새 횟수. 서버 전송은 기다리지 않음(화면을 떠나면 다음에 다시 보냄)
+function jnyChalAdd(course) {
+  const key = _jnyChalKey(course), o = _jnyChalRead(key), before = o.srv + o.pend.length;
+  o.pend.push({ id: _newRequestId(), at: jnyNow() });
+  if (o.news === null) o.news = before;
+  _jnySetMap(key, o);
+  jnyChalSync();
+  return before + 1;
+}
+// 지도 연출용 — 보여 줄 증가가 있으면 직전 횟수(없으면 null). take = 보여 줬으니 지움
+function jnyChalNews(course, take) {
+  const key = _jnyChalKey(course), o = _jnyChalRead(key), prev = o.news;
+  if (take && prev !== null) { o.news = null; _jnySetMap(key, o); }
+  return prev;
+}
+// 서버와 맞춤 → 보이는 횟수가 바뀌었으면 true. 보낼 것도 없고 챌린지가 아직 안 열렸으면(여정 미완료) 요청하지 않음
+let _jnyChalSyncing = null;
+function jnyChalSync() {
+  if (_jnyChalSyncing) return _jnyChalSyncing;
+  _jnyChalSyncing = _jnyChalSyncRun().catch(() => false).finally(() => { _jnyChalSyncing = null; });
+  return _jnyChalSyncing;
+}
+async function _jnyChalSyncRun() {
+  const uid = getStoredAuth().userId;
+  if (jnyDev() || !uid || typeof _peakRpc !== 'function') return false;
+  const items = [];
+  let open = false;
+  JNY_KINDS.forEach(function (course) {
+    _jnyChalRead(_jnyChalKey(course, uid)).pend.forEach(function (x) { if (items.length < JNY_CHAL_SEND_MAX) items.push({ id: x.id, course: course, at: x.at }); });
+    const c = jnyCourseView(course).progressCount();
+    if (c.all > 0 && c.done >= c.all) open = true;
+  });
+  if (!items.length && !open) return false;
+  const r = await _peakRpc('sync_journey_challenge', { p_items: items });
+  if (!r || !r.ok || !r.counts) return false;
+  const sent = {};
+  items.forEach(function (x) { sent[x.id] = true; });
+  let changed = false;
+  JNY_KINDS.forEach(function (course) {
+    const key = _jnyChalKey(course, uid), o = _jnyChalRead(key), before = o.srv + o.pend.length;   // 답을 기다리는 사이 늘었을 수 있어 다시 읽음
+    o.srv = Math.max(o.srv, Number(r.counts[course]) || 0);   // 완주는 줄지 않음 — 다른 탭이 먼저 받은 새 횟수를 늦게 온 옛 답이 덮지 않게
+    o.pend = o.pend.filter(function (x) { return !sent[x.id]; });
+    if (o.srv + o.pend.length !== before) changed = true;
+    _jnySetMap(key, o);
+  });
+  return changed;
+}
+
+// ── 여정 반복 연습(2026-12-23) — 지도 카드와 연습 화면(journey-lessons/practice.js)이 같은 조건을 씀 ──
+//  node = 이 노드를 마치면 카드가 열림. parts = 화면 안에서 고르는 것마다의 조건 노드.
+//  추가 학습에서 node를 마친 유저(다른 여정 내용을 배움)는 parts 전부 열림 — 예: 솔로 유저의 작은 별은 코드를 이미 다 배워 세 키 모두
+//  JNY_PRACTICE_ON = 기능 전체 스위치. 1.5.3은 꺼 둠(다듬은 뒤 출시, 사용자 확정 2026-12-23) — 지도 카드도 연습 화면도 안 보임. 켜면 그대로 돌아옴
+const JNY_PRACTICE_ON = false;
+const JNY_PRACTICES = {
+  star:  { node: 'little-star', parts: { A: 'little-star', G: 'cg-chords', C: 'f-chord' } },
+  songs: { node: 'waltz-68', parts: {} },
+  penta: { node: 'pentatonic-g', parts: { G: 'pentatonic-g', C: 'pentatonic-c', A: 'pentatonic-a', E: 'pentatonic-e', D: 'pentatonic-d' } },
+  'penta-rhythm': { node: 'penta-rhythm', parts: {} },
+  chroma: { node: 'tab-chromatic', parts: {} },
+  'chroma-rhythm': { node: 'chromatic-rhythm', parts: {} },
+};
+function jnyPracticeOpen(id, course) {
+  const P = JNY_PRACTICES[id];
+  if (!JNY_PRACTICE_ON || !P || (course !== 'comping' && course !== 'soloing')) return null;
+  const done = function (view, nodeId) { const i = view.list.findIndex(function (x) { return x.id === nodeId; }); return i >= 0 && view.unitDone(i); };
+  const main = jnyCourseView(course), extra = jnyCourseView((course === 'comping' ? 'soloing' : 'comping') + JNY_EXTRA_SUFFIX);
+  const viaExtra = done(extra, P.node), all = jnyDev();
+  const parts = {};
+  Object.keys(P.parts).forEach(function (k) { parts[k] = all || viaExtra || done(main, P.parts[k]); });
+  return { open: all || viaExtra || done(main, P.node), parts: parts };
+}
+
+// ── 여정 코스 노드 목록 + 진행 기록 과정별 분리(1.5.3 버그픽스, 2026-12-17) ──
+//  문제: 두 과정의 공통 노드가 진행 기록(노드 id 하나)을 같이 써서, 한 과정에서 깬 공통 노드가 다른 과정 지도에서 도착 전부터 완료로 보이고
+//  그 다음 노드가 순서를 건너뛰어 열렸음(리뷰 2026-12-15). 해결(사용자 확정):
+//   ① 진행 기록(퀴즈 단계·설명 들음·완료 시각·피크 해제)을 과정별 열쇠로 — jnyStars:comping / jnyStars:soloing …
+//   ② (여정 구조 개편 2026-12-17, 사용자 확정) 유저는 여정 1개로 고정 — 공통 노드도 여정마다 따로 처음부터. 다른 여정 진행을 옮기지 않는다
+//      (예전 ② "공통 노드 도착 자동 완료"는 없앰 — 같은 노드라도 여정마다 강의·퀴즈가 달라 배우지 않은 내용이 완료로 넘어갔음)
+//   ③ 옛 기록(1.5.2까지의 jnyStars 등)은 업데이트 때 한 번만 나눠 담음(jnyMigrateLegacy) — 옛 열쇠는 지우지 않음
+//  목록: id = 노드 강의 파일 이름이자 진행 기록 열쇠. 강의 페이지(journey-lesson.html)도 쓰도록 journey.js에서 여기로 옮김
+const JNY_COURSES = {
+  comping: [
+    { title: '기타 지판 읽기', id: 'fretboard-reading' },
+    { title: '음이름과 메이저스케일', id: 'note-names' },
+    { title: '첫 코드 잡아보기', id: 'chord-first' },
+    { title: '스트로크 기초', id: 'stroke-basics' },
+    { title: '작은 별 연주하기', id: 'little-star' },
+    { title: 'C,G코드 학습하기', id: 'cg-chords' },
+    { title: '마이너 코드 학습하기', id: 'minor-chords' },
+    { title: '약식 F코드 잡기', id: 'f-chord' },
+    { title: '주법 확장하기', id: 'strum-expand' },
+    { title: '왈츠리듬과 6/8리듬', id: 'waltz-68' },
+    { title: '머니코드와 칼립소주법', id: 'money-calypso' },
+    { title: '트라이어드 코드', id: 'triads' },
+    { title: '다이어토닉 코드의 이해', id: 'diatonic' },
+    { title: '도미넌트7 코드', id: 'dominant7' },
+    { title: '펜타토닉 스케일 G폼', id: 'pentatonic-g' },   // D15~D19는 강의 파일 하나(journey-lessons/pentatonic-forms.js)를 같이 씀 — id는 진행 기록 열쇠
+    { title: '펜타토닉 스케일 C폼', id: 'pentatonic-c' },
+    { title: '펜타토닉 스케일 A폼', id: 'pentatonic-a' },
+    { title: '펜타토닉 스케일 E폼', id: 'pentatonic-e' },
+    { title: '펜타토닉 스케일 D폼', id: 'pentatonic-d' },
+    { title: '기타 필수 스킬', id: 'guitar-skills' },   // D20 해머링·풀링오프·슬라이드(journey-lessons/guitar-techniques.js)
+    { title: '펜타토닉 대각 연결', id: 'pentatonic-diagonal' },   // D21 마지막 노드 — 대각 패턴 두 가지 + 여정 전체 복습(journey-lessons/pentatonic-diagonal.js)
+  ],
+  // 솔로연주 비기너(언박싱 솔로잉, 2026-11-23 — docs/solo-beginner-curriculum.md). 공통 노드는 코드반주와 같은 파일·같은 id(진행 기록은 과정별 열쇠로 따로)
+  soloing: [
+    { title: '기타 지판 읽기', id: 'fretboard-reading' },
+    { title: '음이름과 메이저스케일', id: 'note-names' },
+    { title: 'TAB악보와 크로메틱', id: 'tab-chromatic' },
+    { title: '기초 리듬 훈련', id: 'rhythm-basics' },
+    { title: '펜타토닉 스케일 G폼', id: 'pentatonic-g' },
+    { title: '펜타토닉 스케일 C폼', id: 'pentatonic-c' },
+    { title: '펜타토닉 스케일 A폼', id: 'pentatonic-a' },
+    { title: '펜타토닉 스케일 E폼', id: 'pentatonic-e' },
+    { title: '펜타토닉 스케일 D폼', id: 'pentatonic-d' },
+    { title: '펜타 수직 리듬 훈련', id: 'penta-rhythm' },
+    { title: '크로메틱 리듬 훈련', id: 'chromatic-rhythm', noQuiz: true },   // 퀴즈 없는 노드(사용자 지정 2026-11-24) — 강의를 끝까지 보면 완료(퀴즈 단계 1을 강의가 기록)
+    { title: '기타 필수 스킬', id: 'guitar-skills' },
+    { title: '펜타 대각 이동 훈련', id: 'solo-diagonal' },
+    { title: '메이저 스케일 C폼', id: 'major-c' },
+    { title: '메이저 스케일 A,G폼', id: 'major-ag' },
+    { title: '메이저 스케일 E,D폼', id: 'major-ed' },
+    { title: '파워코드', id: 'power-chords' },   // CAGED 시스템(caged)은 언박싱 1일차에서 제외 — 파일은 남겨 둠(사용자 지정 2026-11-24)
+    { title: '필수 코드 암기', id: 'solo-chords' },
+    { title: '트라이어드 코드', id: 'triads' },
+    { title: '도미넌트7 코드', id: 'dominant7' },
+    { title: '다이어토닉 코드의 이해', id: 'diatonic' },
+  ],
+};
+const JNY_KINDS = ['comping', 'soloing'];   // 메인 여정(정식 노드)
+// 추가 노드(여정 구조 개편 2026-12-17) — 메인 여정 100% 뒤 열리는, 다른 여정에만 있는 노드. 기록 공간은 메인과 따로('<내용 여정>-x').
+//  예) 코드반주가 메인인 유저의 추가 노드 = 솔로 노드 중 코드반주에 없는 것, 기록 = 'soloing-x'. 진행도·타이머·피크상자 없음
+const JNY_EXTRA_SUFFIX = '-x';
+const JNY_REC_KINDS = ['comping', 'soloing', 'comping' + JNY_EXTRA_SUFFIX, 'soloing' + JNY_EXTRA_SUFFIX];   // 진행 기록 공간 전부(서버 동기화·초기화)
+const JNY_PROG_BASES = ['jnyStars', 'jnyLecDone', 'jnyDoneAt', 'jnyUnlockAtId'];   // 퀴즈 단계(0~3) / 설명 들음 시각 / 묶음 완료 시각 / 피크 해제 시각
+const JNY_SRV_PREFIX = { comping: 'c--', soloing: 's--', 'comping-x': 'xc--', 'soloing-x': 'xs--' };   // 서버 진행 표(journey_progress)의 노드 id 앞 — 서버 함수 변경 없이 과정을 구분(옛 앱의 접두어 없는 행과 따로 저장됨)
+
+// 지금 과정 — 강의 페이지는 주소의 course, 그 외(홈 지도)는 고른 과정
+function jnyCourseKind() {
+  try { const q = new URLSearchParams(location.search).get('course'); if (q === 'comping' || q === 'soloing') return q; } catch (_) {}
+  return (typeof getCurrentCurriculum === 'function' && getCurrentCurriculum().kind === 'soloing') ? 'soloing' : 'comping';
+}
+// 지금 페이지가 추가 노드인가 — 강의 페이지 주소의 extra=1(홈 지도는 아님)
+function jnyExtraPage() { try { return /[?&]extra=1(&|$)/.test(location.search); } catch (_) { return false; } }
+// 진행 기록 공간 — 내용 여정(jnyCourseKind: 노드 파일이 문구를 고르는 값)과 따로. 추가 노드면 '<내용 여정>-x'
+//  ⚠ 기록에는 반드시 이 값(jnyKey 기본값)을 쓴다. jnyCourseKind로 기록하면 추가 노드 기록이 메인 여정 기록과 섞임
+function jnyRecKind() { return jnyCourseKind() + (jnyExtraPage() ? JNY_EXTRA_SUFFIX : ''); }
+// 진행 기록 열쇠 — jnyKey('jnyStars') = 'jnyStars:soloing'(추가 노드 페이지면 'jnyStars:soloing-x'). 진행 기록은 반드시 이 함수로 읽고 쓴다(옛 열쇠 직접 사용 금지 — 옮기기 코드 제외)
+function jnyKey(base, kind) { return base + ':' + (kind || jnyRecKind()); }
+function _jnyMap(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (_) { return {}; } }
+function _jnySetMap(key, o) { try { localStorage.setItem(key, JSON.stringify(o)); } catch (_) {} }
+function _jnyLoadCourse(kind) { const m = {}; JNY_PROG_BASES.forEach(function (b) { m[b] = _jnyMap(jnyKey(b, kind)); }); return m; }
+function _jnySaveCourse(kind, m) { JNY_PROG_BASES.forEach(function (b) { _jnySetMap(jnyKey(b, kind), m[b]); }); }
+function _jnyLegacyMaps() { const m = {}; JNY_PROG_BASES.forEach(function (b) { m[b] = _jnyMap(b); }); return m; }
+function jnySharedIdSet() {
+  const solo = {}; JNY_COURSES.soloing.forEach(function (x) { solo[x.id] = true; });
+  const s = {}; JNY_COURSES.comping.forEach(function (x) { if (solo[x.id]) s[x.id] = true; }); return s;
+}
+function _jnyUnitDoneIn(m, it) { const q = Number(m.jnyStars[it.id]) || 0; return it.noQuiz ? (q >= 1 || !!m.jnyLecDone[it.id]) : q >= 3; }
+function _jnyHasRec(m, id) { return (Number(m.jnyStars[id]) || 0) > 0 || !!m.jnyLecDone[id] || !!m.jnyDoneAt[id] || !!m.jnyUnlockAtId[id]; }
+function _jnyMinT(a, b) { a = Number(a) || 0; b = Number(b) || 0; return a && b ? Math.min(a, b) : (a || b); }
+// src의 id 기록을 dst에 합침 — 단계는 큰 값, 시각은 이른 값(원래 완료한 때를 유지)
+function _jnyMergeRec(dst, src, id) {
+  const q = Math.max(Number(dst.jnyStars[id]) || 0, Number(src.jnyStars[id]) || 0);
+  if (q > 0) dst.jnyStars[id] = q;
+  ['jnyLecDone', 'jnyDoneAt', 'jnyUnlockAtId'].forEach(function (b) { const t = _jnyMinT(dst[b][id], src[b][id]); if (t) dst[b][id] = t; });
+}
+function _jnyMigratedIds(kind) { return _jnyMap('jnyMigratedIds:' + kind); }   // 옮기기로 들어온 노드 — 서버 첫 동기화 때 완료 시각을 옛 서버 시각과 비교(jnySyncProgress)
+
+// ③ 옛 기록 나눠 담기 — 과정마다 1번 노드부터: 비공통 노드는 그 과정 것이라 조건 없이, 공통 노드는 지금 고른 과정에만 + 그 과정에서 앞 노드가 전부 끝나 있을 때만(실제로 도착했던 곳).
+//  src 안의 접두어 id(c--·s--: 옛 앱이 서버에서 받아 둔 새 형식 기록)는 그 과정으로 바로 합침. 옛 기록은 지우지 않는다(되돌리기 대비)
+// 지금 고른 과정(저장소 직접 — 이 코드는 shared.js 로드 중에 돌아서 아래쪽 getCurrentCurriculum의 상수가 아직 없음). 고른 적 없으면 활동유형(getCurrentCurriculum과 같은 규칙)
+function _jnySelKind() {
+  try { const c = JSON.parse(localStorage.getItem('chorditor_curriculum') || 'null'); if (c && (c.kind === 'comping' || c.kind === 'soloing')) return c.kind; } catch (_) {}
+  try { return localStorage.getItem('user_pref_type') === 'soloing' ? 'soloing' : 'comping'; } catch (_) { return 'comping'; }
+}
+function jnyMigrateLegacy(src) {
+  const shared = jnySharedIdSet();
+  JNY_KINDS.forEach(function (kind) {
+    const m = _jnyLoadCourse(kind), mig = _jnyMigratedIds(kind), pre = JNY_SRV_PREFIX[kind];
+    JNY_PROG_BASES.forEach(function (b) {   // 접두어 id → 이 과정
+      Object.keys(src[b] || {}).forEach(function (k) {
+        if (k.indexOf(pre) !== 0) return;
+        const id = k.slice(pre.length), one = { jnyStars: {}, jnyLecDone: {}, jnyDoneAt: {}, jnyUnlockAtId: {} };
+        one[b][id] = src[b][k];
+        _jnyMergeRec(m, one, id);
+      });
+    });
+    // 공통 노드는 지금 고른 과정에만(여정 1개 고정 — 옛 기록은 어느 과정에서 배웠는지 알 수 없어서 고른 과정의 것으로 봄). 다른 과정은 처음부터
+    const mine = kind === _jnySelKind();
+    let reach = true;   // 지금까지 이 과정의 앞 노드가 전부 끝났는가
+    JNY_COURSES[kind].forEach(function (it) {
+      if (_jnyHasRec(src, it.id) && (!shared[it.id] || (reach && mine))) {
+        _jnyMergeRec(m, src, it.id);
+        const mk = mig[it.id] || {};   // 어떤 칸을 옮겼는지(시각 칸만 의미 있음) — 나중에 자동 완료로 새로 쓴 칸은 표시가 없어 도착 시각이 유지됨
+        ['jnyLecDone', 'jnyDoneAt', 'jnyUnlockAtId'].forEach(function (b) { if (src[b][it.id]) mk[b] = 1; });
+        mig[it.id] = mk;
+      }
+      reach = reach && _jnyUnitDoneIn(m, it);
+    });
+    _jnySaveCourse(kind, m);
+    _jnySetMap('jnyMigratedIds:' + kind, mig);
+  });
+}
+// 이 기기의 옛 기록 — 업데이트 뒤 첫 실행에 한 번(서버 쪽 옛 기록은 jnySyncProgress가 첫 동기화 때 한 번)
+(function jnyMigrateLegacyLocal() {
+  try {
+    if (localStorage.getItem('jnyMigrLocal') === '1') return;
+    jnyMigrateLegacy(_jnyLegacyMaps());
+    localStorage.setItem('jnyMigrLocal', '1');
+  } catch (_) {}
+})();
+
+// ── 여정 지도 상태 계산 — 과정(kind)을 받아 계산(1.5.3 리팩터링, 2026-12-17: journey.js에서 옮김, 동작 같음) ──
+//  홈 지도(journey.js)와 여정 선택창(curriculum-select.js)이 같은 규칙을 쓰도록 한 곳에 둠. 기록은 부를 때마다 저장소에서 읽는다(예전과 같음).
+//  노드 늘리기(2026-11-24): 코스 노드 하나(이하 '묶음') = 설명 노드 + 퀴즈 노드 1·2·3(퀴즈 없는 노드는 설명만). 설명·퀴즈 노드를 합쳐 7개마다 피크상자 노드(7개 셈에 안 넣음).
+//  잠금·6시간 타이머(노드 경제 기획안 §1-2): 설명 노드 잠금 = 앞 묶음 미완료, 앞 묶음을 끝낸 순간 + 6시간이 열림 시각. 퀴즈 노드에는 타이머 없음.
+//   즉시 해금: 피크 5 → 7 → 10 → 10…(해금 단계). 타이머를 온전히 보낸 노드가 하나라도 생기면 단계는 처음(5)으로.
+//   타이머 비교는 jnyNow()(기기 시각 + 서버와의 차이) — 기기 시계를 돌려도 서버 시각 기준
+const JNY_BOX_EVERY = 7;
+const JNY_WAIT_MS = 6 * 60 * 60 * 1000;
+const JNY_UNLOCK_COSTS = [5, 7, 10];   // 해금 단계별 비용, 넘어서면 마지막 값(10) 고정
+function jnyDev() { return typeof APP_VERSION !== 'undefined' && APP_VERSION.includes('_dev'); }
+function jnyLoad(key) { try { return JSON.parse(localStorage.getItem(key) || '{}') || {}; } catch (e) { return {}; } }
+function jnyNow() { return Date.now() + (parseInt(localStorage.getItem(JNY_SKEW_LS) || '0', 10) || 0); }
+// 추가 노드에서 빼는 노드 — 노드 id는 메인 여정과 달라도 실제 내용이 메인 여정에서 배운 것과 겹치거나 다음 단계(페르소나)에서 다루는 것(사용자 지정 2026-12-17)
+const JNY_EXTRA_SKIP = {
+  'soloing-x': ['tab-chromatic', 'solo-diagonal', 'power-chords', 'solo-chords'],             // 코드반주 메인: TAB·크로메틱 불필요 / 펜타 대각은 같은 내용(코드반주 D21)을 배움 / 파워코드는 다음 단계 / 필수 코드 암기는 이미 배움
+  'comping-x': ['chord-first', 'cg-chords', 'minor-chords', 'f-chord', 'pentatonic-diagonal'],  // 솔로 메인: 필수 코드 암기로 이미 배운 코드(첫 코드·C,G·약식 F) / 마이너는 필수 코드 암기(만드는 법)·트라이어드(3음 원리)에서 배움 / 펜타 대각은 이미 배움
+};
+// 추가 노드에서만 바꾸는 노드 이름(사용자 지정 2026-12-17) — 코드반주 메인 유저에겐 '기초 리듬 훈련'의 핵심이 얼터네이트 피킹(앞부분에서 처음 설명)
+const JNY_EXTRA_TITLE = {
+  'soloing-x': { 'rhythm-basics': '얼터네이트 피킹' },
+};
+// 추가 노드 목록 — recKind('soloing-x' 등)의 내용 여정 노드 중 반대편(메인) 여정에 없고 빼는 목록에도 없는 것, 순서 그대로. day = 내용 여정 안의 일차(강의 파일·주소용)
+function jnyExtraList(recKind) {
+  const base = recKind.slice(0, -JNY_EXTRA_SUFFIX.length), main = base === 'soloing' ? 'comping' : 'soloing';
+  const skip = {}; JNY_COURSES[main].forEach(function (x) { skip[x.id] = true; });
+  (JNY_EXTRA_SKIP[recKind] || []).forEach(function (id) { skip[id] = true; });
+  const titles = JNY_EXTRA_TITLE[recKind] || {};
+  return JNY_COURSES[base].map(function (it, i) { return Object.assign({}, it, { day: i + 1 }, titles[it.id] ? { title: titles[it.id] } : {}); }).filter(function (it) { return !skip[it.id]; });
+}
+// kind = 진행 기록 공간(JNY_REC_KINDS). 메인 여정('comping'·'soloing') 또는 추가 노드('…-x' — 설명 노드만, 타이머·피크상자 없음, 순서는 지킴)
+function jnyCourseView(kind) {
+  const extra = kind.slice(-JNY_EXTRA_SUFFIX.length) === JNY_EXTRA_SUFFIX;
+  const content = extra ? kind.slice(0, -JNY_EXTRA_SUFFIX.length) : kind;   // 강의 내용을 가져오는 여정(주소의 course)
+  const list = extra ? jnyExtraList(kind) : JNY_COURSES[kind];
+  const STARS_KEY = jnyKey('jnyStars', kind), LEC_KEY = jnyKey('jnyLecDone', kind), DONE_KEY = jnyKey('jnyDoneAt', kind), UNLOCK_KEY = jnyKey('jnyUnlockAtId', kind);
+  const BOX_KEY = 'jnyBoxClaimed';
+  // 지도에 그리는 순서(설명·퀴즈·상자 노드)
+  const flat = (function () {
+    const a = [];
+    let run = 0, box = 0;
+    function push(o) { a.push(o); if (!extra && ++run === JNY_BOX_EVERY) { run = 0; a.push({ type: 'box', b: box++ }); } }   // 추가 노드엔 피크상자 없음
+    list.forEach(function (it, d) {
+      push({ type: 'lec', d: d });
+      if (!it.noQuiz && !extra) for (let k = 1; k <= 3; k++) push({ type: 'quiz', d: d, k: k });   // 추가 노드는 설명만(사용자 지정 2026-12-17)
+    });
+    return a;
+  })();
+  function stars(i) {
+    const item = list[i];
+    if (!item) return 0;
+    try { return JSON.parse(localStorage.getItem(STARS_KEY) || '{}')[item.id] || 0; } catch (e) { return 0; }
+  }
+  function boxKey(b) { return kind + ':' + b; }
+  function lecDone(d) { const it = list[d]; return !!it && (stars(d) >= 1 || !!jnyLoad(LEC_KEY)[it.id]); }
+  function unitDone(d) { const it = list[d]; return !!it && (it.noQuiz || extra ? lecDone(d) : stars(d) >= 3); }   // 묶음 완료 = 마지막 퀴즈 클리어(퀴즈 없는 노드·추가 노드는 설명 끝)
+  function boxClaimed(b) { return !!jnyLoad(BOX_KEY)[boxKey(b)]; }
+  function itemDone(it) {
+    if (it.type === 'lec') return lecDone(it.d);
+    if (it.type === 'quiz') return stars(it.d) >= it.k;
+    return boxClaimed(it.b);
+  }
+  function openAt(i) {   // 묶음 i 설명 노드의 열림 시각(ms). 0 = 제한 없음(첫 노드·Pro·기록 없음·피크 해제·추가 노드)
+    if (extra || i === 0 || (typeof getPlan === 'function' && getPlan() === 'pro')) return 0;   // 추가 노드엔 타이머 없음(메인 여정 완료 보상)
+    if (list[i] && jnyLoad(UNLOCK_KEY)[list[i].id]) return 0;
+    const prev = list[i - 1];
+    if (!prev || !unitDone(i - 1)) return 0;
+    const t1s = jnyLoad(DONE_KEY);
+    if (t1s[prev.id] && !jnyDev() && t1s[prev.id] < jnyBoostEnd()) return 0;   // 7일 부스트 중에 끝낸 묶음 → 다음 노드 타이머 없음(끝나도 유지)
+    if (!t1s[prev.id]) {   // 완료 시각 기록 전에 끝낸 묶음 — 지금을 완료 시각으로 채움(그때부터 6시간)
+      t1s[prev.id] = jnyNow();
+      try { localStorage.setItem(DONE_KEY, JSON.stringify(t1s)); } catch (e) {}
+    }
+    return t1s[prev.id] + JNY_WAIT_MS;
+  }
+  function nodeState(i) {   // 묶음(설명 노드) 상태: 'locked' | 'timer' | 'open'
+    for (let j = 0; j < i; j++) if (!unitDone(j)) return 'locked';   // 1.5.3: 앞 노드가 "전부" 끝나야 열림(예전: 바로 앞만)
+    return openAt(i) > jnyNow() ? 'timer' : 'open';
+  }
+  // 지도 노드 상태 — 설명: nodeState / 퀴즈: 'locked' | 'open'(설명을 들었거나 앞 퀴즈 클리어) / 상자: 'locked'(7개 전) | 'ready'(받을 수 있음) | 'claimed'
+  function itemState(it, p) {
+    if (it.type === 'lec') return nodeState(it.d);
+    if (it.type === 'quiz') return (it.k === 1 ? lecDone(it.d) : stars(it.d) >= it.k - 1) ? 'open' : 'locked';
+    if (boxClaimed(it.b)) return 'claimed';
+    for (let q = p - 1, n = 0; n < JNY_BOX_EVERY; q--) {   // 바로 앞 설명·퀴즈 노드 7개가 모두 완료
+      if (flat[q].type === 'box') continue;
+      if (!itemDone(flat[q])) return 'locked';
+      n++;
+    }
+    return 'ready';
+  }
+  // 진행도 = 클리어한 노드 수(설명 들음·퀴즈 클리어) / 전체(피크상자 노드 제외). 100% = 정식 노드 전부 클리어 — 배너·승급시험 열림·여정 선택창 "완료"가 같이 씀
+  //  (여정 구조 개편 2026-12-17 사용자 확정: 예전엔 '열린' 노드 수라 마지막 퀴즈가 열리기만 해도 100%였음)
+  function progressCount() {
+    let done = 0, all = 0;
+    flat.forEach(function (it) { if (it.type === 'box') return; all++; if (itemDone(it)) done++; });
+    return { done: done, all: all };
+  }
+  function unlockCost() {   // 지금 해금 비용 — 마지막으로 타이머를 온전히 보낸 시각 이후에 피크로 해제한 횟수가 단계
+    const paid = jnyLoad(UNLOCK_KEY), t1s = jnyLoad(DONE_KEY), now = jnyNow();
+    let lastWaited = 0;
+    list.forEach(function (item, k) {   // 노드 k+1의 타이머가 피크 해제 없이 끝났으면 그 끝난 시각
+      const t1 = t1s[item.id];
+      if (t1 && !(list[k + 1] && paid[list[k + 1].id]) && t1 + JNY_WAIT_MS <= now) lastWaited = Math.max(lastWaited, t1 + JNY_WAIT_MS);
+    });
+    const step = Object.keys(paid).filter(function (k) { return paid[k] > lastWaited; }).length;
+    return JNY_UNLOCK_COSTS[Math.min(step, JNY_UNLOCK_COSTS.length - 1)];
+  }
+  function day(d) { return extra ? list[d].day : d + 1; }   // 강의 페이지 주소의 일차(내용 여정 기준)
+  return { kind: kind, extra: extra, content: content, day: day, list: list, flat: flat, stars: stars, boxKey: boxKey, lecDone: lecDone, unitDone: unitDone, boxClaimed: boxClaimed, itemDone: itemDone,
+    openAt: openAt, nodeState: nodeState, itemState: itemState, progressCount: progressCount, unlockCost: unlockCost };
 }
 
 // ── 콘텐츠앵커 상단 그라데이션 공용 헬퍼 (docs/style-guide.md §16) ────────────────
@@ -1874,6 +2299,164 @@ window.positionFadeTop = positionFadeTop;
 // 2026-09-23: 1600px+ 데스크탑 사이드바/탑바 브랜드 시스템 폐기 — 더 이상 아무것도 주입하지 않음
 // (예전엔 여기서 .top-bar에 로고+CHORDITOR 브랜드 span을, .app-shell에 좌측 사이드바 nav를 주입했음)
 function injectAppChrome() {}
+
+// ── 출석 달력·연속 계산(출석 페이지·출석 화면 공용). 날짜는 'YYYY-MM-DD'(KST), 계산은 UTC 기준 일 번호로 ─
+const ATT_WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+function attDayNum(date) { return Math.round(Date.parse(date) / 86400000); }
+function attDateAdd(date, n) { return new Date(Date.parse(date) + n * 86400000).toISOString().slice(0, 10); }
+function attWeekdayOf(date) { return (attDayNum(date) + 4) % 7; }   // 0 = 일요일 (1970-01-01 은 목요일)
+// dates = 출석한 날짜 목록. day = 연속 일(오늘 아직이면 어제까지), week = 일요일에 시작하는 주의 연속(이번 주 아직이면 지난주까지), best = 최장 연속 일
+function attStreak(dates, today) {
+  const days = new Set(dates.map(attDayNum)), weeks = new Set(dates.map(d => Math.floor((attDayNum(d) + 4) / 7)));
+  const run = (set, from) => { let n = 0; for (let k = set.has(from) ? from : from - 1; set.has(k); k--) n++; return n; };
+  let best = 0, len = 0, prev = null;
+  Array.from(days).sort((a, b) => a - b).forEach(d => { len = prev === d - 1 ? len + 1 : 1; prev = d; if (len > best) best = len; });
+  const now = attDayNum(today);
+  return { day: run(days, now), week: run(weeks, Math.floor((now + 4) / 7)), best: best };
+}
+// 달력 한 칸. recs = { 날짜: 출석 기록({reward}) }. 출석한 날 = 금색 기타 도장(상자 받은 날은 상자), 같은 줄에서 이어진 날은 띠로 이음
+// 넣은 뒤 lucide.createIcons() 를 불러야 도장 그림이 나옴
+function attCellMark(rec) { return rec.reward > 0 ? '<img src="image/gift.png" alt="">' : '<b data-lucide="guitar"></b>'; }
+function attCalCell(date, recs, today, join) {   // join = 가입일(그 전 날짜는 흐리게). 없어도 됨
+  const rec = recs[date], num = Number(date.slice(8)), wd = attWeekdayOf(date);
+  const cls = 'acal-day' + (rec ? ' on' : '') + (rec && rec.reward > 0 ? ' gift' : '') + (date === today ? ' now' : '') + (date > today || (join && date < join && !rec) ? ' fut' : '')
+    + (rec && wd > 0 && recs[attDateAdd(date, -1)] ? ' ln-l' : '') + (rec && wd < 6 && recs[attDateAdd(date, 1)] ? ' ln-r' : '');
+  return '<button type="button" class="' + cls + '" data-date="' + date + '" aria-label="' + num + '"><i>' + (rec ? attCellMark(rec) : num) + '</i></button>';
+}
+
+// ── 출석 화면(2026-12-23 디자인 확정) — 흰 화면: 회색 불꽃이 커지며 켜짐 → 문구 → 이번 주 7일 → 오늘 칸에 도장이 찍히며 소리 → [확인].
+//  opts.data = 서버 답({date, days, reward, already}). 아직 없으면 불꽃·문구만 먼저 돌고, 답이 오면(attendScreenData) 7일을 그림.
+//  opts.onClose(reward) = 닫힌 뒤 이어서 할 일. 화면 터치 = 남은 등장 건너뛰기
+const ATT_SCREEN_FILL_AT_MS = 2900;   // 오늘 원이 채워지는 시각(style.css .att-screen 지연값: 불꽃 0.4~1.1 → 제목 1.5 → 아랫줄 1.9 → 7일 2.4)
+const ATT_SCREEN_SOUND_OFFSET_MS = 280;   // 도장이 닿는 순간(style.css acalPop 0.4초의 70%)
+const ATT_SCREEN_READY_AFTER_MS = 900;    // 원이 채워진 뒤 [확인]이 나타나기까지
+let _attScreen = null;              // 떠 있는 화면 { id, setData, back }
+function attendShowScreen(opts) {
+  if (_attScreen) return;
+  opts = opts || {};
+  const el = document.createElement('section');
+  el.className = 'att-screen';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  el.innerHTML =
+      '<div class="att-screen-main">'
+    +   '<img src="image/boost_fire.png" alt="" class="att-screen-fire">'
+    +   '<div class="att-screen-title">오늘 연습 완료!</div>'
+    +   '<div class="att-screen-sub">기타는 재능보다 꾸준함이에요.<br>오래 치는 사람이 결국 잘 치게 돼요.</div>'
+    + '</div>'
+    + '<div class="acal-grid att-screen-cal"></div>'
+    + '<button type="button" class="cd-btn cd-btn--brand att-screen-btn">확인</button>';
+  document.body.appendChild(el);
+  const grid = el.querySelector('.att-screen-cal');
+  const openedAt = performance.now();
+  const timers = [];
+  let data = null, todayCell = null, todayRec = null;
+  let stamped = false, sounded = false, ready = false, skipped = false, skipAt = -Infinity, closed = false;
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+  const stopTimers = () => { timers.forEach(clearTimeout); timers.length = 0; };
+  const sound = () => { if (!sounded) { sounded = true; _playSfx('stamp.mp3'); } };
+  const allIn = () => { ready = true; el.classList.add('att-screen--ready'); };
+  const stamp = () => {
+    if (stamped || !todayCell) return;
+    stamped = true;
+    todayCell.classList.add('on', 'pop');
+    if (todayRec.reward > 0) todayCell.classList.add('gift');
+    todayCell.querySelector('i').innerHTML = attCellMark(todayRec);
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+    const before = todayCell.previousElementSibling;   // 어제도 출석했으면 띠로 이음
+    if (before && before.classList.contains('on')) { before.classList.add('ln-r'); todayCell.classList.add('ln-l'); }
+    later(sound, ATT_SCREEN_SOUND_OFFSET_MS);
+  };
+  const draw = d => {   // 이번 주 7일 — 새로 찍는 날은 오늘 칸을 비워 두고, 이미 출석한 날이면 찍힌 모습 그대로
+    const recs = {};
+    (d.days || []).forEach(x => { recs[x.day] = x; });
+    const fresh = !d.already;
+    todayRec = recs[d.date] || { reward: d.reward || 0 };
+    if (fresh) delete recs[d.date]; else recs[d.date] = todayRec;
+    const start = attDateAdd(d.date, -attWeekdayOf(d.date));
+    let html = ATT_WEEKDAYS.map(w => '<span class="acal-w">' + w + '</span>').join('');
+    for (let k = 0; k < 7; k++) { const date = attDateAdd(start, k); html += attCalCell(date, recs, d.date); }
+    grid.innerHTML = html;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+    todayCell = fresh ? grid.querySelector('[data-date="' + d.date + '"]') : null;
+  };
+  const setData = d => {
+    if (closed || data || !d || d.stale || !d.date) return;
+    data = d;
+    draw(d);
+    if (skipped) { stamp(); return; }
+    const wait = Math.max(0, ATT_SCREEN_FILL_AT_MS - (performance.now() - openedAt));
+    later(stamp, wait);
+    if (!ready) later(allIn, wait + ATT_SCREEN_READY_AFTER_MS);
+  };
+  const skip = () => {   // 남은 등장을 바로 끝냄
+    skipped = true;
+    stopTimers();
+    if (data) { stamp(); stopTimers(); if (todayCell) sound(); }
+    el.getAnimations({ subtree: true }).forEach(a => { try { a.finish(); } catch (_) {} });
+    allIn();
+  };
+  const onHide = () => { if (document.hidden && !closed) { sounded = true; skip(); } };   // 앱 전환 — 남은 연출·소리를 끊고 끝난 모습으로
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    stopTimers();
+    document.removeEventListener('visibilitychange', onHide);
+    el.remove();
+    _attScreen = null;
+    if (opts.onClose) opts.onClose(data ? data.reward || 0 : 0);
+  };
+  document.addEventListener('visibilitychange', onHide);
+  let armed = false;   // 이 화면에서 시작한 터치만 받음 — 손을 뗄 때 여는 버튼은 그 터치의 click이 막 뜬 이 화면에 닿아 연출을 건너뛰었다
+  el.addEventListener('pointerdown', () => { armed = true; });
+  el.addEventListener('click', e => {
+    if (closed || !armed) return;
+    armed = false;
+    if (!ready) { skipAt = performance.now(); skip(); return; }
+    if (!e.target.closest('.att-screen-btn') || performance.now() - skipAt < 300) return;   // 건너뛰기 터치 직후의 두 번째 터치는 무시
+    close();
+  });
+  _attScreen = { id: opts.id, setData: setData, back: () => { if (ready) close(); else skip(); } };
+  if (opts.data) setData(opts.data);
+  later(() => { if (!data) allIn(); }, ATT_SCREEN_FILL_AT_MS);   // 답이 아직이면 [확인]부터(인터넷이 끊겨도 막히지 않게)
+}
+// 늦게 온 서버 답 — 그 요청의 화면이 떠 있으면 달력을 그리고 true
+function attendScreenData(id, data) {
+  if (!_attScreen || _attScreen.id !== id) return false;
+  _attScreen.setData(data);
+  return true;
+}
+
+// 완료 화면 직전의 관문 — 보여줄 출석이 있으면 화면(→ 5일째면 상자)을 거친 뒤, 없으면 바로 next(). next는 한 번만 불림.
+let _attBoxOpen = false;
+function attendBox(count, next) {
+  const block = e => { e.stopPropagation(); e.preventDefault(); };   // [확인] 연타의 두 번째 터치가 상자 안내를 바로 닫지 않게
+  window.addEventListener('click', block, true);
+  setTimeout(() => window.removeEventListener('click', block, true), 300);
+  _attBoxOpen = true;
+  try { const st = attendLoad(); st.box = 0; _attSave(st); } catch (_) {}
+  showPeakboxRewardModal(count, () => { _attBoxOpen = false; next(); }, { source: 'attendance_milestone' });
+}
+function attendGate(next) {
+  next = next || function () {};
+  if (_attScreen || _attBoxOpen) return;   // 떠 있는 동안의 두 번째 호출은 버림(연타)
+  if (window.Tutorial?.isRunning?.()) { next(); return; }   // 튜토리얼은 정해진 곳 밖의 터치를 막음 — 홈에서 보여줌
+  let st, show;
+  try {
+    st = attendLoad();
+    show = st.show && st.show.date === _kstToday() ? st.show : null;
+    if (show) { st.show = null; _attSave(st); }
+    else if (st.box > 0) { attendBox(st.box, next); return; }
+    if (show) attendShowScreen({ id: show.id, data: show.data, onClose: reward => { if (reward > 0) attendBox(reward, next); else next(); } });
+    else next();
+  } catch (e) { console.error('출석 화면 실패:', e); next(); }
+}
+// Android·브라우저 뒤로가기 — 출석 화면(또는 그 상자 안내)이 떠 있으면 그것이 먼저 받음
+function attendScreenBack() {
+  if (_attScreen) { _attScreen.back(); return true; }
+  if (_attBoxOpen) { closePeakReveal(); return true; }
+  return false;
+}
 
 // ⚠ DEV ONLY — 디버그 빌드(APP_VERSION에 '_dev')에서만 뜨는 플로팅 디버그 칩. 출시 때 _dev 접미어를 떼면 코드가 남아 있어도 자동으로 안 뜸.
 //   - 피크 추가(+3 / 가득 30): 모든 계정(로그인 서버 grant_peak_ad RPC / 비로그인 로컬) — _peakGrantByAd 재사용
@@ -1923,6 +2506,8 @@ function _sharedInitDebugChip() {
     `<button data-action="quest-toast">퀘스트 알림 미리보기</button>` +
     `<button data-action="boost-intro">부스트 시작 화면 보기</button>` +
     `<button data-action="boost-end">부스트 종료 화면 보기</button>` +
+    `<button data-action="att-screen">출석 화면 보기</button>` +
+    `<button data-action="att-screen-box">출석 화면 보기 (상자 받는 날)</button>` +
     `<button data-action="journey-reset">여정 노드 초기화 (dev)</button>` +
     (admin
       ? `<button data-action="reset-mission">↺ 데일리미션 초기화</button>` +
@@ -2046,6 +2631,15 @@ function _sharedInitDebugChip() {
       fn({ force: true, trigger: 'debug' });
       return;
     }
+    if (action === 'att-screen' || action === 'att-screen-box') { // 출석 화면 시안 — 서버·출석 기록과 무관
+      closePanel();
+      const box = action === 'att-screen-box';
+      attendShowScreen({
+        data: { date: _kstToday(), days: [-1, -2].map(n => ({ day: attDateAdd(_kstToday(), n), reward: 0 })), reward: box ? _attReward(10) : 0 },
+        onClose: reward => { if (reward > 0) showPeakReveal(null, { icon: 'gift', labelText: '+' + reward + ' 상자', buttonText: '닫기', onButton: closePeakReveal }); },
+      });
+      return;
+    }
     if (action === 'journey-reset') { // 여정 노드 진행 0으로(dev 빌드 전용, journey.js jnyDevResetNodes) — 지도 연출 확인용
       closePanel();
       if (typeof jnyDevResetNodes !== 'function') { alert('홈 화면에서 눌러 주세요.'); return; }
@@ -2066,7 +2660,7 @@ function _sharedInitDebugChip() {
 // 안 건드림 — 오늘 날짜 기록만 지워서 advance_attendance()/claim_daily_attendance()가 오늘
 // 다시 실행되게 하는 것.
 // DB의 att_day/att_last_date/att_makeup_left/attendance_claimed_date를 초기화할 때는
-// 항상 이 로컬 미러(training_stats)도 같이 지워야 함 — advanceAttendance()가 RPC 실패 시
+// 항상 이 로컬 미러(training_stats)도 같이 지워야 함 — 비로그인 출석(_localAdvance)이
 // 이 로컬 값으로 폴백하는데, DB만 지우고 이걸 안 지우면 "오늘 이미 도장 찍음"으로 잘못
 // 남아 도장 연출이 스킵된다(서버/로컬 불일치 버그, 2026-09 발견).
 function _dbgResetLocalAttendanceMirror() {
@@ -2075,9 +2669,12 @@ function _dbgResetLocalAttendanceMirror() {
   delete s.att_last_date;
   delete s.att_makeup_left;
   delete s.att_month;
+  delete s.att_days;
   delete s.att_makeup_last_date;
   delete s.attendance_claimed_date;
   localStorage.setItem('training_stats', JSON.stringify(s));
+  localStorage.removeItem('att_state_' + _attUid());
+  localStorage.removeItem('att_mk_' + _attUid());
 }
 
 async function _dbgResetDailyMission() {
@@ -2092,6 +2689,7 @@ async function _dbgResetDailyMission() {
         headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
         body: JSON.stringify({ att_last_date: null, att_makeup_last_date: null, attendance_claimed_date: null }),
       });
+      await _peakRpc('att_debug_reset', { p_all: false });   // 오늘 날짜 기록(attendance_days)도 지워야 다시 출석 화면이 뜸
     } catch (e) { console.warn('[Debug] 데일리미션 DB 초기화 실패:', e); }
   }
   alert('데일리미션 초기화 완료 — 새로고침합니다.');
@@ -2137,6 +2735,7 @@ async function _dbgResetAttendance() {
       }),
     });
     if (!resp.ok) { alert('DB 갱신 실패: ' + resp.status + ' ' + await resp.text()); return; }
+    if (await _peakRpc('att_debug_reset', { p_all: true }) !== true) { alert('날짜 기록 삭제 실패(서버 함수 att_debug_reset)'); return; }
   } catch (e) { alert('DB 갱신 예외: ' + (e?.message || e)); return; }
   alert('출석 초기화 완료 — 새로고침합니다.');
   location.reload();
@@ -2210,21 +2809,15 @@ async function openPeakTimerPopup(evt) {
     return;
   }
 
-  const r = await _peakRpc('get_peak_state');
-  let balance, secondsLeft;
-  if (r) {
-    balance = r.balance;
-    secondsLeft = r.seconds_to_full || 0;
-    _peakState = { balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
-  } else {
-    const local = _localPeakGet();
-    balance = local.balance;
-    // dev 폴백: 실제 타이머 미추적, 남은 개수 × 30분으로 근사 표시
-    secondsLeft = balance >= PEAK_CAP ? 0 : (PEAK_CAP - balance) * 30 * 60;
-    _peakState = { balance: local.balance, peakbox_count: local.peakbox_count, loaded: true };
-  }
+  const r = await _peakFetch();
+  if (!r) { dmToast('연결을 확인한 뒤 다시 시도해 주세요'); return; }
   renderPeakBadge();
   renderPeakboxBadge();
+  closePeakTimerPopup();   // 빠르게 두 번 누른 경우 — 앞 응답이 만든 팝업·타이머를 지우고 하나만
+
+  const balance = r.balance;
+  let secondsLeft = r.seconds_to_full || 0;
+  const fullAt = Date.now() + secondsLeft * 1000;   // 1초씩 빼지 않고 끝나는 시각으로 계산(뒤에서 타이머가 멈춰도 맞음)
 
   const pop = document.createElement('div');
   pop.className = 'peak-timer-popup';
@@ -2253,7 +2846,7 @@ async function openPeakTimerPopup(evt) {
 
   if (balance < PEAK_CAP && secondsLeft > 0) {
     _peakTimerInterval = setInterval(() => {
-      secondsLeft--;
+      secondsLeft = Math.max(0, Math.ceil((fullAt - Date.now()) / 1000));
       if (secondsLeft <= 0) { clearInterval(_peakTimerInterval); _peakTimerInterval = null; refreshPeakState(); }
       render();
     }, 1000);
@@ -2925,6 +3518,7 @@ function saveSessionToStorage(rawJson) {
     user:          rawJson.user,
   };
   localStorage.setItem(SUPABASE_STORAGE_KEY, JSON.stringify(session));
+  _ensureDataOwner(session.user && session.user.id);   // 1.5.3: 다른 계정으로 로그인했으면 이전 계정 기기 기록을 지움(세션은 남김)
   return session;
 }
 
@@ -3264,6 +3858,33 @@ function _wipeAccountLocalData() {
   } catch (_) {}
   try { sessionStorage.clear(); } catch (_) {}   // location.reload()로는 안 비워진다
 }
+
+// ── 기기 기록 주인 확인(1.5.3, 2026-12-17) ──
+//  로그아웃·계정 변경 버튼은 위 _wipeAccountLocalData로 지우지만, 로그아웃 없이 계정이 바뀌는 경로(세션 만료 → 로그인 화면에서 다른 계정)는
+//  이전 계정의 기기 기록(여정 진행·통계·노트 등)이 남은 채 새 계정으로 서버 동기화돼 섞였다(서버 기록은 큰 값만 남아 되돌릴 수 없음).
+//  기기 기록의 주인 계정을 적어 두고, 지금 계정이 주인과 다르면 다른 코드가 읽거나 올리기 전에 계정 기록을 지운다.
+//   · 주인이 없으면(비로그인으로 쓰다 처음 로그인, 정상 로그아웃으로 이미 지워짐) 지우지 않고 그 계정을 주인으로 — 지금 동작 그대로
+//   · 지울 때 남기는 것: 기기 설정(_DEVICE_KEEP_KEYS·_DEVICE_KEEP_PREFIX) + 로그인 세션(sb-…) — 세션까지 지우면 방금 한 로그인이 풀림.
+//     sessionStorage(공유 링크·푸시 목적지 대기값)는 그대로 둠 — 로그인 직후 이어서 써야 하는 값
+//  부르는 곳: 페이지 로드(아래, 웹 OAuth는 로그인 뒤 페이지를 새로 불러옴) + saveSessionToStorage(앱 로그인은 페이지 안에서 세션을 저장)
+const _DATA_OWNER_KEY = 'chorditor_data_owner';
+function _ensureDataOwner(uid) {
+  if (!uid) return;
+  try {
+    const owner = localStorage.getItem(_DATA_OWNER_KEY);
+    if (owner && owner !== uid) {
+      const rm = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || k.startsWith('sb-') || _DEVICE_KEEP_KEYS.has(k) || _DEVICE_KEEP_PREFIX.some(p => k.startsWith(p))) continue;
+        rm.push(k);
+      }
+      rm.forEach(k => localStorage.removeItem(k));
+    }
+    localStorage.setItem(_DATA_OWNER_KEY, uid);
+  } catch (_) {}
+}
+try { _ensureDataOwner(getStoredAuth().userId); } catch (_) {}
 
 // 서버에 못 올라간 노트(오프라인 등)가 있으면 지우기 전에 한 번 더 올린다(세션이 살아 있는 동안에만 가능). 최대 4초.
 async function _flushPendingProjects() {
@@ -3939,7 +4560,7 @@ function _initPlanSheet() {
       <div class="plan-feature-row"><img class="plan-feature-icon" src="image/peak.svg" alt=""><span>피크 사용량 무제한</span></div>
       <div class="plan-feature-row"><img class="plan-feature-icon" src="image/photo.png" alt=""><span>코드 이미지 고급 설정 개방</span></div>
       <div class="plan-feature-row"><img class="plan-feature-icon" src="image/pencil.png" alt=""><span>노트 무제한, 편리한 저장 기능</span></div>
-      <div class="plan-feature-row"><img class="plan-feature-icon" src="image/no_ads.png" alt=""><span>광고 없이 데일리미션 보상 2배</span></div>
+      <div class="plan-feature-row"><i class="plan-feature-icon" data-lucide="clock" style="color:var(--icon-blue)"></i><span>여정 대기 시간 없이 바로 학습</span></div>
       <div class="plan-feature-row"><img class="plan-feature-icon" src="image/badge.png" alt=""><span>승급 시험 재도전 무제한</span></div>
     </div>
     <div class="plan-cards">
@@ -4173,6 +4794,21 @@ function recordTrainingTime(seconds) {
 }
 if (typeof window !== 'undefined') window.recordTrainingTime = recordTrainingTime;
 
+// 화면에 머문 시간으로 재는 연습 시간(여정 강의·퀴즈, 리하모니 화성학). 화면이 보이고 isActive()인 동안만, 한 번에 최대 30분(켜 둔 채 쌓이지 않게).
+// 화면이 가려지거나 떠날 때 적립 — 훈련 시간 퀘스트에도 들어감(2026-12-23 사용자 확정)
+const PRACTICE_METER_MAX_SEC = 1800;
+function startPracticeMeter(isActive) {
+  let sec = 0, total = 0;
+  const flush = () => { if (sec > 0) recordTrainingTime(sec); sec = 0; };   // 6초 미만은 recordTrainingTime 이 버림
+  setInterval(() => {
+    if (document.hidden) return;
+    if (isActive && !isActive()) { flush(); total = 0; return; }
+    if (total < PRACTICE_METER_MAX_SEC) { sec++; total++; }
+  }, 1000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
+  window.addEventListener('pagehide', flush);
+}
+
 // ── 훈련 세션 카운트 (연속기록 제외) ──────────────────────────
 // 4개 훈련(코드맞추기/스케일/코드진행/주법리듬) 공유. today_sessions/total_completed만 갱신.
 // 코드맞추기·스케일은 자체적으로 today_sessions 를 갱신하므로(이중 카운트 방지)
@@ -4327,41 +4963,49 @@ function _localAttSet(day, last, makeup, month, makeupLast) {
   localStorage.setItem('training_stats', JSON.stringify(s));
 }
 
-// SQL advance_attendance_v2() 미러 — 월 리셋(연속 불문, 25일 채우면 캡, 달 바뀌면 0으로)
-function _localAdvance() {
+// 비로그인/dev 출석 날짜 목록(서버 attendance_days 미러)
+function _localDays() { return JSON.parse(localStorage.getItem('training_stats') || '{}').att_days || []; }
+function _localDayAdd(rec) {
+  const s = JSON.parse(localStorage.getItem('training_stats') || '{}');
+  s.att_days = (s.att_days || []).filter(x => x.day !== rec.day).concat(rec);
+  localStorage.setItem('training_stats', JSON.stringify(s));
+}
+function _localRecent() { const from = attDateAdd(_kstToday(), -6); return _localDays().filter(x => x.day >= from); }
+
+// SQL attend_v3() 미러 — 월 25칸 상한, 달 바뀌면 0. 25칸 뒤에도 날짜는 남김
+function _localAdvance(date) {
+  const today = date || _kstToday();
+  const month = _kstMonth();
+  const a = _localAttGet();
+  let day = a.day, mk = a.makeup, amonth = a.month;
+  if (amonth !== month) { day = 0; mk = ATTENDANCE_MAKEUP_MAX; amonth = month; }
+  if (a.last === today || _localDays().some(x => x.day === today)) return { advanced: false, day, makeup_left: mk, reward: 0, already: true, days: _localRecent() };
+  const advanced = day < ATTENDANCE_TOTAL_DAYS;
+  if (advanced) day += 1;
+  const reward = advanced ? _attReward(day) : 0;
+  _localAttSet(day, today, mk, amonth, a.makeupLast);
+  _localDayAdd({ day: today, kind: 'regular', reward: reward });
+  if (reward > 0) { const l = _localPeakGet(); _localPeakSet(l.balance, l.peakbox_count + reward); }
+  return { advanced, day, makeup_left: mk, reward, full: day >= ATTENDANCE_TOTAL_DAYS, days: _localRecent() };
+}
+
+// SQL makeup_attendance_v5() 미러 — 이번 달의 빠진 지난 날 하나, 월 3회
+function _localMakeup(date) {
   const today = _kstToday();
   const month = _kstMonth();
   const a = _localAttGet();
   let day = a.day, mk = a.makeup, amonth = a.month;
   if (amonth !== month) { day = 0; mk = ATTENDANCE_MAKEUP_MAX; amonth = month; }
-  if (a.last === today) return { advanced: false, day, makeup_left: mk, reward: 0, already: true };
-  if (day >= ATTENDANCE_TOTAL_DAYS) {
-    _localAttSet(day, today, mk, amonth, a.makeupLast);
-    return { advanced: false, day, makeup_left: mk, reward: 0, full: true };
-  }
-  day += 1;
-  const reward = _attReward(day);
-  _localAttSet(day, today, mk, amonth, a.makeupLast);
-  if (reward > 0) { const l = _localPeakGet(); _localPeakSet(l.balance, l.peakbox_count + reward); }
-  return { advanced: true, day, makeup_left: mk, reward, full: day === ATTENDANCE_TOTAL_DAYS };
-}
-
-// SQL makeup_attendance_v3() 미러 — 일일 제한 없이 그 달 아무 때나(정규출석을 한 날도 가능), 월 3회.
-// 3회를 다 쓰면 광고를 보고(byAd) 1칸씩 더 채움 — 광고로 채울 땐 남은 횟수를 깎지 않음(이미 0)
-function _localMakeup(byAd) {
-  const today = _kstToday();
-  const month = _kstMonth();
-  const a = _localAttGet();
-  let day = a.day, mk = a.makeup, amonth = a.month, mlast = a.makeupLast;
-  if (amonth !== month) { day = 0; mk = ATTENDANCE_MAKEUP_MAX; amonth = month; mlast = null; }
-  if (day >= ATTENDANCE_TOTAL_DAYS) return { ok: false, reason: 'full', day, makeup_left: mk };
-  if (mk <= 0 && !byAd) return { ok: false, reason: 'no_left', day, makeup_left: 0 };
-  if (mk > 0) mk -= 1;
-  day += 1;
-  const reward = _attReward(day);
+  if (!date || date >= today || date.slice(0, 7) !== today.slice(0, 7)) return { ok: false, reason: 'bad_day', day, makeup_left: mk };
+  if (a.last === date || _localDays().some(x => x.day === date)) return { ok: false, reason: 'taken', day, makeup_left: mk };
+  if (mk <= 0) return { ok: false, reason: 'no_left', day, makeup_left: 0 };
+  mk -= 1;
+  let reward = 0;
+  if (day < ATTENDANCE_TOTAL_DAYS) { day += 1; reward = _attReward(day); }
   _localAttSet(day, a.last, mk, amonth, today);
+  _localDayAdd({ day: date, kind: 'makeup', reward: reward });
   if (reward > 0) { const l = _localPeakGet(); _localPeakSet(l.balance, l.peakbox_count + reward); }
-  return { ok: true, day, makeup_left: mk, reward, full: day === ATTENDANCE_TOTAL_DAYS };
+  return { ok: true, day, makeup_left: mk, reward, full: day >= ATTENDANCE_TOTAL_DAYS, date };
 }
 
 // 보충 안내는 하루 한 번만 — 홈에 다시 들어올 때마다 뜨면 성가시다.
@@ -4373,30 +5017,8 @@ function _markMakeupPrompt() {
   localStorage.setItem(ATT_MAKEUP_PROMPT_KEY, _kstToday());
 }
 
-// 도장 진행 — 데일리미션 완료 트리거로 배선됨(mission-session.js의 도장 연출 직전 호출).
-// UI(피크상자 획득 연출 등)는 호출부에서 res를 보고 직접 구성한다 — 예전 모달 자동오픈 로직
-// (openAttendanceCalendar 연결)은 페이지 전환(attendance.html)으로 대체되며 제거됨.
-async function advanceAttendance(onDone) {
-  const r = await _peakRpc('advance_attendance_v2');
-  let res;
-  if (r) {
-    res = r;
-    if (r.reward > 0) _peakState = { ..._peakState, peakbox_count: (_peakState.peakbox_count || 0) + r.reward, loaded: true };
-  } else if (getStoredAuth().token) {
-    // 로그인 상태에서 RPC가 실패하면 로컬에 몰래 찍지 않는다(makeupAttendance와 동일) — 찍으면 서버엔 출석이 안 남고
-    // 다음 서버 조회 때 도장이 사라진다. null을 받은 dmEnsureAttended가 '출석함' 표시를 되돌려 다음에 다시 시도한다.
-    return null;
-  } else {
-    res = _localAdvance();   // 비로그인/dev
-  }
-  _attState = { day: res.day, makeup_left: res.makeup_left, full: !!res.full, loaded: true };
-  renderPeakboxBadge();
-  if (typeof onDone === 'function') onDone();
-  return res;
-}
-
-// 읽기 전용 출석 상태 조회(attendance.html 진입용) — advanceAttendance()와 달리 진행을
-// 건드리지 않는다(도장은 데일리미션 완료 시점에만 advanceAttendance()가 찍음, 여기서 또
+// 읽기 전용 출석 상태 조회(attendance.html 진입용) — 진행을
+// 건드리지 않는다(도장은 콘텐츠를 끝냈을 때 attendReport()만 찍음, 여기서 또
 // 찍으면 페이지만 열어도 진행이 앞으로 밀리는 사고가 남). subscriptions를 직접 select만 하고
 // 2026-09-01 v2 개편: 월 리셋(달 바뀜 무조건 0) + 25 캡 + 보충출석 하루1회(정규출석 안 한
 // 날에만) 규칙을 그대로 미러. att_month가 이번 달과 다르면(v2 첫 사용 포함) 화면엔 리셋된
@@ -4405,13 +5027,14 @@ async function advanceAttendance(onDone) {
 async function loadAttendanceState() {
   const _s = await _freshSession();
   const token = _s?.access_token || null, userId = _s?.user?.id || null;
-  let day, last, makeup, amonth;
+  let day, last, makeup, amonth, days = null, failed = false;
   if (token && userId) {
     try {
       const resp = await fetch(
         `${SUPABASE_URL}/rest/v1/subscriptions?user_id=eq.${userId}&select=att_day,att_last_date,att_makeup_left,att_month`,
         { headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${token}` } }
       );
+      failed = !resp.ok;
       if (resp.ok) {
         const rows = await resp.json();
         if (rows.length) {
@@ -4421,138 +5044,33 @@ async function loadAttendanceState() {
           amonth = rows[0].att_month == null ? null : rows[0].att_month;
         }
       }
-    } catch (_) {}
+      if (!failed) {
+        const list = await fetch(
+          `${SUPABASE_URL}/rest/v1/attendance_days?user_id=eq.${userId}&select=day,kind,reward&order=day.desc&limit=1000`,
+          { headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${token}` } }
+        );
+        failed = !list.ok;
+        if (list.ok) days = await list.json();
+      }
+    } catch (_) { failed = true; }
   }
+  // 로그인 상태의 조회 실패는 "0칸"이 아니라 "모름" — 로그인 유저의 출석은 기기에 저장하지 않아 기기 값을 쓰면 도장이 사라져 보인다
+  if (failed) return { failed: true };
   if (day == null) {
     const a = _localAttGet();
     day = a.day; last = a.last; makeup = a.makeup; amonth = a.month;
   }
+  if (!days) days = _localDays();
 
   const today = _kstToday();
   if (amonth !== _kstMonth()) { day = 0; makeup = ATTENDANCE_MAKEUP_MAX; last = null; }
 
-  const doneToday = last === today;
+  const doneToday = last === today || days.some(x => x.day === today);
   const isFull    = day >= ATTENDANCE_TOTAL_DAYS;
-  // 보충출석(2026-10-31): 일일 제한 없이 그 달 아무 때나 3회. 3회를 다 쓰면 광고를 보고 1칸씩(Pro는 광고가 없어 불가)
-  const canMakeup   = !isFull && makeup > 0;
-  const canMakeupAd = !isFull && makeup <= 0 && !isAdFreeUser();
+  // 보충출석: 이번 달의 빠진 날을 월 3회까지(무료·Pro 같음). 25칸을 다 채운 뒤에도 연속을 잇기 위해 가능
+  const canMakeup = makeup > 0;
   _attState = { day, makeup_left: makeup, full: isFull, loaded: true };
-  return { ..._attState, doneToday, canMakeup, canMakeupAd };
-}
-
-// ── 일일 미션 (2026-10-31 개편) ───────────────────────────────
-// 페르소나별 랜덤 출제를 버리고, 오늘의 미션 4개 중 2개를 완료하면 출석 도장을 찍는다(attendance.html 한 페이지).
-//   코드맞추기 / 스케일 훈련 / 리하모니 화성학 : 페르소나(티어)별 시작 레벨 이상의 레벨 세션 1회 완료(정답 수 무관)
-//   코드반주 훈련                              : 페르소나 무관, 주법 재생 5분 누적(하루 KST 기준)
-// 완료 보고는 각 훈련 페이지가 호출한다: dailyMissionReport(kind, level) / dailyMissionAddPlay(sec).
-// 진행은 기기 로컬(계정별 키, 날짜가 바뀌면 자동 초기화)에 먼저 저장하고 서버(sync_daily_mission)와 맞춘다. 출석 도장 자체는 서버(advanceAttendance)가 하루 1회로 보장.
-const DM_REQUIRED = 2;
-const DM_KINDS = ['quiz', 'scale', 'combo', 'play'];
-const DM_PLAY_GOAL_SEC = 300;
-// 티어 1~5 = PERSONA_STAGES 순서(언박싱·굳은살·악보의존·방구석·기타마스터). 값 = 그 훈련에서 미션으로 인정되는 시작 레벨(이상)
-//   quiz = 레벨 번호(챌린지 c1~c3는 항상 인정) / scale = 레벨 번호(25·26은 _scaleTierLvl 기준, 즉 2) / combo = 챕터 번호(N-1부터)
-const DM_TIER_MIN = { quiz: [1, 2, 5, 7, 8], scale: [1, 2, 3, 8, 14], combo: [1, 2, 4, 6, 9] };
-const DM_COMBO_KEY_LEVEL = { 1: 6, 2: 8, 3: 6, 4: 6, 5: 6, 6: 6, 7: 6, 8: 6, 9: 6 };   // chord-combo.js COMBO_V2_REQ(챕터별 종합 레벨)와 같아야 함
-const DM_COMBO_KEY_CLEAR_AT = 5;                                                       // chord-combo.js COMBO_V2_CLEAR_AT_KEY와 같아야 함
-
-function _dmUid() { const a = getStoredAuth(); return (a && a.userId) || 'anon'; }
-function _dmKey() { return 'dm2_state_' + _dmUid(); }
-function dmLoad() {
-  const today = _kstToday();
-  let o = null;
-  try { o = JSON.parse(localStorage.getItem(_dmKey())); } catch (_) {}
-  if (!o || o.date !== today) o = { date: today, done: {}, play: 0, attended: false, stamp: null };
-  return o;
-}
-function dmSave(o) { try { localStorage.setItem(_dmKey(), JSON.stringify(o)); } catch (_) {} }
-function dmDoneCount(s) { return DM_KINDS.filter(function (k) { return s.done[k]; }).length; }
-function dmTier() { return Math.max(0, PERSONA_STAGES.indexOf(getUserPersona())); }   // 0~4
-
-// DB 페르소나(user_persona_profile — home.js loadProfileFromDB와 같은 소스) → 로컬 동기화.
-// 첫 접속은 홈보다 이 페이지가 먼저 열려서, 새 기기·재설치·다른 기기에서의 승급 직후엔 로컬 값(기본 unboxing)이 낡았을 수 있다.
-// setUserPersona()는 DB에 되쓰기하므로 쓰지 않고 로컬에만 반영. 비로그인·실패·3초 초과는 로컬 값 그대로.
-async function dmSyncPersona() {
-  const { token, userId } = getStoredAuth();
-  if (!token || !userId) return;
-  const ctl = new AbortController();
-  const timer = setTimeout(function () { ctl.abort(); }, 3000);
-  try {
-    const resp = await fetch(`${SUPABASE_URL}/rest/v1/user_persona_profile?user_id=eq.${userId}&select=persona`,
-      { headers: { apikey: SUPABASE_ANON, Authorization: `Bearer ${token}` }, signal: ctl.signal });
-    if (!resp.ok) return;
-    const rows = await resp.json();
-    const p = rows[0] && rows[0].persona;
-    if (p && PERSONA_STAGES.indexOf(p) !== -1 && p !== getUserPersona()) localStorage.setItem('user_persona', p);
-  } catch (_) {
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-// 리하모니 화성학에서 지금 열려 있는 가장 높은 챕터 — chord-combo.js _comboV2MaxChapter와 같은 규칙(저장된 진행도에서 계산)
-function _dmComboOpenChapter() {
-  let prog = {};
-  try { prog = JSON.parse(localStorage.getItem('chorditor_combo_progress_v1_' + _dmUid())) || {}; } catch (_) {}
-  let maxSkip = 0;
-  (Array.isArray(prog._skips) ? prog._skips : []).forEach(function (n) { if (n >= 2 && n <= 9 && n > maxSkip) maxSkip = n; });
-  if (typeof prog._skip === 'number' && prog._skip >= 2 && prog._skip <= 9 && prog._skip > maxSkip) maxSkip = prog._skip;
-  const keyPassed = function (c) {
-    if (maxSkip > 0 && c < maxSkip) return true;
-    for (let k = c; k <= 9; k++) if ((prog[k + '-' + DM_COMBO_KEY_LEVEL[k]] || 0) >= DM_COMBO_KEY_CLEAR_AT) return true;
-    return false;
-  };
-  for (let n = 9; n >= 2; n--) if (keyPassed(n - 1)) return n;
-  return 1;
-}
-// 티어 시작 챕터가 아직 안 열렸으면(순차 해금) 열린 최고 챕터로 낮춤 — 풀 수 없는 미션이 되지 않게
-function dmComboMinChapter() { return Math.min(DM_TIER_MIN.combo[dmTier()], _dmComboOpenChapter()); }
-// 화면에 보여줄 훈련별 시작 레벨
-function dmMinLevel(kind) { return kind === 'combo' ? dmComboMinChapter() : DM_TIER_MIN[kind][dmTier()]; }
-
-function dmLevelEligible(kind, level) {
-  if (kind === 'quiz') {
-    if (/^c\d/.test(String(level))) return true;
-    return Number(level) >= DM_TIER_MIN.quiz[dmTier()];
-  }
-  if (kind === 'scale') return _scaleTierLvl(Number(level)) >= DM_TIER_MIN.scale[dmTier()];
-  if (kind === 'combo') return parseInt(String(level), 10) >= dmComboMinChapter();
-  return false;
-}
-
-// 미션 2개 이상 완료 + 아직 오늘 도장 전이면 출석 도장을 찍는다(한 번만). 연출용 결과는 stamp에 남겨 attendance.html이 보여준다.
-async function dmEnsureAttended() {
-  const s = dmLoad();
-  if (s.attended || dmDoneCount(s) < DM_REQUIRED) return;
-  s.attended = true;
-  dmSave(s);
-  try {
-    const res = await advanceAttendance();
-    if (!res) throw new Error('attendance_rpc_failed');   // 서버에 안 찍힘 → 아래 catch가 되돌려 다음 기회에 재시도
-    const t = dmLoad();
-    t.stamp = res ? { day: res.day, advanced: !!res.advanced, reward: res.reward || 0, seen: false } : null;
-    dmSave(t);
-    if (typeof analytics !== 'undefined') analytics.track('daily_mission_attended', { day: res && res.day, advanced: !!(res && res.advanced), persona: getUserPersona() });
-  } catch (_) {
-    const t = dmLoad(); t.attended = false; dmSave(t);   // 실패하면 다음 기회(다음 완료·페이지 진입)에 다시 시도
-  }
-}
-
-// 서버(sync_daily_mission — supabase/daily_mission.sql)와 맞춤: 기기 상태를 보내고(완료 목록은 합집합, 누적 초는 큰 값) 병합 결과를 기기에 반영.
-// 재설치·다른 기기에서도 오늘 진행도가 이어지게 한다. 비로그인·실패는 기기 값만으로 동작하고, 다음 호출 때 전체 상태를 다시 보내므로 놓친 것이 없다.
-async function dmSyncServer() {
-  try {
-    const s = dmLoad();
-    const done = DM_KINDS.filter(function (k) { return s.done[k]; });
-    const r = await _peakRpc('sync_daily_mission', { p_done: done, p_play_sec: Math.floor(s.play || 0) });
-    if (!r || !r.ok) return false;
-    const t = dmLoad();   // 응답을 기다리는 사이에 바뀌었을 수 있어 다시 읽어서 병합
-    (r.done || []).forEach(function (k) { if (DM_KINDS.indexOf(k) >= 0) t.done[k] = true; });
-    t.play = Math.max(t.play || 0, r.play_sec || 0);
-    if (t.play >= DM_PLAY_GOAL_SEC) t.done.play = true;
-    dmSave(t);
-    await dmEnsureAttended();   // 다른 기기에서 이미 2개를 끝냈다면 여기서 도장
-    return true;
-  } catch (_) { return false; }
+  return { ..._attState, doneToday, canMakeup, days };
 }
 
 // 짧은 안내 토스트 — 페이지마다 따로 정의된 showTextToast는 #text-toast 요소가 있는 홈·에디터·사전에서만 동작해서, 훈련 페이지·오늘의 미션 페이지에서는 아무것도 안 떴다.
@@ -4576,52 +5094,83 @@ function dmToast(msg) {
   } catch (_) {}
 }
 
-// 관리자 전용 진단(attendance.html 제목 길게 누르기): sync_daily_mission을 직접 불러 서버가 뭐라고 답하는지 그대로 돌려준다.
-// _peakRpc는 실패를 조용히 삼켜서(null) 원인을 알 수 없어, 앱에서 콘솔 없이 확인하려고 둔 것. 일반 유저에게는 노출되지 않는다.
-async function dmDebugSync() {
-  try {
-    const raw = localStorage.getItem(SUPABASE_STORAGE_KEY);
-    const a = raw ? JSON.parse(raw) : null;
-    if (!a || !a.access_token) return '로그인 세션 없음(토큰 없음)';
-    const s = dmLoad();
-    const done = DM_KINDS.filter(function (k) { return s.done[k]; });
-    const r = await fetch(SUPABASE_URL + '/rest/v1/rpc/sync_daily_mission', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_ANON, Authorization: 'Bearer ' + a.access_token },
-      body: JSON.stringify({ p_done: done, p_play_sec: Math.floor(s.play || 0) }),
-    });
-    return '기기 상태: ' + JSON.stringify({ date: s.date, done: done, play: s.play, attended: s.attended }) + ' / 서버 응답: ' + r.status + ' ' + (await r.text()).slice(0, 300);
-  } catch (e) { return '호출 실패: ' + (e && e.message); }
+// ── 출석 (1.5.3, 2026-12-23) ─────────────────────────────────
+// 콘텐츠 하나를 끝내면 그날 출석: 여정 노드 / 코드맞추기 / 스케일 퀴즈 / 리하모니 화성학 1회, 또는 코드반주 누적 5분.
+//   attendReport(kind) → 요청 번호·날짜를 먼저 저장 → attendSend() → attend_v3(같은 번호면 서버가 처음 결과를 다시 줌)
+//   보여주는 것은 attendGate(다음 동작) 한 곳 — 완료 화면 직전에서 부른다. 서버 답이 늦게 와도 여기서는 화면을 띄우지 않는다.
+// 상태(계정별): day = 마지막으로 보고한 날 / pend = 아직 답을 못 받은 요청 / show = 아직 안 보여준 출석 화면 / box = 화면 뒤에 도착한 상자 / play = 코드반주 누적 초
+const ATT_PLAY_GOAL_SEC = 300;
+const ATT_SEND_WAIT_MS = 15000;
+function _attUid() { const a = getStoredAuth(); return (a && a.userId) || 'anon'; }
+function attendLoad(uid) {
+  let o = null;
+  try { o = JSON.parse(localStorage.getItem('att_state_' + (uid || _attUid()))); } catch (_) {}
+  return Object.assign({ day: null, pend: [], show: null, box: 0, play: null }, o);
 }
+function _attSave(o, uid) { try { localStorage.setItem('att_state_' + (uid || _attUid()), JSON.stringify(o)); } catch (_) {} }
+function attendDoneToday() { return attendLoad().day === _kstToday(); }   // 이 기기에서 오늘 콘텐츠를 끝냈는가
 
-// 훈련 페이지가 레벨 세션을 끝냈을 때 호출 — 그 훈련 미션이 아직이고 조건 레벨이면 완료 처리
-async function dailyMissionReport(kind, level) {
+function attendReport(kind) {
   try {
-    const s = dmLoad();
-    if (s.done[kind] || !dmLevelEligible(kind, level)) return;
-    s.done[kind] = true;
-    dmSave(s);
-    if (typeof analytics !== 'undefined') analytics.track('daily_mission_done', { kind: kind, level: String(level), persona: getUserPersona(), done_count: dmDoneCount(s) });
-    dmSyncServer();             // 서버에도 기록(기다리지 않음 — 도장은 아래 로컬 판정이 바로)
-    await dmEnsureAttended();
+    const st = attendLoad(), today = _kstToday();
+    if (st.day === today) return;
+    const id = _newRequestId();
+    st.day = today;
+    st.pend.push({ id: id, day: today, kind: kind });
+    st.show = { id: id, date: today, data: null };
+    _attSave(st);
+    attendSend();
   } catch (_) {}
 }
 
-// 코드반주 훈련: 재생이 멈출 때마다 재생한 초를 누적, 5분이 되면 완료
-async function dailyMissionAddPlay(sec) {
+// 코드반주: 재생이 멈출 때마다 초를 누적(기기에만), 5분이 되면 출석
+function attendAddPlay(sec) {
   try {
     if (!(sec > 0)) return;
-    const s = dmLoad();
-    s.play = (s.play || 0) + sec;
-    if (s.play >= DM_PLAY_GOAL_SEC && !s.done.play) {
-      s.done.play = true;
-      if (typeof analytics !== 'undefined') analytics.track('daily_mission_done', { kind: 'play', persona: getUserPersona(), done_count: dmDoneCount(s) });
-    }
-    dmSave(s);
-    dmSyncServer();             // 서버에도 누적 초 기록(기다리지 않음)
-    await dmEnsureAttended();
+    const st = attendLoad(), today = _kstToday();
+    st.play = { date: today, sec: (st.play && st.play.date === today ? st.play.sec : 0) + sec };
+    _attSave(st);
+    if (st.play.sec >= ATT_PLAY_GOAL_SEC) attendReport('play');
   } catch (_) {}
 }
+
+// 못 받은 요청을 오래된 것부터 보냄. 동시에 여러 번 불러도 한 줄로만 — 답을 받은 뒤에만 pend에서 지움
+let _attSending = null;
+function attendSend() {
+  if (!_attSending) _attSending = _attSendAll().finally(function () { _attSending = null; });
+  return _attSending;
+}
+async function _attSendAll() {
+  try {
+    const uid = _attUid();
+    for (;;) {
+      if (_attUid() !== uid) return;
+      let st = attendLoad(uid);
+      // 어제보다 오래된 것은 버림 — 서버가 오늘 출석으로 처리해 버린다
+      const keep = st.pend.filter(function (p) { return p.day === _kstToday() || p.day === _kstYesterday(); });
+      if (keep.length !== st.pend.length) { st.pend = keep; _attSave(st, uid); }
+      const req = st.pend[0];
+      if (!req) return;
+      let r = await Promise.race([_peakRpc('attend_v3', { p_id: req.id, p_day: req.day }), new Promise(function (done) { setTimeout(function () { done(null); }, ATT_SEND_WAIT_MS); })]);
+      if (!r && !getStoredAuth().token) r = Object.assign({ ok: true }, _localAdvance(req.day));   // 비로그인/dev
+      if (!r || !r.ok || _attUid() !== uid) return;   // 못 받음 — 남겨 두고 다음 기회에
+      st = attendLoad(uid);   // 기다리는 사이 바뀌었을 수 있어 다시 읽음
+      st.pend = st.pend.filter(function (p) { return p.id !== req.id; });
+      const data = { date: req.day, days: r.days || [], reward: r.advanced ? (r.reward || 0) : 0, advanced: !!r.advanced, already: !!r.already, stale: !!r.stale };
+      const skip = !!(r.already || r.stale);   // 이미 출석함·지난달 — 아직 안 띄웠으면 띄우지 않음
+      if (st.show && st.show.id === req.id) st.show = skip ? null : Object.assign(st.show, { data: data });
+      if (data.reward > 0) st.box = data.reward;   // 상자 안내를 띄울 때까지 저장(attendBox가 지움) — 출석 화면에서 앱을 꺼도 안 사라짐
+      if (typeof attendScreenData === 'function') attendScreenData(req.id, data);   // 떠 있는 화면이면 달력을 그림
+      _attSave(st, uid);
+      if (data.reward > 0) _peakState = { ..._peakState, peakbox_count: (_peakState.peakbox_count || 0) + data.reward };
+      if (r.day != null) _attState = { day: r.day, makeup_left: r.makeup_left, full: !!r.full, loaded: true };
+      renderPeakboxBadge();
+      if (!r.stale && typeof analytics !== 'undefined') analytics.track('daily_mission_attended', { day: r.day, advanced: !!r.advanced, persona: getUserPersona(), trigger: req.kind });
+    }
+  } catch (_) {}
+}
+document.addEventListener('DOMContentLoaded', attendSend);
+onAppReturn(attendSend);
 
 // 접속 시 출석 플로우 오케스트레이터 (home 진입에서 호출).
 // 자동출석(접속=도장) 폐지됨 — 도장은 데일리미션 완료 트리거로 이전 예정(백엔드 작업 별도).
@@ -6457,9 +7006,21 @@ function closeXpInfoModal() {
 // 보충출석 v2 — 정규출석 안 한 날에만, 하루 1회, 월 3회. 갭 판정 없음(2026-09-01 개편).
 // 실패 사유(res.reason: already_regular/already_makeup/full/no_left)는 호출부(attendance.js)가
 // 보고 UI 처리(예: full이면 "이번 달 다 채웠어요" 팝업) — 여기선 결과를 그대로 반환만 한다.
-// byAd = 3회를 다 쓴 뒤 광고를 보고 채우는 경우(남은 횟수는 그대로 0). 서버 SQL = makeup_attendance_v3
-async function makeupAttendance(byAd) {
-  const r = await _peakRpc('makeup_attendance_v3', { p_by_ad: !!byAd });
+// 월 3회까지(2026-12-23 사용자 확정: 광고 보충 없음 — 무료·Pro 같음). 서버 SQL = makeup_attendance_v5(고른 날짜를 채움)
+const ATT_MAKEUP_WAIT_MS = 15000;
+// 답을 못 받은 보충 요청(오늘 것만) — 다시 누르면 같은 번호로 보내 횟수·도장이 두 번 반영되지 않는다
+function _makeupPending() {
+  try { const p = JSON.parse(localStorage.getItem('att_mk_' + _attUid())); return p && p.date === _kstToday() ? p : null; } catch (_) { return null; }
+}
+async function makeupAttendance(day) {
+  const uid = _attUid();
+  let req = _makeupPending();
+  if (!req || req.day !== day) {
+    req = { id: _newRequestId(), date: _kstToday(), day: day };
+    try { localStorage.setItem('att_mk_' + uid, JSON.stringify(req)); } catch (_) {}
+  }
+  // 답이 끝까지 안 오면 화면 갱신이 계속 미뤄지므로 15초까지만 기다림
+  const r = await Promise.race([_peakRpc('makeup_attendance_v5', { p_day: day, p_id: req.id }), new Promise(done => setTimeout(() => done(null), ATT_MAKEUP_WAIT_MS))]);
   let res;
   if (r) {
     res = r;
@@ -6467,26 +7028,15 @@ async function makeupAttendance(byAd) {
   } else if (getStoredAuth().token) {
     return { ok: false, reason: 'network' };   // 로그인 상태에서 RPC가 실패하면 로컬에 몰래 찍지 않음(다음 서버 조회 때 사라지는 유령 도장 방지)
   } else {
-    res = _localMakeup(byAd);   // 비로그인/dev
+    res = _localMakeup(day);   // 비로그인/dev
   }
+  try { localStorage.removeItem('att_mk_' + uid); } catch (_) {}   // 답을 받음
   if (!res || !res.ok) return res;
   _attState = { day: res.day, makeup_left: res.makeup_left, full: !!res.full, loaded: true };
   renderPeakboxBadge();
   // 재렌더 UI는 호출부(attendance.html) 몫 — 모달 자동오픈 로직은 페이지 전환으로 대체되며 제거됨
   if (res.reward > 0) setTimeout(() => showPeakboxRewardModal(res.reward, undefined, { source: 'attendance_milestone' }), STAMP_ANIM_MS + 150);
   return res;
-}
-
-// 보충출석 3회를 다 쓴 뒤: 광고를 끝까지 보면 도장 1칸을 채움(광고 단위는 옛 데일리미션 2배 보상용 mission_reward 재사용).
-// 반환은 makeupAttendance와 같은 형태 — reason: 'ad_unavailable'(웹/광고 꺼짐) / 'ad_not_rewarded'(중간 이탈·실패)
-async function makeupAttendanceByAd() {
-  if (isAdFreeUser()) return { ok: false, reason: 'no_left' };
-  if (!MS_AD_ENABLED) return { ok: false, reason: 'ad_unavailable' };
-  if (!window.Capacitor?.Plugins?.AdMob) { _adUnavailableOnWeb(); return { ok: false, reason: 'ad_unavailable' }; }
-  if (typeof analytics !== 'undefined') analytics.track('attendance_makeup_ad_clicked', {});
-  const rewarded = await _showRewardedAd(AD_UNIT_IDS.mission_reward, 'makeup');
-  if (!rewarded) return { ok: false, reason: 'ad_not_rewarded' };
-  return makeupAttendance(true);
 }
 
 // 오늘 칸 도장 찍힘 애니메이션 완료 시각(ms) — style.css delay(0.4s)+duration(0.7s) 합
@@ -6655,7 +7205,6 @@ if (typeof window !== 'undefined') {
   window.showTrainingAttendanceModal  = showTrainingAttendanceModal;
   window.closeTrainingAttendanceModal = closeTrainingAttendanceModal;
   window.claimDailyAttendance         = claimDailyAttendance;
-  window.advanceAttendance            = advanceAttendance;
   window.runDailyAttendanceFlow       = runDailyAttendanceFlow;
   window.makeupAttendance             = makeupAttendance;
   window._playTap                     = _playTap;

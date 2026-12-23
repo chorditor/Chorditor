@@ -580,12 +580,11 @@ function _msQuizPickFeedback(isCorrect, speedSec) {
 }
 
 // 정답/오답 벨 사운드 — chord-name-quiz.js _playBell/playSound 그대로 이식
-let _msSfxAudioCtx  = null;
 let _msSfxMaster    = null;
 function _msGetAudioCtx() {
-  if (!_msSfxAudioCtx) _msSfxAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
-  if (_msSfxAudioCtx.state !== 'running') _msSfxAudioCtx.resume();
-  return _msSfxAudioCtx;
+  const ctx = _getSfxCtx();   // 앱 공용 효과음 장치(shared.js) — 파일마다 따로 만들지 않음
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
 }
 function _msGetSfxBus(ctx) {
   if (!_msSfxMaster) { _msSfxMaster = ctx.createGain(); _msSfxMaster.connect(ctx.destination); }
@@ -1121,10 +1120,8 @@ function msScaleSubmit() {
 // @capacitor-community/admob 연동 완료(2026-08-30). MS_AD_ENABLED/MS_AD_TESTING/AD_UNIT_IDS는
 // 전부 shared.js로 통합됨(2026-08-31) — 로그인 세션 시작 시 미리 로딩해두는 구조로 바뀌면서
 // 페이지 무관하게 한 곳에서 관리할 필요가 생김. 이 파일엔 placement 매핑만 남김.
-// 'mission_reward_clear'/'mission_reward_review'는 둘 다 같은 "데일리미션 2배 보상" 단위 하나를
-// 씀(_msAdUnitForPlacement가 기본값으로 처리).
 function _msAdUnitForPlacement(placement) {
-  return AD_UNIT_IDS[placement] || AD_UNIT_IDS.mission_reward;
+  return AD_UNIT_IDS[placement];
 }
 // 광고 OFF 상태에서 2배 버튼을 눌렀을 때의 동작.
 //   true  = 광고 없이 그대로 2배 지급(UI/플로우 확인용)

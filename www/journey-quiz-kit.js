@@ -1,10 +1,13 @@
 // ───────────────────────────────────────────────────────────
-// journey-quiz-kit.js — 여정 노드 퀴즈 공용 키트 (2026-11-23, 솔로연주 비기너 새 노드들이 같이 씀 — docs/solo-beginner-work-guide.md §2)
-//   journey-lessons/pentatonic-forms.js의 퀴즈 엔진(별 진행·피크 소모·환급·오답풀이·이어 풀기·오버레이·진행 막대)을 그대로 옮긴 것 — 동작·문구·값이 같다.
-//   노드는 문제 만들기(make)와 문제 화면(render)만 쓴다. 문제는 퀴즈를 시작할 때 전부 확정(가이드 §4-16), 화면은 그리기만.
+// journey-quiz-kit.js — 여정 노드 퀴즈 엔진(전 노드 공용 — 2026-12-22 노드 파일의 복사본 19벌을 여기 하나로 합침)
+//   진행·피크·환급·오답풀이·이어 풀기·완주 화면·진행 막대를 맡는다. 진행 규칙을 바꿀 때는 이 파일만 고치고 node scripts/journey-quiz-diff.js 로 전후를 비교.
+//   노드는 문제 만들기(make)와 문제 화면(render)을 넘긴다. 문제는 퀴즈를 시작할 때 전부 확정(가이드 §4-16), 화면은 그리기만.
+//   유형이 여러 개인 노드: submit(it) 제출 / retry(it) 같은 화면에서 다시 / stop() 소리 정리 / accept(saved) 저장분 확인 / extra 저장에 덧붙임 / bind(qz)·ready(qz) 진행 상태
 //
 //   JQuizKit.start(def)
 //     def = { nodeId, clearName, make(star) → qs[], render(it, ui), title(it)?, stop()? }
+//     done() = 완주 순간 한 번 부름 — 돌려준 글자를 완주 화면의 노드 이름 자리에 씀(챌린지 완주 횟수)
+//     star = 난이도 고정(챌린지 — 여정 별과 무관) / record: false = 완주를 여정 기록(jnyStars·jnyDoneAt → 서버 동기화)에 남기지 않고 완주 화면에 퀴즈 단계도 안 씀
 //     ui  = { box, review, infoCard(head, mid, tail), cardHtml(sub, name, ask, bubble, items, big), bindChoices(answer), submit(fn), ready(on), verdict(ok, delay) }
 //       · 보기 카드: box에 cardHtml(...)을 넣고 bindChoices(정답 값) — 누르면 바로 채점(정답 초록·오답 빨강, 보기 잠김)
 //       · 지판 고르기 등 제출형: submit(fn) — '제출하기'(처음엔 꺼짐), ready(true)로 켬, 누르면 fn() → 노드가 채점 표시 후 verdict(ok)
@@ -87,10 +90,9 @@
   }
 
   // ── 소리 — 정답(상승)·오답(하강) 벨: 리하모니(chord-combo.js comboPlaySound)와 같은 소리 ──
-  let bellCtx = null;
   function bell(freq, delay, gainVal) {
     try {
-      if (!bellCtx) bellCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const bellCtx = _getSfxCtx();   // 앱 공용 효과음 장치(shared.js) — 파일마다 따로 만들지 않음
       if (bellCtx.state !== 'running') bellCtx.resume();
       const t = bellCtx.currentTime + delay;
       const vol = (typeof _getSfxMasterVolume === 'function') ? _getSfxMasterVolume() : 1;
@@ -122,45 +124,53 @@
 
   // ═══════════════════════════ 퀴즈 엔진 ═══════════════════════════
   const QZ_REFUND_EVERY = 5;      // 정답 이만큼마다
-  function qzRefundAmount() { return typeof jnyQuizRefund === 'function' ? jnyQuizRefund() : 3; }   // 정답 5개마다 돌려주는 수 — 기본 3(2026-12-02, 이전 4), 서버 배정 +3 75% / +4 25%(shared.js jnyQuizRefund)
-  const STARS_KEY = 'jnyStars';
-  const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'at', 'boost'];   // boost = 이 퀴즈를 부스트 중에 시작했는지(끝까지 유지)
+  function qzRefundAmount() { return jnyQuizRefundAt(qz, qz.correct / QZ_REFUND_EVERY - 1); }   // 이번에 돌려줄 수 — 환급할 때마다 80% 4개 / 20% 3개(shared.js jnyQuizRefunds)
+  const STARS_KEY = jnyKey('jnyStars');   // 1.5.3: 과정별 진행 기록(shared.js jnyKey — 주소의 course)
+  const SESS_FIELDS = ['star', 'qs', 'idx', 'wrong', 'phase', 'rvPos', 'done', 'judged', 'canRetry', 'paid', 'correct', 'refunded', 'refunds', 'at', 'boost'];   // boost = 이 퀴즈를 부스트 중에 시작했는지(끝까지 유지)
   const DEFAULT_TITLE = '알맞은 답을 고르세요';
   let D = null, qz = null, submitFn = null, bound = false;
+  const TAP_GUARD_MS = 300;   // 버튼 글자가 바뀐 직후의 터치는 무시 — 두 번 톡톡 누르면 두 번째가 그 자리의 새 버튼에 닿아 정답 화면이 지나감
+  let btnLabel = '', btnAt = 0;
 
   function starsGet(id) { try { return JSON.parse(localStorage.getItem(STARS_KEY) || '{}')[id] || 0; } catch (e) { return 0; } }
   function starsSet(n) {
     const id = D.nodeId;
-    if (typeof analytics !== 'undefined') analytics.track('journey_quiz_cleared', { node_id: id, quiz_k: n, first_clear: n > starsGet(id), course_kind: new URLSearchParams(location.search).get('course') });   // 분석(2026-11-26 여정 텍소노미, 2026-12-02 수정): 깰 때마다 1건, first_clear = 처음 깬 단계인지(별 저장 전에 계산)
+    const rec = D.record !== false;
+    if (typeof analytics !== 'undefined') analytics.track('journey_quiz_cleared', { node_id: id, quiz_k: n, first_clear: rec ? n > starsGet(id) : null, course_kind: new URLSearchParams(location.search).get('course') });   // 분석(2026-11-26 여정 텍소노미, 2026-12-02 수정): 깰 때마다 1건, first_clear = 처음 깬 단계인지(별 저장 전에 계산)
+    if (!rec) return;   // 학습 여부 판단용 분석 이벤트는 위에서 남기고, 여정 진행 기록만 건너뜀
     try { const o = JSON.parse(localStorage.getItem(STARS_KEY) || '{}'); o[id] = Math.max(o[id] || 0, n); localStorage.setItem(STARS_KEY, JSON.stringify(o)); } catch (e) {}
     // 퀴즈 노드 3(별 3)을 처음 클리어한 시각 = 묶음 완료 — 다음 설명 노드의 6시간 타이머 기준(journey.js jnyOpenAt, 2026-11-24 노드 늘리기). 처음 한 번만
-    try { const t = JSON.parse(localStorage.getItem('jnyDoneAt') || '{}'); if (n >= 3 && !t[id]) { t[id] = Date.now(); localStorage.setItem('jnyDoneAt', JSON.stringify(t)); } } catch (e) {}
+    try { const t = JSON.parse(localStorage.getItem(jnyKey('jnyDoneAt')) || '{}'); if (n >= 3 && !t[id]) { t[id] = Date.now(); localStorage.setItem(jnyKey('jnyDoneAt'), JSON.stringify(t)); } } catch (e) {}
   }
   function sessSave() {
     if (!qz || qz.over || qz.quit) return;
-    const o = { node: D.nodeId };
+    jnyQuizRefunds(qz);   // 환급 값을 저장 전에 확정
+    const o = Object.assign({ node: D.nodeId }, D.extra);
     SESS_FIELDS.forEach(function (k) { o[k] = qz[k]; });
     jnyQuizSessWrite(D.nodeId, o);
   }
   // 하던 퀴즈(노드 id로) — 저장분의 별이 지금 풀 별과 다르면 버림. 노드가 canResume으로 부름
   // 노드가 문제 유형을 바꿨을 때 — 그 전에 저장된 이어 풀기(옛 유형 문제)는 새 화면으로 못 그리므로 버림. types(id, ['name', 'find']) = 지금 유형 목록
-  const TYPES = {};
+  const TYPES = {}, ACCEPT = {};
   function types(id, list) { TYPES[id] = list; }
   function sessLoad(id) {
     try {
       const o = jnyQuizSessRead(id);
-      if (!o || o.node !== id || o.star !== window.JourneyLesson.quizStar(starsGet(id)) || !Array.isArray(o.qs)) return null;
+      const want = D && D.nodeId === id && D.star ? D.star : window.JourneyLesson.quizStar(starsGet(id));
+      if (!o || o.node !== id || o.star !== want || !Array.isArray(o.qs)) return null;
       if (TYPES[id] && !o.qs.every(function (q) { return q && TYPES[id].indexOf(q.type) >= 0; })) return null;
+      if (ACCEPT[id] && !ACCEPT[id](o)) return null;   // 노드별 추가 확인(D.accept)
       return o;
     } catch (e) { return null; }
   }
   function sessClear() { jnyQuizSessRemove(D.nodeId); }
   function isPro() { return (typeof getPlan === 'function' && getPlan() === 'pro') || (typeof jnyQuizBoost === 'function' && jnyQuizBoost(qz)); }   // Pro 또는 부스트 중에 시작한 퀴즈 — 피크 소모·환급 없음(shared.js jnyQuizBoost, 2026-12-01)
-  function netCost() { return Math.max(0, qz.qs.length - qzRefundAmount() * Math.floor(qz.qs.length / QZ_REFUND_EVERY)); }   // 퀴즈 1회 순소모 = 5문제당 (5 − 환급량) — +4면 1, +3이면 2
+  function netCost() { return jnyQuizNetCost(qz); }   // 퀴즈 1회 최종 순소모 = 문제 수 − 뽑힌 환급 합계
 
   // 소리 하드컷 — 문제 전환·보기 선택·오답풀이 진입·완주·이탈(CLAUDE.md 0-7)
   function stopSound() {
     if (D && typeof D.stop === 'function') { try { D.stop(); } catch (e) {} }
+    if (D && D.stopCuts) return;   // 노드의 stop이 이미 하드컷까지 함 — 두 번 끊지 않음(panic은 샘플러를 새로 만듦)
     if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();
   }
 
@@ -193,12 +203,15 @@
     });
   }
   function qBtn(label, enabled, ok) {
+    const blue = enabled && ok !== undefined && !!qz && cur().type === 'prog';   // 코드진행 채점 뒤 '다음'은 정답·오답과 상관없이 블루(사용자 지정) — 정오는 칸 색·벨로 이미 알려 줌
     const b = $('jq-btn');
     b.textContent = label;
+    if (label !== btnLabel) { btnLabel = label; btnAt = performance.now(); }   // 화면 글자는 번역문으로 바뀌므로 원문 라벨을 따로 기억해 비교
     b.dataset.sfx = label === '제출하기' ? 'none' : 'pop';   // 공용 클릭음: 제출하기는 없음(채점 벨만), 나머지는 pop
     b.disabled = !enabled;
-    b.classList.toggle('combo-v2-submit--ok', ok === true);
-    b.classList.toggle('combo-v2-submit--ng', ok === false);
+    b.classList.toggle('combo-v2-submit--ok', !blue && ok === true);
+    b.classList.toggle('combo-v2-submit--ng', !blue && ok === false);
+    b.classList.toggle('n5q-next', blue);
   }
   function qProgress() {
     const total = qz.qs.length + qz.wrong.length;
@@ -207,6 +220,7 @@
     el.style.width = pct + '%';
     el.style.background = pct >= 90 ? '#FFD60A' : pct >= 75 ? '#4CBB17' : '';
   }
+  function titleOf(it) { return (D.title && D.title(it)) || DEFAULT_TITLE; }
   function cur() { return qz.qs[qz.phase === 'review' ? qz.wrong[qz.rvPos] : qz.idx]; }
 
   const ui = {
@@ -228,7 +242,7 @@
     submitFn = null;
     sessSave();
     const it = cur();
-    $('jq-title').textContent = (D.title && D.title(it)) || DEFAULT_TITLE;
+    $('jq-title').textContent = titleOf(it);
     $('jq-review-badge').hidden = qz.phase !== 'review';
     $('jq-content').innerHTML = '';
     qBtn('제출하기', false);
@@ -238,6 +252,7 @@
   // ── 피크 — 답할 때 1개 차감(사용자 지정 2026-11-12). 본 문제 한 문제당 한 번(paid), 오답풀이·Pro는 없음 ──
   function peakAvail() {
     if (typeof _peakState === 'undefined') return Infinity;
+    if (typeof _peakBadgeLoading !== 'undefined' && _peakBadgeLoading) return Infinity;   // 복귀 직후 다시 받는 중 — 옛 숫자로 부족 판정하지 않음(차감은 서버가 판단)
     return (_peakState.balance || 0) + (typeof _peakRefundPending === 'function' ? _peakRefundPending() : 0);
   }
   function needsPay() { return qz.phase === 'main' && !qz.paid[qz.idx] && !isPro(); }
@@ -250,7 +265,7 @@
   function showShort() {
     qz.short = true;
     if (typeof openPeakBuffer === 'function') openPeakBuffer('journey');
-    $('jq-title').textContent = DEFAULT_TITLE;
+    $('jq-title').textContent = titleOf(cur());
     $('jq-review-badge').hidden = true;
     $('jq-content').innerHTML = infoCard('피크가 부족해요', '', '충전한 뒤 이어서 풀 수 있어요');
     qBtn('이어서 풀기', true);
@@ -277,7 +292,7 @@
 
   // 채점 — 본 문제는 맞든 틀리든 한 칸 진행(틀리면 오답풀이 몫이 전체에 더해짐), 오답풀이는 맞혔을 때만 한 칸
   function verdict(ok, delay) {
-    if (!qz || qz.judged) return;
+    if (!qz || qz.judged || qz.quit || qz.over) return;   // 나가는 화면 전환 중에는 채점하지 않음(피크만 빠지고 저장이 안 됨)
     payOnAnswer();
     qz.at = Date.now();   // 이어 풀기 기한(24시간)은 마지막으로 답한 때부터
     qz.judged = true;
@@ -308,8 +323,8 @@
   }
   function next() {
     if (qz.short) { render(); return; }   // 피크 부족 → 이어서 풀기
-    if (!qz.judged) { if (submitFn) submitFn(); return; }   // 제출하기
-    if (qz.canRetry) { render(); return; }   // 오답풀이에서 또 틀림 — 같은 문제를 다시
+    if (!qz.judged) { if (submitFn) submitFn(); else if (D.submit) D.submit(cur()); return; }   // 제출하기
+    if (qz.canRetry) { if (D.retry) D.retry(cur()); else render(); return; }   // 오답풀이에서 또 틀림 — 같은 문제를 다시
     if (qz.phase === 'main') {
       if (qz.idx < qz.qs.length - 1) { qz.idx++; render(); return; }
       if (qz.wrong.length) { showIntro(); return; }
@@ -403,8 +418,14 @@
     refund(qz.qs.length);   // 남은 몫이 있으면 한꺼번에
     if (typeof flushPendingRefund === 'function') flushPendingRefund('journey');
     stopSound();
+    const doneText = D.done ? D.done() : '';
+    if (typeof attendReport === 'function') attendReport('journey');
+    const show = function () { showClearScene(doneText); };   // 저장을 모두 끝낸 뒤, 완주 화면 직전에 출석(shared.js attendGate)
+    if (typeof attendGate === 'function') attendGate(show); else show();
+  }
+  function showClearScene(doneText) {
     $('combo-v2-clear-title').textContent = '완주!';
-    $('combo-v2-clear-level').textContent = D.clearName + ' · 퀴즈 ' + qz.star;
+    $('combo-v2-clear-level').textContent = doneText || (D.record === false ? D.clearName : D.clearName + ' · 퀴즈 ' + qz.star);
     $('combo-v2-clear-refund').hidden = isPro() || !qz.refunded;
     $('combo-v2-clear-praise').textContent = qz.wrong.length ? '틀린 문제도 끝까지 풀어냈어요. 정말 잘했어요!' : '한 문제도 안 틀렸어요. 완벽해요!';
     if (window.JourneyLesson.clearNext) window.JourneyLesson.clearNext(qz.star);   // 완주 화면 [다음 퀴즈 풀기]/[다음 강의 듣기] 표시·문구(journey-lesson.js) — 등장 순서에 들어가도록 장면을 띄우기 전에
@@ -436,18 +457,22 @@
 
   function start(def) {
     D = def;
+    if (D.accept) ACCEPT[D.nodeId] = D.accept;
     const J = window.JourneyLesson;
-    const star = window.JourneyLesson.quizStar(starsGet(D.nodeId));   // 순차: 다음 별(별 3 이후엔 별 3 반복)
+    const star = D.star || window.JourneyLesson.quizStar(starsGet(D.nodeId));   // 순차: 다음 별(별 3 이후엔 별 3 반복) / 고정 난이도(챌린지)
     qz = { star: star, qs: D.make(star), idx: 0, wrong: [], phase: 'main', rvPos: 0, done: 0, judged: false, canRetry: false, over: false, paid: {}, correct: 0, refunded: 0, short: false, at: Date.now() };
+    if (D.bind) D.bind(qz);   // 노드가 진행 상태를 읽을 수 있게
     const saved = sessLoad(D.nodeId);
     if (saved) SESS_FIELDS.forEach(function (k) { if (saved[k] !== undefined) qz[k] = saved[k]; });
+    if (D.ready) D.ready(qz);   // 저장분까지 반영한 뒤 노드가 문제를 손볼 때
     if (typeof jnyQuizTrack === 'function') jnyQuizTrack('journey_quiz_started', D.nodeId, qz, { resumed: !!saved });   // 실험 분석(2026-11-27)
     $('jq-track').hidden = false;
     $('jq-fill').style.width = '0%';
-    $('jq-btn').onclick = function () { if (qz.over) return; next(); };
+    $('jq-btn').onclick = function () { if (qz.over || performance.now() - btnAt < TAP_GUARD_MS) return; next(); };
     $('combo-v2-clear-btn').onclick = function () { if (typeof _playConfirmSfx === 'function') _playConfirmSfx(); J.goHome(); };
     $('combo-v2-overlay').onclick = function (e) { if (!e.target.closest('button')) seqSkip(); };
     J.setQuizBack(function () {
+      if (qz.quit) return;   // 이미 나가는 중 — 뒤로가기를 또 눌러도 모달을 다시 띄우지 않음
       if (qz.phase === 'review') { quit(); J.goHome(); return; }   // 오답풀이 중엔 낸 피크가 없어 확인 없이
       if (typeof isLeavePracticeOpen === 'function' && isLeavePracticeOpen()) return;
       showLeavePracticeModal(function () { quit(); J.goHome(); }, { title: '퀴즈를 그만두시겠어요?', desc: '지금 나가도 24시간 안에 돌아오면<br>이어서 풀 수 있어요.' });
@@ -482,6 +507,9 @@
   }
 
   window.JQuizKit = {
+    // 노드가 자기 화면에서 부르는 엔진 함수
+    api: { verdict: verdict, cur: cur, qBtn: qBtn, render: render, peakPop: peakPop, stopSound: stopSound, state: function () { return qz; }, bindChoices: bindChoices, cardHtml: cardHtml, infoCard: infoCard },
+    canResumeNode: function (id, accept) { if (accept) ACCEPT[id] = accept; return !!sessLoad(id); },
     start: start, canResume: function (id) { return !!sessLoad(id); },
     types: types,
     board: { html: boardHtml, note: noteEl, pos: boardPos, x: fbX, y: fbY, quizW: quizW, fit: fit, OPEN_MIDI: OPEN_MIDI },

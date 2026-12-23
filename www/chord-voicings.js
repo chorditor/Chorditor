@@ -438,6 +438,16 @@ window.CHORD_PATTERN = [
 
   // ──Drop 보이싱(미완성) ─────────────────────────────────────
 
+  // ── 파워코드 (1.5.3) ─────────────────────────────────────
+  // 근음 r에 1번 손가락 → 근음 2프렛 이상이면 라벨(프렛 번호) 위치 = 근음 = 1번 손가락. F5·Bb5(1프렛)·E5·A5(개방현)는 너트부터 그려짐.
+  // 음 2개(1·5도)는 같은 모양을 손가락만 달리 두 줄 — 1·4가 기본(fingerFirst — 사전의 '4번 없는 운지 우선' 규칙보다 앞섬), 1·3이 대체 운지
+  { pattern: 'r r+2 x x x x',     rootStr: 6, fingers: '1 4 x x x x', barre: false, fingerFirst: true, quality: '5', name: (r, flat) => chordNoteName(0, r, flat) + '5'},
+  { pattern: 'r r+2 x x x x',     rootStr: 6, fingers: '1 3 x x x x', barre: false, quality: '5', name: (r, flat) => chordNoteName(0, r, flat) + '5'},
+  { pattern: 'r r+2 r+2 x x x',   rootStr: 6, fingers: '1 3 4 x x x', barre: false, quality: '5', name: (r, flat) => chordNoteName(0, r, flat) + '5'},
+  { pattern: 'x r r+2 x x x',     rootStr: 5, fingers: 'x 1 4 x x x', barre: false, fingerFirst: true, quality: '5', name: (r, flat) => chordNoteName(1, r, flat) + '5'},
+  { pattern: 'x r r+2 x x x',     rootStr: 5, fingers: 'x 1 3 x x x', barre: false, quality: '5', name: (r, flat) => chordNoteName(1, r, flat) + '5'},
+  { pattern: 'x r r+2 r+2 x x',   rootStr: 5, fingers: 'x 1 3 4 x x', barre: false, quality: '5', name: (r, flat) => chordNoteName(1, r, flat) + '5'},
+
   // 여기에 추가 ↓
  
 ];

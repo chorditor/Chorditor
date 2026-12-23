@@ -107,7 +107,7 @@ async function _stopPlay(options = {}) {
   if (_playStartMs) {
     const _elapsedSec = (Date.now() - _playStartMs) / 1000;
     if (typeof recordTrainingTime === 'function') recordTrainingTime(_elapsedSec);
-    if (typeof dailyMissionAddPlay === 'function') dailyMissionAddPlay(_elapsedSec);   // 일일 미션: 코드반주 재생 5분 누적
+    if (typeof attendAddPlay === 'function') attendAddPlay(_elapsedSec);   // 출석: 코드반주 재생 5분 누적
     if (_elapsedSec >= 10 && !_attendanceCountedThisVisit && typeof recordTrainingAttendance === 'function') {
       _attendanceCountedThisVisit = true;
       recordTrainingAttendance();
@@ -546,6 +546,7 @@ async function togglePlay() {
   _btn('play_toggle');
   if (_playing || _starting) {
     await _stopPlay();
+    if (typeof attendGate === 'function') attendGate();   // 직접 멈춤 — 5분을 채웠으면 출석(연주 중에는 끊지 않음)
     return;
   }
   _playStrum = _spItems[_spIdx] || null;   // 화면에서 고른 주법으로 재생
@@ -687,13 +688,16 @@ async function goBack() {
   await _stopPlay({ hard: true, reason: 'leave' });   // 이탈 — 소리 즉시 중단
   _flushVisit('back');
   _clearUnlock();
-  const shell = document.querySelector('.app-shell');
-  if (shell) {
-    shell.classList.add('project-exit');
-    setTimeout(() => { location.href = 'chordplay.html'; }, 260);
-  } else {
-    location.href = 'chordplay.html';
-  }
+  const leave = () => {
+    const shell = document.querySelector('.app-shell');
+    if (shell) {
+      shell.classList.add('project-exit');
+      setTimeout(() => { location.href = 'chordplay.html'; }, 260);
+    } else {
+      location.href = 'chordplay.html';
+    }
+  };
+  if (typeof attendGate === 'function') attendGate(leave); else leave();   // 나갈 때 — 못 본 출석이 있으면 먼저
 }
 
 // ── UI 렌더 ──────────────────────────────────────────────────

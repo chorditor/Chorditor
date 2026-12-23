@@ -13,12 +13,9 @@
   const OPEN_MIDI = B.OPEN_MIDI;
   function none() { return Promise.resolve(); }
   function setCls(els, c, on) { els.forEach(function (el) { el.classList.toggle(c, on); }); }
-  function sf(k) { const a = k.split('-'); return [+a[0], +a[1]]; }
-  function midiK(k) { const p = sf(k); return OPEN_MIDI[p[0] - 1] + p[1]; }
-
-  // 파워코드 자리 — 근음 줄 s·프렛 r: [근음, 5도(한 줄 위 +2), 옥타브(두 줄 위 +2)]
-  function shape(s, r, three) { const a = [s + '-' + r, (s - 1) + '-' + (r + 2)]; if (three) a.push((s - 2) + '-' + (r + 2)); return a; }
-  function chord(keys) { const ms = keys.slice().sort(function (a, b) { return sf(b)[0] - sf(a)[0]; }).map(midiK); J.strum(ms, J.audioT0(), 1.6, 0.6); }
+  // 파워코드 자리·소리·퀴즈 = 공용(journey-quiz-types.js)
+  const PW = window.JQuizTypes.power();
+  const sf = PW.sf, midiK = PW.midiK, shape = PW.shape, chord = PW.chord;
   // 외울 범위 = 0~8프렛(사용자 지정 2026-11-24 — 중저음이라 9프렛 이상 근음은 잘 안 씀)
   const NAT6 = [[0, 'E'], [1, 'F'], [3, 'G'], [5, 'A'], [7, 'B'], [8, 'C']];
   const NAT5 = [[0, 'A'], [2, 'B'], [3, 'C'], [5, 'D'], [7, 'E'], [8, 'F']];
@@ -173,146 +170,8 @@
   // ═══════════════════════════ 퀴즈 ═══════════════════════════
   //  ① place 이름 + 근음 줄 + 음 수 → 지판에 찍고 제출 ② name 지판의 파워코드 → 이름 4지선다. 창 = 정답이 다 보이는 4칸 중 무작위(문제를 만들 때 확정)
   const NODE_ID = 'power-chords';
-  const POOL = [['C', 0], ['C#', 1], ['D', 2], ['E', 4], ['F', 5], ['F#', 6], ['G', 7], ['G#', 8], ['A', 9], ['B', 11]];
-  const CFG = { 1: { place: 9, name: 6 }, 2: { place: 12, name: 8 }, 3: { place: 12, name: 8 } };
-  function rootFret(pc, s) { return (pc - (s === 6 ? 4 : 9) + 12) % 12; }   // 0 = 개방현
-  //  근음 자리 = 0~8프렛만(강의에서 외운 범위). 원하는 줄이 9프렛 이상이면 다른 줄로(POOL 10개 모두 6·5번줄 중 하나는 0~8프렛 안)
-  function rootStr(pc, s) { return rootFret(pc, s) <= 8 ? s : 11 - s; }
-  function mkQ(type, P, s, three) {
-    s = rootStr(P[1], s);
-    // 창 = 4프렛, 근음이 2번째 칸(lo = r − 1 — 다이어그램 2번째 칸 규칙, 사용자 지정 2026-11-24). 근음 0·1프렛이면 0~3·1~4프렛 창
-    const r = rootFret(P[1], s), lo = r === 0 ? 0 : Math.max(1, r - 1);
-    const win = { lo: lo, cols: 4, minF: lo, maxF: lo + 3, fade: false };
-    return { type: type, name: P[0] + '5', s: s, three: three, ans: shape(s, r, three).sort(), win: win };
-  }
-  function cycle(n, pool) { const out = []; let p = []; for (let k = 0; k < n; k++) { if (!p.length) p = K.shuffle(pool.slice()); out.push(p.pop()); } return out; }
-  // 난이도(사용자 지정 2026-11-24): 별1 = 자연음 80%·반음(#) 20%, 별2 = 50%·50% — 반음은 근음 5프렛 안 자리로만, 첫 5문제는 자연음만 / 별3 = 완전 무작위(코드·근음 줄·음 수)
-  const NAT = POOL.filter(function (P) { return P[0].indexOf('#') < 0; }), SHP = POOL.filter(function (P) { return P[0].indexOf('#') >= 0; });
-  const SHARP_RATE = { 1: 0.2, 2: 0.5 };
-  function sharpStr(P) { return [6, 5].filter(function (s) { return rootFret(P[1], s) <= 5; })[0]; }   // C#5 = 5번줄 4 · F#5 = 6번줄 2 · G#5 = 6번줄 4
-  function make(star) {
-    const c = CFG[star], n = c.place + c.name, rand = star >= 3;
-    // 유형 순서 — 남은 수가 많은 쪽, 같으면 바로 앞과 다른 쪽(spread와 같은 기준)
-    const types = [];
-    for (let k = 0, pl = c.place, nm = c.name, prev = ''; k < n; k++) {
-      let t = pl > nm ? 'place' : nm > pl ? 'name' : (prev === 'place' ? 'name' : 'place');
-      if (t === prev && (t === 'place' ? nm : pl) > 0) t = t === 'place' ? 'name' : 'place';
-      if (t === 'place') pl--; else nm--;
-      types.push(t); prev = t;
-    }
-    // 코드 순서
-    let chords;
-    if (rand) chords = cycle(n, POOL);
-    else {
-      const ns = Math.round(n * SHARP_RATE[star]);
-      chords = cycle(5, NAT).concat(K.shuffle(cycle(n - 5 - ns, NAT).concat(cycle(ns, SHP))));
-    }
-    const list = [];
-    let pc = 0, nc = 0;
-    types.forEach(function (t, k) {
-      const P = chords[k], sharp = P[0].indexOf('#') >= 0;
-      let q;
-      if (t === 'place') {
-        q = mkQ('place', P, rand ? (K.rnd(2) ? 5 : 6) : sharp ? sharpStr(P) : (pc % 2 ? 5 : 6), true);   // 짚기 문제 = 항상 세 음(옥타브까지, 사용자 지정 2026-11-24 — 편의상 통일)
-        pc++;
-      } else {
-        q = mkQ('name', P, rand ? (K.rnd(2) ? 5 : 6) : sharp ? sharpStr(P) : (nc % 2 ? 6 : 5), rand ? K.rnd(2) === 1 : nc % 3 === 0);
-        const others = K.shuffle(POOL.filter(function (x) { return x[0] !== P[0]; })).slice(0, 3).map(function (x) { return x[0] + '5'; });
-        q.answer = q.name; q.choices = K.shuffle([q.name].concat(others));
-        nc++;
-      }
-      list.push(q);
-    });
-    // 같은 문제가 연달아 나오지 않게 — 첫 5문제(자연음만)와 나머지는 서로 섞이지 않음
-    return J.noRepeat(list, rand ? null : function (q) { return list.indexOf(q) < 5 ? 0 : 1; });
-  }
-
-  // 이어 풀기로 되살린 옛 문제(2026-11-24 이전: 7칸 창, 9프렛 이상 근음, 두 음 짚기)를 지금 규칙(4프렛 창, 근음 0~8프렛, 짚기는 세 음)으로 다시 맞춤 — 코드 이름·문제 유형·보기는 그대로
-  function upgrade(it) {
-    if (it.type === 'place' && !it.three) { it.three = true; it.win = null; }
-    if (it.win && it.win.cols === 4) return;
-    const P = POOL.filter(function (x) { return x[0] + '5' === it.name; })[0];
-    if (!P) return;
-    const q = mkQ(it.type, P, it.s, it.three);
-    it.s = q.s; it.ans = q.ans; it.win = q.win;
-  }
-  // 퀴즈 지판 = 코드 다이어그램(사용자 지정 2026-11-24 — 4프렛 창을 가로 지판으로 키우면 너무 커서 코드 맞추기와 같은 다이어그램으로).
-  //  그리기 = VoicingCanvas(코드 사전·D3 퀴즈와 같음), 찍은 점 = D3 점 찍기(.n3q-dot)와 같은 DOM 점·같은 색. 창 4프렛 = 다이어그램 4칸 그대로:
-  //  2번째 칸 = 근음 프렛(번호 표시). 근음 0·1프렛이면 1~4프렛 칸(너트) + 개방현 근음은 너트 왼쪽 자리
-  const QD_W = 300;   // 다이어그램 폭(최대) — 자리 짚기 = D3 점 찍기와 같음(높이 240px)
-  const QD_NAME_W = 200;   // 이름 고르기 = 보기만 하는 다이어그램이라 작게(높이 160px) — 보기 4개·다음 버튼까지 한 화면에(사용자 지정 2026-11-24, 360×771에서 버튼이 잘림)
-  const QD = { x0: 105, fw: 60, y0: 80, sh: 38.4, dot: 36.48 };   // voicing-canvas.js 기준 치수(440×352): 프렛 칸 폭·시작 x / 줄 간격·1번줄 y / 점 지름
-  // 근음 = 프렛 번호가 적힌 2번째 칸(사용자 지정 2026-11-24 — 코드 사전 2번째 칸 규칙과 같음). 근음이 0·1프렛이면 2번째 칸에 둘 수 없어 1~4프렛 칸(너트, 개방현 근음은 너트 왼쪽)
-  function rootOf(it) { return sf(it.ans.filter(function (k) { return sf(k)[0] === it.s; })[0])[1]; }
-  function slotOf(it) { return Math.max(2, rootOf(it)); }
-  function drawDiag(cv, it, keys, wpx, rootHi, name) {
-    const fr = [null, null, null, null, null, null];
-    (keys || []).forEach(function (k) { const p = sf(k); fr[p[0] - 1] = p[1]; });
-    const dpr = window.devicePixelRatio || 1, hi = getComputedStyle(document.documentElement).getPropertyValue('--blue').trim() || '#4f7cff';
-    VoicingCanvas.draw(cv, { frets: fr, openMute: keys ? null : fr.map(function () { return null; }), slotFret: slotOf(it), source: 'static' }, {
-      ratio: wpx * dpr / VoicingCanvas.BASE_W, transparent: true, chordName: name || null,   // 짚기 문제 = 좌상단에 코드 이름(사용자 지정 2026-11-24 — 빈 다이어그램이 허전해서)
-      dotColors: rootHi ? fr.map(function (f, i) { return i + 1 === it.s ? hi : null; }) : null,   // 이름 문제 = 근음 점 파랑(이전 지판 퀴즈의 근음 표시 그대로)
-    });
-    cv.style.width = wpx + 'px';
-    cv.style.height = 'auto';
-  }
-  // 누른 자리 → [줄, 실제 프렛] / 점 놓을 위치 — 다이어그램 칸 k(1~4) = 실제 프렛 k + (slotFret − 2), 너트 왼쪽 개방현 칸 = 0프렛(근음이 개방현일 때만)
-  function diagPos(wrap, it, e) {
-    const r = wrap.querySelector('canvas').getBoundingClientRect();
-    const bx = (e.clientX - r.left) / r.width * VoicingCanvas.BASE_W, by = (e.clientY - r.top) / r.height * VoicingCanvas.BASE_H;
-    const s = Math.round((by - QD.y0) / QD.sh) + 1, off = slotOf(it) - 2;
-    let f;
-    if (bx < QD.x0) { if (bx < QD.x0 - 70 || rootOf(it) > 0) return null; f = 0; }
-    else { const k = Math.floor((bx - QD.x0) / QD.fw) + 1; if (k > VoicingCanvas.FRETS) return null; f = k + off; }
-    return s < 1 || s > 6 ? null : [s, f];
-  }
-  function dotHtml(it, k, cls) {
-    const p = sf(k), f = p[1], x = f === 0 ? QD.x0 - 35 : QD.x0 + (f - (slotOf(it) - 2) - 0.5) * QD.fw;
-    return '<span class="n3q-dot ' + cls + (f === 0 ? ' is-open' : '') + '" style="left:' + x / VoicingCanvas.BASE_W * 100 + '%;top:' + (QD.y0 + (p[0] - 1) * QD.sh) / VoicingCanvas.BASE_H * 100 + '%;width:' + QD.dot * (f === 0 ? 1.05 : 1) / VoicingCanvas.BASE_W * 100 + '%"></span>';
-  }
-  function render(it, ui) {
-    upgrade(it);
-    const slot = '<div class="jq-board"><div class="n3q-wrap" id="n18q-wrap"><canvas class="n3q-cv"></canvas><div class="n3q-dots" id="n18q-dots"></div></div></div>';
-    if (it.type === 'name') {
-      ui.box.innerHTML = ui.infoCard('이 파워코드의', '이름', '은 무엇일까요?') + slot +
-        '<div class="jq-cq-answer"><div class="ms-quiz-choices jq-cq-choices">' + it.choices.map(function (x) { return '<button type="button" class="ms-quiz-choice-card ms-quiz-choice-card--text" data-v="' + x + '">' + x + '</button>'; }).join('') + '</div></div>';
-    } else {
-      ui.box.innerHTML = ui.infoCard(it.name + ' 파워코드를', it.s + '번줄 근음 · ' + (it.three ? '세 음' : '두 음'), '으로 짚어주세요') + slot;
-    }
-    const maxW = it.type === 'name' ? QD_NAME_W : QD_W, wrap = $('n18q-wrap'), wpx = Math.min(ui.box.clientWidth || maxW, maxW);
-    wrap.style.width = wpx + 'px';
-    wrap.style.setProperty('--n3q-w', wpx + 'px');
-    if (it.type === 'name') {
-      drawDiag(wrap.querySelector('canvas'), it, it.ans, wpx, true);
-      wrap.addEventListener('click', function () { if (!ui.judged()) chord(it.ans); });   // 다이어그램을 누르면 그 코드 소리
-      ui.bindChoices(it.answer);
-      return;
-    }
-    drawDiag(wrap.querySelector('canvas'), it, null, wpx, false, it.name);
-    const sel = {};   // 줄 → 찍은 자리('줄-프렛'). 한 줄에는 점 하나(다른 프렛을 누르면 옮겨 감), 같은 자리를 다시 누르면 지움 — D3 점 찍기와 같음
-    function dots() { $('n18q-dots').innerHTML = Object.keys(sel).map(function (s) { return dotHtml(it, sel[s], ''); }).join(''); }
-    wrap.addEventListener('click', function (e) {
-      if (ui.judged()) return;
-      const p = diagPos(wrap, it, e);
-      if (!p) return;
-      const k = p[0] + '-' + p[1];
-      if (sel[p[0]] === k) delete sel[p[0]];
-      else { sel[p[0]] = k; J.note(OPEN_MIDI[p[0] - 1] + p[1], J.audioT0(), 1.2, 0.5); }
-      dots();
-      ui.ready(Object.keys(sel).length > 0);
-    });
-    ui.submit(function () {
-      const picked = Object.keys(sel).map(function (s) { return sel[s]; });
-      const ok = picked.length === it.ans.length && picked.every(function (k) { return it.ans.indexOf(k) >= 0; });
-      let h = picked.map(function (k) { return dotHtml(it, k, it.ans.indexOf(k) >= 0 ? 'is-ok' : 'is-ng'); }).join('');
-      it.ans.forEach(function (k) { if (picked.indexOf(k) < 0) h += dotHtml(it, k, 'is-miss'); });
-      $('n18q-dots').innerHTML = h;
-      if (ok) chord(it.ans);
-      ui.verdict(ok);
-    });
-  }
   function startQuiz() {
-    K.start({ nodeId: NODE_ID, clearName: '파워코드', make: make, render: render, title: function (it) { return it.type === 'place' ? '알맞은 자리를 모두 짚어주세요' : '알맞은 답을 고르세요'; } });
+    K.start({ nodeId: NODE_ID, clearName: '파워코드', make: PW.make, render: PW.render, title: function (it) { return it.type === 'place' ? '알맞은 자리를 모두 짚어주세요' : '알맞은 답을 고르세요'; } });
   }
 
   J.register(NODE_ID, { layers: ['n18s-fb'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResume(NODE_ID); } });

@@ -2610,7 +2610,7 @@ function renderHomeBadge() {
   }
 }
 
-// 홈 우상단 '오늘의 미션' → 출석 페이지(닫으면 홈 탭으로 돌아오게 ?from=home)
+// 홈 우상단 '출석' → 출석 페이지(닫으면 홈 탭으로 돌아오게 ?from=home)
 function openTodayMission() {
   setTimeout(() => { location.href = 'attendance.html?from=home'; }, 150);
 }
@@ -2857,6 +2857,8 @@ async function enterFromTools(view, skipAnim = false, reverse = false) {
 let _backPressTimestamp = 0;
 
 function handleNativeBack() {
+  // 출석 화면이 떠 있으면 그 화면이 먼저(shared.js attendScreenBack)
+  if (typeof attendScreenBack === 'function' && attendScreenBack()) return;
   // 학습 부스트 시작·종료 안내 화면이 떠 있으면 그 화면만 닫는다(journey.js jnyBoostScreenBack)
   if (typeof jnyBoostScreenBack === 'function' && jnyBoostScreenBack()) return;
   // 노트 스플릿 악보의 가로 스크롤 재생 모드 → 그 모드만 닫는다(iframe이 정리 함수 _hsClose 실행)

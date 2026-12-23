@@ -249,7 +249,8 @@ function drawCanvas(c, ratio, data = null) {
       c.fillText(_nameOverride, cx, bY);
     }
   } else {
-    const base = _root + _triad + _seventh + (_func === 'b5' ? '' : _func);
+    const _omit = _func === 'no3' || _func === 'no5';   // 오밋은 텐션 괄호 안 맨 뒤: C7(9,no3) (editor.js와 같은 규칙)
+    const base = _root + _triad + _seventh + ((_func === 'b5' || _omit) ? '' : _func);
     c.font = `500 ${bSize}px "Pretendard", sans-serif`;
     c.fillText(base, cx, bY);
     cx += c.measureText(base).width;
@@ -260,8 +261,9 @@ function drawCanvas(c, ratio, data = null) {
       cx += c.measureText('(b5)').width;
     }
 
-    if (_tensions && _tensions.length) {
-      const ts = '(' + _tensions.join(',') + ')';
+    const _paren = (_tensions || []).concat(_omit ? [_func] : []);   // 텐션+오밋 한 괄호 위첨자
+    if (_paren.length) {
+      const ts = '(' + _paren.join(',') + ')';
       c.font = `500 ${sSize}px "Pretendard", sans-serif`;
       c.fillText(ts, cx, sY);
       cx += c.measureText(ts).width;
@@ -5481,6 +5483,7 @@ function parseChordNameToComponents(name) {
     ['sus4',   { triad: '',    seventh: '',   func: 'sus4' }],
     ['sus2',   { triad: '',    seventh: '',   func: 'sus2' }],
     ['add9',   { triad: '',    seventh: '',   func: 'add9' }],
+    ['5',      { triad: '',    seventh: '',   func: '5' }],   // 파워코드 C5 (1.5.3, editor.js와 같은 수정)
     ['m',      { triad: 'm',   seventh: '',   func: '' }],
     ['',       { triad: '',    seventh: '',   func: '' }],
   ];
@@ -5494,7 +5497,10 @@ function parseChordNameToComponents(name) {
   let tension = '';
   const tensionMatch = rest.match(/\(([^)]+)\)/);
   if (tensionMatch) {
-    tension = tensionMatch[1].split(',')[0].trim();
+    // 텐션 휠의 쌍(1.5.3)이면 쌍 전체, 아니면 첫 번째 텐션만 적용 (editor.js와 같은 수정)
+    const TENSION_PAIRS = ['9,13', '9,#11', '#11,13', 'b9,b13', '#9,b13', 'b9,13'];
+    const inner = tensionMatch[1].replace(/\s/g, '');
+    tension = TENSION_PAIRS.includes(inner) ? inner : tensionMatch[1].split(',')[0].trim();
     rest = rest.replace(tensionMatch[0], '');
   }
 
@@ -5612,7 +5618,7 @@ function openViewModal(chord, projectId) {
   viewModalProjectId = projectId;
   analytics.track('chord_view_modal_opened', { chord_name: chord?.name ?? '', project_id: projectId });
 
-  document.getElementById('modal-view-title').textContent = buildChordName(chord);
+  document.getElementById('modal-view-title').textContent = chord.name || '';   // 저장된 이름 그대로(카드·그림과 같은 값)
 
   const cv = document.getElementById('modal-view-canvas');
   VoicingCanvas.draw(cv, chordToVoicing(chord), {
