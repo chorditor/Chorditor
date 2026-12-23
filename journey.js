@@ -446,6 +446,7 @@ async function jnySyncProgress() {
       _jnySaveCourse(kind, m);
     });
     jnyRedrawIfChanged();   // 다른 기기 진행·서버 시각 반영
+    jnyChalSync().then(function (changed) { if (changed) jnyRedrawIfChanged(); });   // 재설치·새 기기: 맨 위에서는 여정이 미완료로 보여 횟수를 안 물었음 — 진행을 받은 뒤 한 번 더
   } catch (e) {}
 }
 

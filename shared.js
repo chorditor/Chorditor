@@ -1993,7 +1993,7 @@ async function _jnyChalSyncRun() {
   let changed = false;
   JNY_KINDS.forEach(function (course) {
     const key = _jnyChalKey(course, uid), o = _jnyChalRead(key), before = o.srv + o.pend.length;   // 답을 기다리는 사이 늘었을 수 있어 다시 읽음
-    o.srv = Math.max(0, Number(r.counts[course]) || 0);
+    o.srv = Math.max(o.srv, Number(r.counts[course]) || 0);   // 완주는 줄지 않음 — 다른 탭이 먼저 받은 새 횟수를 늦게 온 옛 답이 덮지 않게
     o.pend = o.pend.filter(function (x) { return !sent[x.id]; });
     if (o.srv + o.pend.length !== before) changed = true;
     _jnySetMap(key, o);
