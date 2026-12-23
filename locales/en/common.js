@@ -115,7 +115,7 @@
       '피크 사용량 무제한': 'Unlimited Picks',
       '코드 이미지 고급 설정 개방': 'Advanced chord image settings',
       '노트 무제한, 편리한 저장 기능': 'Unlimited Songs and easy saving',
-      '광고 없이 데일리미션 보상 2배': '2× Daily Mission rewards, no ads',
+      '여정 대기 시간 없이 바로 학습': 'No waiting on your Guitar Roadmap',
       '승급 시험 재도전 무제한': 'Unlimited Level-Up Test retries',
       '플랜 정보': 'Plans',
       'Pro 연간': 'Pro Yearly',

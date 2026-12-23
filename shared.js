@@ -4546,7 +4546,7 @@ function _initPlanSheet() {
       <div class="plan-feature-row"><img class="plan-feature-icon" src="image/peak.svg" alt=""><span>피크 사용량 무제한</span></div>
       <div class="plan-feature-row"><img class="plan-feature-icon" src="image/photo.png" alt=""><span>코드 이미지 고급 설정 개방</span></div>
       <div class="plan-feature-row"><img class="plan-feature-icon" src="image/pencil.png" alt=""><span>노트 무제한, 편리한 저장 기능</span></div>
-      <div class="plan-feature-row"><img class="plan-feature-icon" src="image/no_ads.png" alt=""><span>광고 없이 데일리미션 보상 2배</span></div>
+      <div class="plan-feature-row"><i class="plan-feature-icon" data-lucide="clock" style="color:var(--icon-blue)"></i><span>여정 대기 시간 없이 바로 학습</span></div>
       <div class="plan-feature-row"><img class="plan-feature-icon" src="image/badge.png" alt=""><span>승급 시험 재도전 무제한</span></div>
     </div>
     <div class="plan-cards">

@@ -116,7 +116,7 @@
       '피크 사용량 무제한': 'Púas ilimitadas',
       '코드 이미지 고급 설정 개방': 'Ajustes avanzados de imagen de acordes',
       '노트 무제한, 편리한 저장 기능': 'Canciones ilimitadas y guardado fácil',
-      '광고 없이 데일리미션 보상 2배': 'Recompensa ×2 del Reto Diario, sin anuncios',
+      '여정 대기 시간 없이 바로 학습': 'Sin esperas en tu Camino con la Guitarra',
       '승급 시험 재도전 무제한': 'Reintentos ilimitados de la Prueba de Ascenso',
       '플랜 정보': 'Planes',
       'Pro 연간': 'Pro anual',
