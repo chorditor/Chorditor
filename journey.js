@@ -21,6 +21,7 @@ const JNY_COURSE_KIND = (typeof getCurrentCurriculum === 'function' && getCurren
 const JNY_COURSE = JNY_COURSE_KIND === 'soloing' ? JNY_COURSE_SOLOING : JNY_COURSE_COMPING;
 const JNY_COUNT = JNY_COURSE.length;   // 노드 수 = 코스 목록 길이(하드코딩 금지 — 사용자 지정 2026-11-20). 노드를 추가하면 목록만 늘리면 됨
 const JNY_STARS_KEY = jnyKey('jnyStars', JNY_COURSE_KIND);   // 1.5.3: 진행 기록은 과정별 열쇠(shared.js jnyKey)
+const JNY_CHAL_TOP = 40;    // 챌린지 완주 라벨 윗변(노드 중심에서 px)
 const JNY_BUBBLE_W = 240;   // 말풍선 폭(px)
 // ⚠ DEV ONLY(사용자 지정 2026-11-25) — dev 빌드(APP_VERSION에 '_dev')는 이 기기 여정 기록을 한 번 '전부 클리어(진행도 100%)'로 맞춤(확인용).
 //  두 코스 모두: 모든 노드 설명 들음 + 퀴즈 1·2·3 클리어(퀴즈 없는 노드는 설명만), 완료 시각 7시간 전(타이머 없이 열린 상태).
@@ -302,7 +303,10 @@ function renderJourney() {
   JNY_FLAT.forEach(function (it, p) {
     const y = jnyNodeY(p);
     const x = CX + A * Math.sin(Math.PI * (y - JNY_Y0) / H);   // 곡선과 같은 식(추가 학습 머리 칸만큼 내려간 노드도 곡선 위)
-    if (p === JNY_MAIN_LEN) html += '<div class="journey-extra-head" style="top:' + ((jnyNodeY(p - 1) + y) / 2) + 'px">추가 학습</div>';
+    if (p === JNY_MAIN_LEN) {   // 추가 학습 구분선 — 위 요소(완주 라벨, 없으면 깃발 원판)의 아래끝과 첫 추가 노드 윗변의 정확히 가운데
+      const above = jnyNodeY(p - 1) + (jnyChalCount(JNY_COURSE_KIND) ? JNY_CHAL_TOP + 24 : 34);   // 라벨 높이 24 / 원판 아래끝(옆면 포함) 34
+      html += '<div class="journey-extra-head" style="top:' + ((above + y - 26) / 2) + 'px">추가 학습</div>';   // 26 = 원판 반높이
+    }
     const st = jnyItemState(it, p);
     let inner, cls = 'journey-node journey-node--' + it.type + ' journey-node--' + st + (it.x ? ' journey-node--extra' : '');
     if (it.type === 'final') {
@@ -311,7 +315,7 @@ function renderJourney() {
       const n = jnyChalCount(JNY_COURSE_KIND);
       if (n) cls += ' journey-node--clear';   // 한 번이라도 완주 = 파랑(진행도·연출 순서에는 안 들어감 — jnyItemDone은 그대로)
       else if (st === 'open') cls += ' journey-node--unlocked';
-      if (n) html += '<div class="journey-chal-count" style="left:' + x.toFixed(1) + 'px;top:' + (y + 40) + 'px">' + n + '회 완주</div>';
+      if (n) html += '<div class="journey-chal-count" style="left:' + x.toFixed(1) + 'px;top:' + (y + JNY_CHAL_TOP) + 'px">' + n + '회 완주</div>';
     } else if (it.type === 'box') {
       // 피크상자 노드 — 피크바 상자 이미지. 7개 전 = 흑백, 받을 수 있음 = 컬러 + 반짝임, 받은 뒤 = 수령 완료(옅게)
       inner = '<img class="journey-box-img" src="image/gift.png" alt="">' + (st === 'ready' ? '<span class="journey-box-spark" aria-hidden="true"></span>' : '');
