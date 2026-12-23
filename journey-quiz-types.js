@@ -399,6 +399,15 @@
     return { mkPair: mkPair, mkBlank: mkBlank, render: render, submit: submit, retry: retry, stop: stop, owns: owns };
   }
 
+  // ── 머니코드 진행 — 강의·퀴즈·챌린지가 같이 씀. 퀴즈 보기 = 그 키의 1·4·5·6도, 순서 고정(사용자 지정) ──
+  const MONEY = {
+    progs: {
+      c1: ['C', 'G', 'Am', 'F'], c2: ['C', 'Am', 'F', 'G'], c3: ['F', 'G', 'Am', 'C'],
+      g1: ['G', 'D', 'Em', 'C'], g2: ['G', 'Em', 'C', 'D'], g3: ['C', 'D', 'Em', 'G'],
+    },
+    choices: { c: ['C', 'F', 'G', 'Am'], g: ['G', 'C', 'D', 'Em'] },
+  };
+
   // ── 주법 듣기 — 소리를 듣고 주법 고르기: 문제 카드(스피커 아이콘) + 보기 2개(주법 칸, 한 줄에 하나). 문제가 나오면 1회 자동 재생, 카드를 누르면 다시 ──
   const EAR_HINT = '터치해서 다시 들어보세요!';
   const EAR_BARS = 2;   // 주법 소리 = 두 마디
@@ -755,13 +764,21 @@
   const TRIAD_DEG = { C: ['1', '3', '5'], Cm: ['1', 'b3', '5'], Caug: ['1', '3', '#5'], Cdim: ['1', 'b3', 'b5'] };
   function formula(t) { return TRIAD_DEG[t].join(' '); }   // '1 b3 5' — '-' 없이 숫자 사이 반각 공백(en space) 하나만(사용자 지정 2026-11-17)
 
+  let blockFit = null, blockRT = null;   // 지금 화면에 있는 블럭 지판의 크기 맞춤(blocks가 문제를 그릴 때 넣음)
+  window.addEventListener('resize', function () {
+    clearTimeout(blockRT);
+    blockRT = setTimeout(function () { if (blockFit && $('n14q-slot')) blockFit(); }, 120);
+  });
+
   // ── 블럭 지판 문제 — 빈자리(fill)·근음(root)·도수(deg). 지판은 화면에 들어가는 최대 크기(사용자 지정 2026-11-24 — 비율은 스케일 훈련 칸 비율) ──
-  // env = { table: 폼별 [줄, 프렛, 음이름, 도수] 표, label(폼): 안내 카드에 쓸 이름(예: '메이저 스케일 C폼') }
+  // env = { table: 폼별 [줄, 프렛, 음이름, 도수] 표, label(폼): 안내 카드에 쓸 이름(예: '메이저 스케일 C폼'),
+  //         flat: 대각 패턴 모양(패턴이 있는 프렛만 — 양 끝 흐림·빈자리 표시 없음, 폭 = 본문 폭 전체), sound: 누를 때 소리 규칙(없으면 누를 때마다) }
   function blocks(env) {
     const K = window.JQuizKit, B = K.board, BOARD = board();
+    const flat = !!env.flat, sound = env.sound || { always: true, dur: 1.2, rel: 0.5 };
     function winOf(F) {
       const fr = env.table[F].map(function (n) { return n[1]; }), lo = Math.min.apply(null, fr), hi = Math.max.apply(null, fr);
-      return { lo: lo - 1, cols: hi - lo + 3, minF: lo, maxF: hi, fade: true };
+      return flat ? { lo: lo, cols: hi - lo + 1, minF: lo, maxF: hi, fade: false } : { lo: lo - 1, cols: hi - lo + 3, minF: lo, maxF: hi, fade: true };
     }
     function mkFill(F, m) { return { type: 'fill', form: F, ans: blanks(env.table[F], m) }; }
     function mkRoot(F) { return { type: 'root', form: F, ans: degrees(env.table[F], 1) }; }
@@ -769,6 +786,7 @@
     //  폭 = 본문 폭 가득, 높이 = 본문 영역에서 안내 카드·지판 위아래 여백(.jq-board 24px×2)을 뺀 나머지. 빈 슬롯을 넣은 뒤 재서 정함
     function size(w) {
       const box = $('jq-content'), slot = $('n14q-slot'), board = slot.parentNode;
+      if (flat) return { w: box.clientWidth || B.quizW(), h: Math.round(Math.min((box.clientWidth || B.quizW()) * 0.45, 200)) };
       const card = board.previousElementSibling;
       const bs = getComputedStyle(board);
       const avail = box.getBoundingClientRect().bottom - (card ? card.getBoundingClientRect().bottom : box.getBoundingClientRect().top) - parseFloat(bs.paddingTop) - parseFloat(bs.paddingBottom);
@@ -779,7 +797,7 @@
       const F = env.table[it.form], w = winOf(it.form);
       const fill = it.type === 'fill', name = env.label(it.form);
       const shown = F.map(keyOf).filter(function (k) { return !fill || it.ans.indexOf(k) < 0; }), ghost = [];
-      if (fill) for (let s = 1; s <= 6; s++) for (let f = w.minF; f <= w.maxF; f++) if (shown.indexOf(s + '-' + f) < 0) ghost.push(s + '-' + f);
+      if (fill && !flat) for (let s = 1; s <= 6; s++) for (let f = w.minF; f <= w.maxF; f++) if (shown.indexOf(s + '-' + f) < 0) ghost.push(s + '-' + f);
       const card = fill ? ui.infoCard('빈자리를 채워서', name + '을', '완성해주세요')
         : it.type === 'root' ? ui.infoCard(name + '에서', '근음을', '모두 찾아주세요')
         : ui.infoCard('근음을 기준으로', it.deg + '도 음을', '모두 찾아주세요');
@@ -793,9 +811,17 @@
         els[k] = B.note(w, n[0], n[1], '', n[3] === 1 && it.type !== 'root' ? 'fb-note--root' : '');
         nk.appendChild(els[k]);
       });
-      BOARD.attach({ neck: nk, keys: F.map(keyOf), sound: { always: true, dur: 1.2, rel: 0.5 }, dot: function (k) { return els[k]; },
+      BOARD.attach({ neck: nk, keys: F.map(keyOf), sound: sound, dot: function (k) { return els[k]; },
         pos: function (e) { return B.pos(nk, w, e); }, note: function (s, f, cls) { return B.note(w, s, f, '', cls); } });
       ui.submit(function () { BOARD.submit(it); });
+      blockFit = function () {   // 회전·창 크기 변경 — 지판 크기만 다시(고른 점·채점 표시는 % 위치라 그대로)
+        const qb = document.querySelector('#n14q-slot .jqk-sfb');
+        if (!qb) return;
+        const z = size(w);
+        qb.style.width = z.w + 'px';
+        qb.style.setProperty('--fbu', (z.h / 160) + 'px');
+        qb.style.setProperty('--n15-fade', (z.w / w.cols * 0.7) + 'px');
+      };
     }
     return { mkFill: mkFill, mkRoot: mkRoot, mkDeg: mkDeg, render: render };
   }
@@ -1100,5 +1126,5 @@
     };
   }
 
-  window.JQuizTypes = { strum: { html: strumHtml, set: strumSet, accMarks: strumAccMarks, place: strumPlace, ACC: ICON_ACC }, toneStr: toneStr, triadDeg: TRIAD_DEG, formula: formula, blocks: blocks, chords: chordTable, paint: drawChord, fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind, notes: notes, power: power, board: board, blanks: blanks, degrees: degrees, scales: SCALES };
+  window.JQuizTypes = { money: MONEY, strum: { html: strumHtml, set: strumSet, accMarks: strumAccMarks, place: strumPlace, ACC: ICON_ACC }, toneStr: toneStr, triadDeg: TRIAD_DEG, formula: formula, blocks: blocks, chords: chordTable, paint: drawChord, fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind, notes: notes, power: power, board: board, blanks: blanks, degrees: degrees, scales: SCALES };
 })();

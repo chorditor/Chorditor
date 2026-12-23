@@ -38,12 +38,9 @@
   function placeVm(g) { window.JQuizTypes.strum.place(g); }
 
   // ── 코드진행 — 이 노드의 6개(사용자 지정): 1-5-6-4 / 1-6-4-5 / 4-5-6-1을 C키(c1~c3)·G키(g1~g3)로. 한 마디에 코드 하나 ──
-  const PROGS = {
-    c1: ['C', 'G', 'Am', 'F'], c2: ['C', 'Am', 'F', 'G'], c3: ['F', 'G', 'Am', 'C'],
-    g1: ['G', 'D', 'Em', 'C'], g2: ['G', 'Em', 'C', 'D'], g3: ['C', 'D', 'Em', 'G'],
-  };
+  const PROGS = window.JQuizTypes.money.progs;   // 진행 표 = 공용(journey-quiz-types.js)
   const PROG_IDS = ['c1', 'c2', 'c3', 'g1', 'g2', 'g3'];
-  const KEY_CHOICES = { c: ['C', 'F', 'G', 'Am'], g: ['G', 'C', 'D', 'Em'] };   // 퀴즈 보기 = 그 키의 1·4·5·6도, 순서 고정(사용자 지정)
+  const KEY_CHOICES = window.JQuizTypes.money.choices;
 
   // ── 다이어그램 — 코드진행 코드 4개를 한 줄로(D6 작은 별 층 .n5-trio와 같은 도구, 칸 4개). 재생 중엔 지금 마디 코드만 진하게(.is-play + .is-on) ──
   const FB_CX = 225, FB_BOTTOM = 274, HALF_SPAN = FB_CX - 35;
