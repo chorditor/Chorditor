@@ -610,7 +610,14 @@ function _obShowRetry() {
   document.getElementById('onboarding-retry-text')?.classList.remove('hidden');
   document.getElementById('onboarding-retry-btn')?.classList.remove('hidden');
   _obLog('onboarding_check_failed', {});
+  // 인터넷이 돌아오거나 앱에 다시 들어오면 버튼을 누르지 않아도 이어감
+  if (!_obRetryWired) {
+    _obRetryWired = true;
+    window.addEventListener('online', () => location.reload());
+    onAppReturn(() => location.reload());
+  }
 }
+let _obRetryWired = false;
 
 // ── 년도 휠피커 ─────────────────────────────────────────────
 function _initYearPicker() {
@@ -874,7 +881,7 @@ async function onboardingSwitchAccount() {
   if (typeof Tutorial !== 'undefined') Tutorial.clearLocal();
   try {
     if (!window.Capacitor?.isNativePlatform()) {
-      if (_supabase) await _supabase.auth.signOut();
+      if (_supabase) await _supabase.auth.signOut({ scope: 'local' });
     } else if (_isIOSNative()) {
       const SocialLogin = window.Capacitor?.Plugins?.SocialLogin;
       if (SocialLogin) await SocialLogin.logout({ provider: 'google' }).catch(() => {});
@@ -1018,26 +1025,11 @@ async function tryAutoSignIn() {
   try {
     const stored = localStorage.getItem(SUPABASE_STORAGE_KEY);
     if (stored) {
-      let session = JSON.parse(stored);
-      const now = Math.floor(Date.now() / 1000);
-
-      // 세션 만료 시 refresh 시도
-      if ((!session.expires_at || session.expires_at <= now) && session.refresh_token) {
-        try {
-          const resp = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON },
-            body: JSON.stringify({ refresh_token: session.refresh_token }),
-          });
-          if (resp.ok) {
-            const refreshed = await resp.json();
-            if (refreshed.access_token) session = saveSessionToStorage(refreshed);
-          }
-        } catch(e) {}
-      }
-
-      const nowAfter = Math.floor(Date.now() / 1000);
-      if (session.user && session.expires_at > nowAfter) {
+      // 만료됐으면 갱신. 잠깐의 실패(끊김·서버 오류)면 로그인 버튼 대신 다시 시도 화면 — 로그인은 살아 있음
+      const restored = await restoreSession();
+      if (restored.state === 'retry') { _authResolve(); _obShowRetry(); return; }
+      if (restored.state === 'ok') {
+        const session = restored.session;
         _authReady = true;
         analytics.setUserId(session.user.id);
         analytics.track('app_open', {

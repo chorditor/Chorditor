@@ -65,7 +65,7 @@ if (window.Capacitor?.getPlatform?.() === 'ios') {
 // ── 상수 ─────────────────────────────────────────────────────
 const SUPABASE_URL  ='https://jbvkygeksohlysyvaoab.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impidmt5Z2Vrc29obHlzeXZhb2FiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzOTk5NjgsImV4cCI6MjA5MTk3NTk2OH0.6RSgChy0Yq0H2TJpZPSoMKQ2V-OYfR0XzE1aJBBZkXI';
-const APP_VERSION   = '1.5.3_pre1';
+const APP_VERSION   = '1.5.3_pre2';
 const SUPABASE_STORAGE_KEY = 'sb-jbvkygeksohlysyvaoab-auth-token';
 
 // 이용약관/개인정보처리방침 버전 — 광고식별자 수집 항목 추가(2026-09) 시 1로 올림.
@@ -1506,14 +1506,80 @@ function _peakAuth() {
   } catch (_) { return null; }
 }
 
-// 세션 토큰 리프레시 (만료/401 시). 성공 시 새 access_token, 실패 시 null.
-// 여러 요청이 동시에 갱신을 부르면 같은 refresh_token으로 여러 번 보내게 되므로, 진행 중인 갱신이 있으면 그 결과를 같이 기다린다.
-let _refreshInflight = null;
-function _peakRefreshToken() {
-  if (!_refreshInflight) {
-    _refreshInflight = _peakRefreshTokenOnce().finally(() => { _refreshInflight = null; });
+// ── 로그인 갱신(2026-12-24) — 새 토큰을 받는 곳은 여기 하나(웹은 supabase-js가 맡음) ──
+//  결과 state: 'ok'(session) / 'retry'(끊김·답 없음·서버 오류처럼 다시 하면 될 것) / 'invalid'(서버가 거절 → 다시 로그인)
+//  여러 곳이 동시에 부르면 요청은 한 번만 나가고 같은 결과를 받는다. 여기서는 다시 시도하지 않음(피크 버튼도 쓰는 길이라) — 다시 시도는 restoreSession.
+const AUTH_TRY_MS = 8000;       // 서버가 동시 갱신을 최대 5초 기다리므로 그보다 넉넉히
+const AUTH_RETRY_BUDGET_MS = 10000;   // 앱 켤 때 다시 시도를 시작할 수 있는 시간
+const AUTH_FAIL_KEY = '_auth_fail';
+let _refreshing = null;
+function _storedSession() {
+  try { return JSON.parse(localStorage.getItem(SUPABASE_STORAGE_KEY) || 'null'); } catch (_) { return null; }
+}
+function _sessionValid(s) { return !!(s && s.user && s.expires_at > Math.floor(Date.now() / 1000)); }
+function refreshSession() {
+  if (!_refreshing) _refreshing = _refreshOnce().finally(() => { _refreshing = null; });
+  return _refreshing;
+}
+async function _refreshOnce() {
+  const sent = _storedSession();
+  if (!sent || !sent.refresh_token) return { state: 'invalid', status: 0, code: 'no_refresh_token' };
+  let status = 0, body = null, code = null, timer = null;
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  try {
+    const request = fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON },
+      body: JSON.stringify({ refresh_token: sent.refresh_token }),
+      signal: ctl ? ctl.signal : undefined,
+    }).then(async r => { status = r.status; body = await r.json(); });
+    await Promise.race([request, new Promise((_, fail) => { timer = setTimeout(() => { if (ctl) ctl.abort(); fail(new Error('timeout')); }, AUTH_TRY_MS); })]);
+  } catch (e) { code = e && e.message === 'timeout' ? 'timeout' : status ? 'bad_response' : 'network'; }
+  clearTimeout(timer);
+
+  // 기다리는 사이 저장값이 바뀌었으면(로그아웃·계정 변경·다른 페이지가 먼저 갱신) 이 답은 버리고 지금 저장값을 따름
+  const now = _storedSession();
+  if (!now) return { state: 'invalid', status, code: 'signed_out' };
+  if (now.refresh_token !== sent.refresh_token) return _sessionValid(now) ? { state: 'ok', session: now } : { state: 'retry', status, code: 'changed' };
+
+  if (status >= 200 && status < 300 && body && body.access_token) return { state: 'ok', session: saveSessionToStorage(body) };
+  code = code || (body && (body.error_code || body.error)) || null;
+  const temporary = status < 300 || status === 408 || status === 409 || status === 429 || status >= 500;   // status 0 = 답 자체가 없음
+  return { state: temporary ? 'retry' : 'invalid', status, code };
+}
+
+// 앱을 켤 때 — 만료됐으면 갱신하고, 일시 실패는 최대 3번까지 다시 시도
+async function restoreSession() {
+  const stored = _storedSession();
+  if (_sessionValid(stored)) return { state: 'ok', session: stored };
+  const startedAt = Date.now();
+  let result, tries = 0;
+  for (;;) {
+    result = await refreshSession();
+    tries++;
+    if (result.state !== 'retry' || tries >= 3 || Date.now() - startedAt > AUTH_RETRY_BUDGET_MS) break;
+    await new Promise(r => setTimeout(r, 1000 * tries));
   }
-  return _refreshInflight;
+  _reportAuthFail(result, tries);
+  return result;
+}
+
+// 실패 이유 기록(토큰은 담지 않음). 인터넷이 끊기면 보낼 수 없으므로 저장해 두었다가 다음에 성공했을 때 보냄
+function _reportAuthFail(result, tries) {
+  try {
+    if (result.state !== 'ok') {
+      localStorage.setItem(AUTH_FAIL_KEY, JSON.stringify({ state: result.state, status: result.status || 0, code: result.code || null, tries, online: navigator.onLine, at: new Date().toISOString() }));
+    }
+    const saved = localStorage.getItem(AUTH_FAIL_KEY);
+    if (!saved) return;
+    analytics.track('auth_refresh_failed', JSON.parse(saved));
+    if (result.state === 'ok') localStorage.removeItem(AUTH_FAIL_KEY);
+  } catch (_) {}
+}
+
+// 새 access_token 또는 null(실패 이유가 필요 없는 곳용)
+function _peakRefreshToken() {
+  return refreshSession().then(r => r.state === 'ok' ? r.session.access_token : null);
 }
 
 // 직접 fetch하는 곳(노트 업로드·복원, 출석 조회, 푸시 토큰, 온보딩 저장)용 세션 — 네이티브 앱은 자동 갱신이 꺼져 있어
@@ -1534,24 +1600,6 @@ async function _freshSession() {
     return _readAuthSession() || s;
   }
   return s;
-}
-
-async function _peakRefreshTokenOnce() {
-  try {
-    const stored = localStorage.getItem(SUPABASE_STORAGE_KEY);
-    if (!stored) return null;
-    const session = JSON.parse(stored);
-    if (!session?.refresh_token) return null;
-    const rr = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON },
-      body: JSON.stringify({ refresh_token: session.refresh_token }),
-    });
-    if (!rr.ok) return null;
-    const refreshed = await rr.json();
-    if (!refreshed.access_token) return null;
-    return saveSessionToStorage(refreshed).access_token;
-  } catch (_) { return null; }
 }
 
 async function _peakRpc(fnName, body, opts) {
@@ -3514,7 +3562,8 @@ function saveSessionToStorage(rawJson) {
     refresh_token: rawJson.refresh_token,
     token_type:    rawJson.token_type || 'bearer',
     expires_in:    rawJson.expires_in || 3600,
-    expires_at:    rawJson.expires_at || Math.floor(Date.now() / 1000) + (rawJson.expires_in || 3600),
+    // 만료 시각은 기기 시계로(서버 시각을 그대로 쓰면 시계가 빠른 기기는 받자마자 만료로 봄)
+    expires_at:    rawJson.expires_in ? Math.floor(Date.now() / 1000) + rawJson.expires_in : (rawJson.expires_at || Math.floor(Date.now() / 1000) + 3600),
     user:          rawJson.user,
   };
   localStorage.setItem(SUPABASE_STORAGE_KEY, JSON.stringify(session));
@@ -3913,7 +3962,7 @@ async function signOutWeb(opts) {
       const stored = localStorage.getItem(SUPABASE_STORAGE_KEY);
       if (stored) {
         const session = JSON.parse(stored);
-        fetch(`${SUPABASE_URL}/auth/v1/logout`, {
+        fetch(`${SUPABASE_URL}/auth/v1/logout?scope=local`, {   // 이 기기만(기본값은 모든 기기 로그아웃)
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON, 'Authorization': 'Bearer ' + session.access_token },
         }).catch(() => {});
@@ -3937,7 +3986,7 @@ async function signOutWeb(opts) {
     return;
   }
   if (!_supabase) return;
-  await _supabase.auth.signOut();
+  await _supabase.auth.signOut({ scope: 'local' });   // 이 기기만(기본값은 모든 기기 로그아웃)
   _wipeAccountLocalData();
   setPlan('free');
   if (typeof renderAuthUI === 'function') renderAuthUI(null);

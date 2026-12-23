@@ -2322,25 +2322,9 @@ async function loadProfileFromDB() {
     const userId = session?.user?.id;
     if (!token || !userId) { console.warn('[Profile] token/userId 없음'); return; }
 
-    // token 만료 시 refresh 시도
-    const now = Math.floor(Date.now() / 1000);
-    const expired = session.expires_at && session.expires_at <= now;
-    if (expired && session.refresh_token) {
-      try {
-        const rr = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'apikey': SUPABASE_ANON },
-          body: JSON.stringify({ refresh_token: session.refresh_token }),
-        });
-        if (rr.ok) {
-          const refreshed = await rr.json();
-          if (refreshed.access_token) {
-            session = saveSessionToStorage(refreshed);
-            token = session.access_token;
-          }
-        }
-      } catch(e) { console.warn('[Profile] refresh 실패:', e); }
-    }
+    // 만료됐으면 갱신(웹은 supabase-js가 맡음)
+    session = (await _freshSession()) || session;
+    token = session.access_token;
 
     const resp = await fetch(
       `${SUPABASE_URL}/rest/v1/subscriptions?user_id=eq.${userId}&select=nickname,plan,created_at,promo_plan,promo_expires_at,promo_pending_days,invite_code`,
@@ -5895,12 +5879,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const stored = localStorage.getItem(SUPABASE_STORAGE_KEY);
     if (!stored) { window.location.replace('onboarding.html'); return; }
     try {
-      const session = JSON.parse(stored);
-      const now = Math.floor(Date.now() / 1000);
-      // 만료 5분 유예 (네트워크 지연 대비)
-      if (!session.user || (session.expires_at && session.expires_at < now - 300)) {
-        window.location.replace('onboarding.html'); return;
-      }
+      // 만료됐으면 여기서 갱신. 못 하면 onboarding.html이 다시 시도 화면이나 로그인 버튼을 보여 줌
+      const restored = await restoreSession();
+      if (restored.state !== 'ok') { window.location.replace('onboarding.html'); return; }
+      const session = restored.session;
       // 온보딩 미완료(persona 없음)면 어떤 경로로 들어왔든 홈 진입 차단.
       // 푸시 딥링크·공유링크로 home.html에 직접 도달하는 경우도 여기서 막힌다.
       if (await checkNeedsOnboarding(session.access_token, session.user.id)) {
