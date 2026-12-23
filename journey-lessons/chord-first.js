@@ -57,7 +57,7 @@
   function strTop(s) { return (80 + s * 192 / 5) / 352 * 100; }
   const BOARD_R = (35 + 70 + 240) / 440 * 100;
 
-  // 캔버스 다시 그리기 — chord = CHORDS 항목 또는 null(칸만 그린 빈 다이어그램) / placed = 놓인 손가락 수 / nums = 손가락 번호 표시 / name = 코드명 표시
+  // 캔버스 다시 그리기 — chord = chords() 항목 또는 null(칸만 그린 빈 다이어그램) / placed = 놓인 손가락 수 / nums = 손가락 번호 표시 / name = 코드명 표시
   let markHi = [];   // O·X 표시를 강조색으로 그릴 줄(0 = 1번줄) — 별도 도형 없이 표시 자체의 색을 바꿈(사용자 지정)
   const state = {};   // 캔버스 id → 마지막으로 그린 상태(창 크기가 바뀌면 같은 상태로 다시 그림)
   function drawChord(id, chord, placed, nums, name, nCols) {

@@ -346,7 +346,6 @@
   const groups = [[0, 1], [2, 3, 4], [5, 6, 7]];
 
   // ── 퀴즈가 쓰는 D3 도구 ──
-  // 캔버스 하나에 코드 그리기 — D3(chord-first.js) paint 그대로(퀴즈 paintQ가 씀). w = 화면 폭(px), mc = 줄별 O·X 표시 색(선택)
   function paint() { return window.JQuizTypes.paint.apply(null, arguments); }   // 코드 그리기 = 공용
 
   function midisOf(c) { return strokeMidis(c, 'all'); }   // 울리는 줄 6번줄 → 1번줄(D3 midisOf와 같음)

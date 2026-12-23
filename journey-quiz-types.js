@@ -1,6 +1,7 @@
 // ───────────────────────────────────────────────────────────
 // journey-quiz-types.js — 여정 퀴즈의 문제 유형(여러 노드가 같이 쓰는 것). 진행(피크·저장·오답풀이)은 journey-quiz-kit.js
-//   점 찍기(fill): JQuizTypes.fill({ chords, paint, nums }) → 문제 만들기(mkFill·pickFill·fillMiss)와 화면(paintQ·diagCard·fillTap·fillDots·fillJudge)
+//   코드 표 JQuizTypes.chords() · 코드 그리기 JQuizTypes.paint(cv, chord, placed, …) — 노드 강의·퀴즈가 같이 씀
+//   점 찍기(fill): JQuizTypes.fill({ chords, paint, nums }) → 문제 만들기(mkFill·pickFill·fillMiss)와 문제 화면(render)·채점(fillTap·fillJudge) 등
 //     chords() = 노드의 코드 표, paint = 노드의 코드 그리기, nums = 다이어그램에 손가락 번호를 보일지
 //   코드 소리(sound): JQuizTypes.sound({ chords, midis, playQ }) → playChord·autoPlay·stop(하드컷)·gen. playQ를 안 주면 코드 소리
 //   코드 맞추기(pick): JQuizTypes.pick({ chords, paint, paintQ, autoPlay, plain }) → mk(정답 코드들, 보기 풀 또는 함수)·render(it, box). plain = 스피커 없는 앞 노드 모양
