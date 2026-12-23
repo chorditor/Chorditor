@@ -17,22 +17,7 @@
 
   // ── 코드 데이터 — 기초 코드 9가지(D3~D7에서 배운 8개 + F). F = 코드 사전 기본 운지 xx3211(1번 손가락 1·2번줄 바레 — 사용자 지정 운지와 같음). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
   const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
-  function pick(name) {   // 사전은 근음별 목록 — 마이너도 같은 근음 목록 안에 이름(Am 등)으로 들어 있음
-    return window.chordsLibrary[name.charAt(0)].filter(function (e) { return e.name === name && e.source === 'static' && e.slotFret === 2; })[0];
-  }
-  function mk(name, fing) {
-    const e = pick(name);
-    const f = fing || e.fingerings[0];
-    const nums = f.filter(function (x) { return x; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort();   // 바레(같은 손가락 여러 줄)는 한 번만
-    return { name: e.name, entry: e, frets: e.frets, fing: f, order: nums };
-  }
-  let CHORDS = null;
-  function chords() {
-    if (!CHORDS) CHORDS = { E: mk('E'), A: mk('A', [null, 4, 3, 2, null, null]), D: mk('D', [1, 3, 2, null, null, null]),
-      C: mk('C', [null, 1, null, 2, 3, null]), G: mk('G', [4, null, null, null, 2, 3]), F: mk('F', [1, 1, 2, 3, null, null]),
-      Am: mk('Am'), Dm: mk('Dm'), Em: mk('Em') };   // 운지는 앞 노드와 같음(D6 C·G, D7 마이너) + F xx3211
-    return CHORDS;
-  }
+  function chords() { return window.JQuizTypes.chords(); }   // 코드 표 = 공용(journey-quiz-types.js)
   function fingerIdx(c, n) {   // n번 손가락이 누르는 줄(0 = 1번줄, 바레면 첫 줄), 안 쓰면 -1
     for (let s = 0; s < 6; s++) if (c.fing[s] === n && c.frets[s]) return s;
     return -1;

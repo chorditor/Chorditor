@@ -24,20 +24,7 @@
   // ── 코드 데이터 — 코드 사전(chordsLibrary)의 E·A 항목을 그대로 가져옴. 배열은 전부 사전·캔버스 순서 = 1번줄(맨 위) → 6번줄(맨 아래) ──
   //  fing = 손가락 번호(null = 없음) / order = 잡는 순서(손가락 번호). A는 사용자 지정 운지(xx234x — 사전의 A는 xx123)로만 fing을 덮어씀
   const OPEN_MIDI = [64, 59, 55, 50, 45, 40];   // 1→6번줄 E4 B3 G3 D3 A2 E2
-  function pick(root) {   // 0~3프렛 기본 오픈 코드(사전 대표 항목: static, 2번째 칸 라벨)
-    return window.chordsLibrary[root].filter(function (e) { return e.name === root && e.source === 'static' && e.slotFret === 2; })[0];
-  }
-  function mk(root, fing) {
-    const e = pick(root);
-    const f = fing || e.fingerings[0];
-    const nums = f.filter(function (x) { return x; }).sort();
-    return { name: e.name, entry: e, frets: e.frets, fing: f, order: nums };
-  }
-  let CHORDS = null;
-  function chords() {
-    if (!CHORDS) CHORDS = { E: mk('E'), A: mk('A', [null, 4, 3, 2, null, null]) };
-    return CHORDS;
-  }
+  function chords() { return window.JQuizTypes.chords(); }   // 코드 표 = 공용(journey-quiz-types.js)
   function midisOf(c) {   // 울리는 줄만, 6번줄 → 1번줄(다운스트로크 방향)
     const out = [];
     for (let s = 5; s >= 0; s--) if (c.frets[s] !== null) out.push(OPEN_MIDI[s] + c.frets[s]);

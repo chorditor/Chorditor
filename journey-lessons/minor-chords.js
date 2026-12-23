@@ -13,27 +13,13 @@
   const K = window.JQuizKit;
   const verdict = K.api.verdict, cur = K.api.cur, qBtn = K.api.qBtn;   // 퀴즈 진행(피크·저장·오답풀이·완주)은 공용 키트가 맡음
   const QT = window.JQuizTypes.fill({ chords: function () { return chords(); }, paint: function () { return paint.apply(null, arguments); }, nums: true });   // 점 찍기 = 공용 유형(journey-quiz-types.js)
-  const fillMiss = QT.fillMiss, pickFill = QT.pickFill, paintQ = QT.paintQ, diagCard = QT.diagCard, fillDots = QT.fillDots, fillTap = QT.fillTap, fillJudge = QT.fillJudge, fingerIdx = QT.fingerIdx, QD = QT.QD, QD_W = QT.QD_W;
+  const fillMiss = QT.fillMiss, pickFill = QT.pickFill, paintQ = QT.paintQ, fillJudge = QT.fillJudge, fingerIdx = QT.fingerIdx, QD = QT.QD;
   const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
 
   // ── 코드 데이터 — D5와 같음(E·A·D) + Am·Dm·Em(코드 사전 기본 운지 = 사용자 지정 운지 그대로). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
   const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
-  function pick(name) {   // 사전은 근음(A·D·E)별 목록 — 마이너도 같은 근음 목록 안에 이름(Am 등)으로 들어 있음
-    return window.chordsLibrary[name.charAt(0)].filter(function (e) { return e.name === name && e.source === 'static' && e.slotFret === 2; })[0];
-  }
-  function mk(name, fing) {
-    const e = pick(name);
-    const f = fing || e.fingerings[0];
-    const nums = f.filter(function (x) { return x; }).sort();
-    return { name: e.name, entry: e, frets: e.frets, fing: f, order: nums };
-  }
-  let CHORDS = null;
-  function chords() {
-    if (!CHORDS) CHORDS = { E: mk('E'), A: mk('A', [null, 4, 3, 2, null, null]), D: mk('D', [1, 3, 2, null, null, null]),
-      Am: mk('Am'), Dm: mk('Dm'), Em: mk('Em') };   // Am xx231x / Dm xxx231 / Em x23xxx — 사전 기본 운지(fingerings[0])가 사용자 지정과 같음
-    return CHORDS;
-  }
+  function chords() { return window.JQuizTypes.chords(); }   // 코드 표 = 공용(journey-quiz-types.js)
   const PAIRS = [['A', 'Am'], ['D', 'Dm'], ['E', 'Em']];   // 강의 순서(사용자 지정 순서 Am → Dm → Em)
 
   // ── 소리 — 줄 선택: 'all' 6→1번줄 / 'w4' 1~4번줄(D4와 같음: 다운 강세 = 모든 줄, 약세 = 1~4번줄). 안 울리는 줄(X)은 뺌 ──
@@ -333,24 +319,7 @@
 
   // ── 퀴즈가 쓰는 D3 도구 ──
   // 캔버스 하나에 코드 그리기 — D3(chord-first.js) paint 그대로(퀴즈 paintQ가 씀). w = 화면 폭(px), mc = 줄별 O·X 표시 색(선택)
-  function paint(cv, chord, placed, nums, name, w, mc, fretLabelSize, hideOpen) {   // fretLabelSize: 프렛 번호 글자 크기(기준 440폭 단위, 없으면 기본 28)
-    const dpr = window.devicePixelRatio || 1;
-    let v = null;
-    if (chord) {   // library.js _drawLibCanvas와 같은 필드. 아직 안 놓인 손가락의 점만 뺌(frets null + openMute null = 아무 표시 없음)
-      const e = chord.entry, shown = chord.order.slice(0, placed);
-      v = {
-        frets:      e.frets.map(function (f, s) { return (f > 0 && shown.indexOf(chord.fing[s]) < 0) || (f === 0 && hideOpen && hideOpen.indexOf(s) >= 0) ? null : f; }),   // hideOpen: 점 찍기에서 아직 안 찍힌 개방현 줄 — O를 숨김
-        openMute:   e.openMute,
-        barre:      e.barres && e.barres[0] || e.barre || {},
-        barreRange: e.barreRanges && e.barreRanges[0] || e.barreRange || null,
-        fretNumber: e.fretNumber, patternR: e.patternR, slotFret: e.slotFret, source: e.source,
-        fingering:  chord.fing,
-      };
-    }
-    VoicingCanvas.draw(cv, v, { markColors: mc, chordName: chord && name ? chord.name : null, fingerNumMode: !!nums, ratio: w * dpr / VoicingCanvas.BASE_W, transparent: true, fretLabelSize: fretLabelSize });
-    cv.style.width = w + 'px';
-    cv.style.height = 'auto';
-  }
+  function paint() { return window.JQuizTypes.paint.apply(null, arguments); }   // 코드 그리기 = 공용
 
   function midisOf(c) { return strokeMidis(c, 'all'); }   // 울리는 줄 6번줄 → 1번줄(D3 midisOf와 같음)
 
@@ -438,14 +407,7 @@
     if (it.type === 'pick') {   // 코드 맞추기 — 공용 유형(journey-quiz-types.js)
       QP.render(it, box);
     } else {   // 점 찍기
-      box.innerHTML = infoCard(it.chord + '코드의', '빠진 점을', '찍어주세요') +
-        '<div class="jq-board"><div class="n3q-wrap" id="n3q-wrap">' + diagCard(it.chord) + '<div class="n3q-dots" id="n3q-dots"></div></div></div>';
-      const w = Math.min(box.clientWidth, QD_W);
-      $('n3q-wrap').style.width = w + 'px';
-      $('n3q-wrap').style.setProperty('--n3q-w', w + 'px');
-      paintQ(box.querySelector('.n3q-cv'), chords()[it.chord], it.given, w, it.givenOpen);
-      $('n3q-wrap').addEventListener('click', fillTap);
-      fillDots();   // 오답풀이면 앞서 맞힌 점을 정답색으로
+      QT.render(it, box);   // 점 찍기 화면 = 공용
     }
     qBtn('제출하기', false);
   }

@@ -19,21 +19,7 @@
 
   // ── 코드 데이터 — 강의 = E, 퀴즈 코드진행 = 작은 별 A키(A·D·E)·G키(G·C·D)·C키(C·F·G). 운지는 앞 노드와 같음. 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
   const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
-  function pick(name) {   // 사전은 근음별 목록 — 마이너도 같은 근음 목록 안에 이름(Am 등)으로 들어 있음
-    return window.chordsLibrary[name.charAt(0)].filter(function (e) { return e.name === name && e.source === 'static' && e.slotFret === 2; })[0];
-  }
-  function mk(name, fing) {
-    const e = pick(name);
-    const f = fing || e.fingerings[0];
-    const nums = f.filter(function (x) { return x; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort();   // 바레(같은 손가락 여러 줄)는 한 번만
-    return { name: e.name, entry: e, frets: e.frets, fing: f, order: nums };
-  }
-  let CHORDS = null;
-  function chords() {
-    if (!CHORDS) CHORDS = { E: mk('E'), A: mk('A', [null, 4, 3, 2, null, null]), D: mk('D', [1, 3, 2, null, null, null]),
-      C: mk('C', [null, 1, null, 2, 3, null]), G: mk('G', [4, null, null, null, 2, 3]), F: mk('F', [1, 1, 2, 3, null, null]) };   // 운지는 앞 노드와 같음(D6 C·G, D8 F xx3211)
-    return CHORDS;
-  }
+  function chords() { return window.JQuizTypes.chords(); }   // 코드 표 = 공용(journey-quiz-types.js)
 
   // ── 소리 — 줄 선택(D4와 같음): 'all' 6→1번줄 / 'w4' 1~4번줄(4→1) / 'l3' 6~4번줄(6→4, 8비트 다운의 약박 — 사용자 지정) / 'u3' 1~3번줄(1→3, 업 스트로크). 안 울리는 줄(X)은 뺌 ──
   const strokeMidis = S.midis;

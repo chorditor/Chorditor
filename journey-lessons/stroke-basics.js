@@ -18,27 +18,14 @@
   const K = window.JQuizKit;
   const verdict = K.api.verdict, cur = K.api.cur, qBtn = K.api.qBtn;   // 퀴즈 진행(피크·저장·오답풀이·완주)은 공용 키트가 맡음
   const QT = window.JQuizTypes.fill({ chords: function () { return chords(); }, paint: function () { return paint.apply(null, arguments); }, nums: true });   // 점 찍기 = 공용 유형(journey-quiz-types.js)
-  const pickFill = QT.pickFill, paintQ = QT.paintQ, diagCard = QT.diagCard, fillDots = QT.fillDots, fillTap = QT.fillTap, fillJudge = QT.fillJudge, fingerIdx = QT.fingerIdx, QD = QT.QD, QD_W = QT.QD_W;
+  const pickFill = QT.pickFill, paintQ = QT.paintQ, fillJudge = QT.fillJudge, fingerIdx = QT.fingerIdx, QD = QT.QD;
   const J = window.JourneyLesson, S = window.JnyStrum;   // S = 주법·코드진행 재생 공용(journey-strum.js)
   const EXTRA = typeof jnyExtraPage === 'function' && jnyExtraPage();   // 추가 노드(솔로 메인 유저의 첫 추가 학습, 여정 구조 개편 2026-12-17) — 도입만 '이번 시간에는 ~을 배워볼게요' 형태로
   const $ = J.$, em = J.em, fx = J.fx, wait = J.wait, later = J.later;
 
   // ── 코드 데이터 — D3와 같음(코드 사전 E·A, A는 사용자 지정 운지 xx234x). 배열은 사전 순서 = 1번줄(맨 위) → 6번줄 ──
   const OPEN_MIDI = S.OPEN_MIDI;   // 1→6번줄
-  function pick(root) {
-    return window.chordsLibrary[root].filter(function (e) { return e.name === root && e.source === 'static' && e.slotFret === 2; })[0];
-  }
-  function mk(root, fing) {
-    const e = pick(root);
-    const f = fing || e.fingerings[0];
-    const nums = f.filter(function (x) { return x; }).sort();
-    return { name: e.name, entry: e, frets: e.frets, fing: f, order: nums };
-  }
-  let CHORDS = null;
-  function chords() {
-    if (!CHORDS) CHORDS = { E: mk('E'), A: mk('A', [null, 4, 3, 2, null, null]) };
-    return CHORDS;
-  }
+  function chords() { return window.JQuizTypes.chords(); }   // 코드 표 = 공용(journey-quiz-types.js)
   const E = chords().E, A = chords().A;
 
   // ── 스트로크 기호 — strum-play.js STRUM_ICON_DOWN/UP과 같은 도형(루시드 규격 24×24, currentColor) ──
@@ -744,14 +731,7 @@
       bindChoices();
       autoPlay(it);
     } else {   // 점 찍기
-      box.innerHTML = infoCard(it.chord + '코드의', '빠진 점을', '찍어주세요') +
-        '<div class="jq-board"><div class="n3q-wrap" id="n3q-wrap">' + diagCard(it.chord) + '<div class="n3q-dots" id="n3q-dots"></div></div></div>';
-      const w = Math.min(box.clientWidth, QD_W);
-      $('n3q-wrap').style.width = w + 'px';
-      $('n3q-wrap').style.setProperty('--n3q-w', w + 'px');
-      paintQ(box.querySelector('.n3q-cv'), chords()[it.chord], it.given, w, it.givenOpen);
-      $('n3q-wrap').addEventListener('click', fillTap);
-      fillDots();   // 오답풀이면 앞서 맞힌 점을 정답색으로
+      QT.render(it, box);   // 점 찍기 화면 = 공용
     }
     qBtn('제출하기', false);
   }

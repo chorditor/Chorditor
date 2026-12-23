@@ -428,6 +428,43 @@
     return { play: play, render: render };
   }
 
+  // ── 코드 표 — 노드 강의·퀴즈가 같이 씀(트라이어드 노드만 다른 운지라 따로). 이름마다 { name, entry(코드 사전 항목), frets, fing(줄별 손가락), order(쓰는 손가락) } ──
+  //  운지: C x32x1x / G 32xxx4(사용자 표기 'x32xx4'는 6번줄 3번 손가락이 빠진 오기로 봄) / F xx3211 / 마이너 Am·Dm·Em은 사전 기본 운지가 사용자 지정과 같음 / 도미넌트7은 사용자 지정 운지
+  let CHORD_TABLE = null;
+  function chordOf(name, fing) {   // 사전은 근음별 목록. 같은 이름의 static·2프렛 운지 중 첫째(B7은 패턴형 x2120x가 먼저라 걸러야 함)
+    const e = window.chordsLibrary[name.charAt(0)].filter(function (x) { return x.name === name && x.source === 'static' && x.slotFret === 2; })[0];
+    const f = fing || e.fingerings[0];
+    const nums = f.filter(function (x) { return x; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort();   // 바레(같은 손가락 여러 줄)는 한 번만
+    return { name: e.name, entry: e, frets: e.frets, fing: f, order: nums };
+  }
+  function chordTable() {
+    if (!CHORD_TABLE) CHORD_TABLE = { E: chordOf('E'), A: chordOf('A', [null, 4, 3, 2, null, null]), D: chordOf('D', [1, 3, 2, null, null, null]),
+      C: chordOf('C', [null, 1, null, 2, 3, null]), G: chordOf('G', [4, null, null, null, 2, 3]), F: chordOf('F', [1, 1, 2, 3, null, null]),
+      Am: chordOf('Am'), Dm: chordOf('Dm'), Em: chordOf('Em'),
+      C7: chordOf('C7', [null, 1, 4, 2, 3, null]), D7: chordOf('D7', [3, 1, 2, null, null, null]), E7: chordOf('E7', [null, null, 1, null, 2, null]),
+      G7: chordOf('G7', [1, null, null, null, 2, 3]), A7: chordOf('A7', [null, 3, null, 2, null, null]), B7: chordOf('B7', [4, null, 3, 1, 2, null]) };
+    return CHORD_TABLE;
+  }
+  // 캔버스 하나에 코드 그리기 — w = 화면 폭(px), mc = 줄별 O·X 표시 색(선택)
+  function drawChord(cv, chord, placed, nums, name, w, mc, fretLabelSize, hideOpen) {   // fretLabelSize: 프렛 번호 글자 크기(기준 440폭 단위, 없으면 기본 28)
+    const dpr = window.devicePixelRatio || 1;
+    let v = null;
+    if (chord) {   // library.js _drawLibCanvas와 같은 필드. 아직 안 놓인 손가락의 점만 뺌(frets null + openMute null = 아무 표시 없음)
+      const e = chord.entry, shown = chord.order.slice(0, placed);
+      v = {
+        frets:      e.frets.map(function (f, s) { return (f > 0 && shown.indexOf(chord.fing[s]) < 0) || (f === 0 && hideOpen && hideOpen.indexOf(s) >= 0) ? null : f; }),   // hideOpen: 점 찍기에서 아직 안 찍힌 개방현 줄 — O를 숨김
+        openMute:   e.openMute,
+        barre:      e.barres && e.barres[0] || e.barre || {},
+        barreRange: e.barreRanges && e.barreRanges[0] || e.barreRange || null,
+        fretNumber: e.fretNumber, patternR: e.patternR, slotFret: e.slotFret, source: e.source,
+        fingering:  chord.fing,
+      };
+    }
+    VoicingCanvas.draw(cv, v, { markColors: mc, chordName: chord && name ? chord.name : null, fingerNumMode: !!nums, ratio: w * dpr / VoicingCanvas.BASE_W, transparent: true, fretLabelSize: fretLabelSize });
+    cv.style.width = w + 'px';
+    cv.style.height = 'auto';
+  }
+
   const QD = { x0: 105, fw: 60, y0: 80, sh: 38.4, dot: 36.48, ox: 70 };   // voicing-canvas.js 기준 치수(440×352)
   const QD_W = 300;   // 다이어그램 폭(최대) — 높이 240px
 
@@ -951,12 +988,23 @@
       }, BARRE_SETTLE_MS);
     }
 
+    // 문제 화면 — 안내 카드 + 다이어그램. 고른 점·채점은 fillTap·fillJudge
+    function render(it, box) {
+      box.innerHTML = K.api.infoCard(it.chord + '코드의', '빠진 점을', '찍어주세요') +
+        '<div class="jq-board"><div class="n3q-wrap" id="n3q-wrap">' + diagCard(it.chord) + '<div class="n3q-dots" id="n3q-dots"></div></div></div>';
+      const w = Math.min(box.clientWidth, QD_W);
+      $('n3q-wrap').style.width = w + 'px';
+      $('n3q-wrap').style.setProperty('--n3q-w', w + 'px');
+      paintQ(box.querySelector('.n3q-cv'), chords()[it.chord], it.given, w, it.givenOpen);
+      $('n3q-wrap').addEventListener('click', fillTap);
+      fillDots();   // 오답풀이면 앞서 맞힌 점을 정답색으로
+    }
     return {
-      mkFill: mkFill, pickFill: pickFill, fillMiss: fillMiss, paintQ: paintQ, diagCard: diagCard, fillTap: fillTap, fillDots: fillDots, fillJudge: fillJudge,
+      render: render, mkFill: mkFill, pickFill: pickFill, fillMiss: fillMiss, paintQ: paintQ, diagCard: diagCard, fillTap: fillTap, fillDots: fillDots, fillJudge: fillJudge,
       dotHtml: dotHtml, fingerIdx: fingerIdx, fingerSpan: fingerSpan, QD: QD, QD_W: QD_W,
       reset: function () { fillSel = {}; }, count: function () { return Object.keys(fillSel).length; },
     };
   }
 
-  window.JQuizTypes = { fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind, notes: notes, power: power, board: board, blanks: blanks, degrees: degrees, scales: SCALES };
+  window.JQuizTypes = { chords: chordTable, paint: drawChord, fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind, notes: notes, power: power, board: board, blanks: blanks, degrees: degrees, scales: SCALES };
 })();
