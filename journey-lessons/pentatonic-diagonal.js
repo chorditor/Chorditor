@@ -37,27 +37,9 @@
     s12: { s: 'D-DUD-D-DUD-', acc: [0, 6], g: 6, cell: 60000 / 50 / 6 },
   });
   const PAT_IDS = ['d8', 'du', 'gh', 'ca', 'w3', 'w6', 's6', 's12'];   // 여정에서 배운 주법 8개(D9 3 · D11 칼립소 · D10 4) — 복습 칸 순서 = 퀴즈 주법 듣기 풀
-  const SVG_OPEN = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
-  const ICON_DOWN = SVG_OPEN + '><line x1="18.75" y1="5.25" x2="5.25" y2="5.25" stroke-width="6"/><line x1="3.75" y1="5.25" x2="3.75" y2="20.25" stroke-width="3"/><line x1="20.25" y1="5.25" x2="20.25" y2="20.25" stroke-width="3"/></svg>';
-  const ICON_UP = SVG_OPEN + ' stroke-width="3"><polyline points="3 3.75 12 20.25 21 3.75"/></svg>';
-  const ICON_ACC = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="12" viewBox="0 0 18 12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2 2 16 6 2 10"/></svg>';
-  function sgridHtml(id, cls) { return '<div class="strum-play-grid n4-sg n9-sg' + (cls ? ' ' + cls : '') + '"' + (id ? ' id="' + id + '"' : '') + '></div>'; }
-  function setPat(g, p, accOn) {
-    let cells = '', vms = '';
-    for (let i = 0; i < p.s.length; i++) {
-      const ch = p.s.charAt(i);
-      cells += '<div class="strum-beat-cell"><span class="strum-ico' + (ch === '-' ? ' strum-ico--ghost' : '') + '">' + (ch === 'D' || (ch === '-' && i % 2 === 0) ? ICON_DOWN : ICON_UP) + '</span></div>';
-      vms += '<span class="n4-vm n9-vm" data-i="' + i + '">' + ICON_ACC + '</span>';
-    }
-    g.innerHTML = vms + '<div class="strum-beat-grid' + (p.g ? ' strum-beat-grid--g' + p.g : '') + '">' + cells + '</div><div class="strum-playhead"></div>';
-    g.classList.toggle('is-c12', p.s.length > 8);
-    g.querySelectorAll('.n9-vm').forEach(function (el) { el.classList.toggle('is-in', accOn && p.acc.indexOf(+el.dataset.i) >= 0); });
-    placeVm(g);
-  }
-  function placeVm(g) {   // 강세 기호를 칸 가운데 위에(구분선 굵기가 칸마다 달라 실측)
-    const cs = g.querySelectorAll('.strum-beat-cell');
-    g.querySelectorAll('.n9-vm').forEach(function (el) { const c = cs[+el.dataset.i]; if (!c) return; el.style.left = (c.offsetLeft + c.offsetWidth / 2) + 'px'; });
-  }
+  function sgridHtml(id, cls) { return window.JQuizTypes.strum.html(id, cls); }   // 주법 칸 = 공용(journey-quiz-types.js)
+  function setPat(g, p, accOn) { window.JQuizTypes.strum.set(g, p, accOn); }
+  function placeVm(g) { window.JQuizTypes.strum.place(g); }
 
   // ── 펜타토닉 다섯 폼(C key) — pentatonic-forms.js FORMS의 block과 같은 값. [줄, 프렛, 음이름, 도수, 손가락] 낮은 음부터 ──
   const FORMS = window.JQuizTypes.scales.penta;   // 표 = 공용(journey-quiz-types.js)

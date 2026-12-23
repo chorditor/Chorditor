@@ -29,7 +29,7 @@
   // 도수 — 근음에서 몇 반음 위인가(트라이어드에 나오는 것만)
   const DEG = { 0: '1', 3: 'b3', 4: '3', 6: 'b5', 7: '5', 8: '#5' };
   function degOf(c, s) { const f = c.frets[s]; return f == null ? null : DEG[((OPEN_MIDI[s] + f - c.root) % 12 + 12) % 12]; }
-  function thirdStr(c) { for (let s = 0; s < 6; s++) { const d = degOf(c, s); if (d === '3' || d === 'b3') return s; } return -1; }   // 3음이 있는 줄(0 = 1번줄) — 여섯 코드 모두 한 줄뿐
+  function thirdStr(c) { return window.JQuizTypes.toneStr(c, [3, 4]); }   // 3음이 있는 줄(0 = 1번줄)
 
   // ── 소리 ──
   function ring(id) { S.ring(chords()[id]); }   // 코드 소리 한 번(길게)
@@ -54,7 +54,7 @@
   }
   const SCALE_C = [60, 62, 64, 65, 67, 69, 71, 72];
   const TRI = { C: [60, 64, 67], Cm: [60, 63, 67], Caug: [60, 64, 68], Cdim: [60, 63, 66] };
-  const TRI_DEG = { C: ['1', '3', '5'], Cm: ['1', 'b3', '5'], Caug: ['1', '3', '#5'], Cdim: ['1', 'b3', 'b5'] };
+  const TRI_DEG = window.JQuizTypes.triadDeg;
   const TRI_SPELL = { C: ['C', 'E', 'G'], Cm: ['C', 'Eb', 'G'], Caug: ['C', 'E', 'G#'], Cdim: ['C', 'Eb', 'Gb'] };   // 건반에 보이는 음이름 — 내린 음은 b(D#이 아니라 Eb, 앱 규칙), 올린 음은 #
   const TRI_NAME = { C: 'C', Cm: 'Cm', Caug: 'Caug', Cdim: 'Cdim' };   // 코드명만(사용자 지정)
   const NAME_CM = 'C<span class="n12-kn-m">M</span>';   // 메이저 표기 M — 5번 칸에서 접히며 사라짐(M 생략 애니메이션)
@@ -489,7 +489,7 @@
 
   // 문제 확정 — 퀴즈를 시작할 때 한 번에 전부 만든다. 보기·순서도 여기서 정해 오답풀이·이어 풀기 때 같은 화면
   const QZ_CHORDS = ['A', 'Am', 'D', 'Dm', 'E', 'Em'];   // 3음 찾기 풀(사용자 지정)
-  function formula(t) { return TRI_DEG[t].join(' '); }   // '1 b3 5' — '-' 없이 숫자 사이 반각 공백(en space) 하나만(사용자 지정 2026-11-17)
+  function formula(t) { return window.JQuizTypes.formula(t); }
   function rnd(n) { return Math.floor(Math.random() * n); }
   function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); const t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
   function balanced(n, pool) { const o = rnd(pool.length), a = []; for (let k = 0; k < n; k++) a.push(pool[(k + o) % pool.length]); return shuffle(a); }   // 풀 안에서 고르게(나머지는 무작위 시작점에서)

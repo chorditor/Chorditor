@@ -39,34 +39,12 @@
   function barMs(p) { return p.s.length * p.cell; }
   function play(p, i, accOn) { S.play(S.strokeOf(p, i, accOn), chords().E, i, p.cell); }   // E코드 하나로 칸 i
 
-  // ── 스트로크 기호 — D4(strum-play.js STRUM_ICON_DOWN/UP)와 같은 도형 ──
-  const SVG_OPEN = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
-  const ICON_DOWN = SVG_OPEN + '><line x1="18.75" y1="5.25" x2="5.25" y2="5.25" stroke-width="6"/><line x1="3.75" y1="5.25" x2="3.75" y2="20.25" stroke-width="3"/><line x1="20.25" y1="5.25" x2="20.25" y2="20.25" stroke-width="3"/></svg>';
-  const ICON_UP = SVG_OPEN + ' stroke-width="3"><polyline points="3 3.75 12 20.25 21 3.75"/></svg>';
-  // 강세 기호(악센트, 악보 표준 '>') — D4와 같은 도형
-  const ICON_ACC = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="12" viewBox="0 0 18 12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2 2 16 6 2 10"/></svg>';
+  const ICON_ACC = window.JQuizTypes.strum.ACC;
 
-  // 주법 칸 — 코드반주 훈련(chordplay-practice.js renderStrumDisplay)과 같은 마크업. 칸 수·구분선이 주법마다 달라 setPat이 안을 새로 그림. 강의 칸(id 있음)과 퀴즈 보기(cls n9q-sg)가 같이 씀
-  function sgridHtml(id, cls) { return '<div class="strum-play-grid n4-sg n9-sg' + (cls ? ' ' + cls : '') + '"' + (id ? ' id="' + id + '"' : '') + '></div>'; }
-  // 주법 p로 칸을 새로 그림(헛 스트로크 = 흐린 업 기호 — 훈련 strumCellHtml과 같은 방향) + 강세 기호(accOn). 강세 기호 위치는 칸을 그린 뒤 실측(placeVm)
-  function setPat(g, p, accOn) {
-    let cells = '', vms = '';
-    for (let i = 0; i < p.s.length; i++) {
-      const ch = p.s.charAt(i);
-      cells += '<div class="strum-beat-cell"><span class="strum-ico' + (ch === '-' ? ' strum-ico--ghost' : '') + '">' + (ch === 'D' || (ch === '-' && i % 2 === 0) ? ICON_DOWN : ICON_UP) + '</span></div>';   // 헛 스트로크 기호 방향 = 그 칸의 손 방향(짝수 칸 다운·홀수 칸 업 — D--UDU의 셋째 칸은 흐린 다운)
-      vms += '<span class="n4-vm n9-vm" data-i="' + i + '">' + ICON_ACC + '</span>';
-    }
-    g.innerHTML = vms + '<div class="strum-beat-grid' + (p.g ? ' strum-beat-grid--g' + p.g : '') + '">' + cells + '</div><div class="strum-playhead"></div>';
-    g.classList.toggle('is-c12', p.s.length > 8);   // 12칸은 칸을 줄여 무대·보기 카드 폭에 넣음(CSS)
-    g.dataset.bar = barMs(p);   // 재생 위치선이 한 마디에 걸리는 시간
-    accMarks(g, accOn ? p.acc : []);
-    placeVm(g);
-  }
-  function accMarks(g, list) { g.querySelectorAll('.n9-vm').forEach(function (el) { el.classList.toggle('is-in', list.indexOf(+el.dataset.i) >= 0); }); }
-  function placeVm(g) {   // 강세 기호를 칸 가운데 위에(구분선 굵기가 칸마다 달라 실측)
-    const cs = g.querySelectorAll('.strum-beat-cell');
-    g.querySelectorAll('.n9-vm').forEach(function (el) { const c = cs[+el.dataset.i]; if (!c) return; el.style.left = (c.offsetLeft + c.offsetWidth / 2) + 'px'; });
-  }
+  function sgridHtml(id, cls) { return window.JQuizTypes.strum.html(id, cls); }   // 주법 칸 = 공용(journey-quiz-types.js)
+  function setPat(g, p, accOn) { window.JQuizTypes.strum.set(g, p, accOn); g.dataset.bar = barMs(p); }   // bar = 재생 위치선이 한 마디에 걸리는 시간
+  function accMarks(g, list) { window.JQuizTypes.strum.accMarks(g, list); }
+  function placeVm(g) { window.JQuizTypes.strum.place(g); }
 
   // ── 다이어그램 — E 하나(점·손가락 번호까지 캔버스). 위 영역 160px 안, 지판 가운데 = 무대 가운데(D4 §4-22) ──
   const DZ_H = 160, FB_CX = 225, FB_BOTTOM = 274, HALF_SPAN = FB_CX - 35;

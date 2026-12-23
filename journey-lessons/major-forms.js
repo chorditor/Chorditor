@@ -358,50 +358,18 @@
     const ff = cycle(c.fill, NODE.forms);
     for (let k = 0, g = 0; k < c.fill && g < 500; g++) {
       const F = ff[k], m = BLANK[star][0] + K.rnd(BLANK[star][1] - BLANK[star][0] + 1);
-      const ans = window.JQuizTypes.blanks(MAJOR[F], m), sig = F + ans.join(',');
+      const q = QB.mkFill(F, m), sig = F + q.ans.join(',');
       if (seen[sig]) continue;
-      seen[sig] = true; fills.push({ type: 'fill', form: F, ans: ans }); k++;
+      seen[sig] = true; fills.push(q); k++;
     }
-    cycle(c.root, NODE.forms).forEach(function (F) { roots.push({ type: 'root', form: F, ans: window.JQuizTypes.degrees(MAJOR[F], 1) }); });
+    cycle(c.root, NODE.forms).forEach(function (F) { roots.push(QB.mkRoot(F)); });
     const dd = cycle(c.deg, [4, 7, 4, 7, 2, 3, 5, 6]), df = cycle(c.deg, NODE.forms);   // 새로 배운 4·7도가 절반
-    for (let k = 0; k < c.deg; k++) degs.push({ type: 'deg', form: df[k], deg: dd[k], ans: window.JQuizTypes.degrees(MAJOR[df[k]], dd[k]) });
+    for (let k = 0; k < c.deg; k++) degs.push(QB.mkDeg(df[k], dd[k]));
     return K.spread([fills, roots, degs]);
   }
-  // 퀴즈 지판(직접 누르는 조작) = 화면에 들어가는 최대 크기(사용자 지정 2026-11-24 — 비율은 스케일 훈련 칸 비율 그대로).
-  //  폭 = 본문 폭 가득(화면 단계 고정 폭 대신), 높이 = 본문 영역에서 안내 카드·지판 위아래 여백(.jq-board 24px×2)을 뺀 나머지. 빈 슬롯을 넣은 뒤 재서 정함
-  function qs(w) {
-    const box = $('jq-content'), slot = $('n14q-slot'), board = slot.parentNode;
-    const card = board.previousElementSibling;
-    const bs = getComputedStyle(board);
-    const avail = box.getBoundingClientRect().bottom - (card ? card.getBoundingClientRect().bottom : box.getBoundingClientRect().top) - parseFloat(bs.paddingTop) - parseFloat(bs.paddingBottom);
-    if (!box.clientWidth) return B.fit(w, B.quizW(), 190);   // 아직 화면에 안 그려진 경우(크기를 잴 수 없음) — 예전 크기
-    return B.fit(w, box.clientWidth, Math.max(120, avail / (188 / 160)));   // 넥 + 프렛 번호(--fbu 188) — 아주 낮은 화면에서도 넥 120px은 둠(넘치면 cd-main 스크롤)
-  }
-  const BOARD = window.JQuizTypes.board();   // 지판 고르기 = 공용 유형(journey-quiz-types.js) — 그리기·소리 규칙만 이 파일
-  function render(it, ui) {
-    const F = MAJOR[it.form], w = winOf(it.form);
-    const fill = it.type === 'fill';
-    const shown = F.map(keyOf).filter(function (k) { return !fill || it.ans.indexOf(k) < 0; }), ghost = [];
-    if (fill) for (let s = 1; s <= 6; s++) for (let f = w.minF; f <= w.maxF; f++) if (shown.indexOf(s + '-' + f) < 0) ghost.push(s + '-' + f);
-    const card = fill ? ui.infoCard('빈자리를 채워서', '메이저 스케일 ' + it.form + '폼을', '완성해주세요')
-      : it.type === 'root' ? ui.infoCard('메이저 스케일 ' + it.form + '폼에서', '근음을', '모두 찾아주세요')
-      : ui.infoCard('근음을 기준으로', it.deg + '도 음을', '모두 찾아주세요');
-    ui.box.innerHTML = card + '<div class="jq-board"><div id="n14q-slot"></div></div>';
-    const sz = qs(w);
-    $('n14q-slot').innerHTML = B.html('n14q-neck', w, sz.w, sz.h, { ghost: ghost });
-    const nk = $('n14q-neck'), els = {};
-    F.forEach(function (n) {
-      const k = keyOf(n);
-      if (fill && it.ans.indexOf(k) >= 0) return;
-      els[k] = B.note(w, n[0], n[1], '', n[3] === 1 && it.type !== 'root' ? 'fb-note--root' : '');
-      nk.appendChild(els[k]);
-    });
-    BOARD.attach({ neck: nk, keys: F.map(keyOf), sound: { always: true, dur: 1.2, rel: 0.5 }, dot: function (k) { return els[k]; },
-      pos: function (e) { return B.pos(nk, w, e); }, note: function (s, f, cls) { return B.note(w, s, f, '', cls); } });
-    ui.submit(function () { BOARD.submit(it); });
-  }
+  const QB = window.JQuizTypes.blocks({ table: MAJOR, label: function (F) { return '메이저 스케일 ' + F + '폼'; } });   // 블럭 지판 문제 = 공용(journey-quiz-types.js)
   function startQuiz() {
-    K.start({ nodeId: NODE.id, clearName: NODE.name, make: make, render: render, title: function () { return '알맞은 답을 모두 고르세요'; } });
+    K.start({ nodeId: NODE.id, clearName: NODE.name, make: make, render: QB.render, title: function () { return '알맞은 답을 모두 고르세요'; } });
   }
 
   J.register(NODE.id, { onCut: lecCut, layers: ['n14s-fb'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: EXTRA_LAST ? undefined : steps.length - 1,   /* 추가 학습 마지막 노드는 마무리 칸을 남김 */ quiz: startQuiz, canResume: function () { return K.canResume(NODE.id); } });

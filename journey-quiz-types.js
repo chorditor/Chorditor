@@ -8,6 +8,9 @@
 //   코드진행(prog): JQuizTypes.prog({ chords, paint, playChord, fourBars }) → render(it, box). it.seq = 누를 순서, it.choices = 보기 코드. fourBars = 마디 4개·보기 4개 모양
 //   다이어토닉 짝짓기·빈칸: JQuizTypes.diatonic({ keys: 'triad'|'seventh', blankType }) → mkPair·mkBlank·render·submit·retry·stop·owns. 표는 JQuizTypes.keys
 //   주법 듣기(ear): JQuizTypes.ear({ pats, card, paint, chord }) → play(it)·render(it, box). it.pat = 들려줄 주법, it.choices = 보기 주법. 칸 그리기는 노드 강의의 것을 넘김
+//   주법 칸(strum): JQuizTypes.strum.html(id, cls)·set(칸, 주법, 강세)·accMarks·place·ACC
+//   블럭 지판 문제(blocks): JQuizTypes.blocks({ table, label }) → mkFill(폼, 빈칸 수)·mkRoot·mkDeg(폼, 도수)·render(it, ui)
+//   음 찾을 줄 JQuizTypes.toneStr(코드, 반음들) · 트라이어드 도수 JQuizTypes.triadDeg·formula(종류) · 파워코드 문제 하나 = power().one('place'|'name', pool 항목)
 //   음 찾기(tone): JQuizTypes.tone({ chords, strOf, what }) → render(it, box). 3음·b7음
 //   코드 종류↔도수(kind): JQuizTypes.kind({ formula }) → render(it, box)
 //   음이름(notes): JQuizTypes.notes({ id }) → mkName(pc)·mkFind(pc)·render(it, box)·submit(it)
@@ -716,6 +719,86 @@
   }
 
   // ── 파워코드 — place: 이름·근음 줄·음 수를 보고 다이어그램에 찍기 / name: 다이어그램의 파워코드 이름 4지선다 ──
+  // ── 주법 칸 — 다운·업 기호 + 강세 기호. 노드 10·11·21(강의·주법 듣기)과 챌린지가 같이 씀 ──
+  const SVG_OPEN = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"';
+  const ICON_DOWN = SVG_OPEN + '><line x1="18.75" y1="5.25" x2="5.25" y2="5.25" stroke-width="6"/><line x1="3.75" y1="5.25" x2="3.75" y2="20.25" stroke-width="3"/><line x1="20.25" y1="5.25" x2="20.25" y2="20.25" stroke-width="3"/></svg>';
+  const ICON_UP = SVG_OPEN + ' stroke-width="3"><polyline points="3 3.75 12 20.25 21 3.75"/></svg>';
+  const ICON_ACC = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="12" viewBox="0 0 18 12" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="2 2 16 6 2 10"/></svg>';
+  function strumHtml(id, cls) { return '<div class="strum-play-grid n4-sg n9-sg' + (cls ? ' ' + cls : '') + '"' + (id ? ' id="' + id + '"' : '') + '></div>'; }
+  // 주법 p로 칸을 새로 그림(헛 스트로크 = 흐린 업 기호 — 훈련 strumCellHtml과 같은 방향) + 강세 기호(accOn). 강세 기호 위치는 칸을 그린 뒤 실측(strumPlace)
+  function strumSet(g, p, accOn) {
+    let cells = '', vms = '';
+    for (let i = 0; i < p.s.length; i++) {
+      const ch = p.s.charAt(i);
+      cells += '<div class="strum-beat-cell"><span class="strum-ico' + (ch === '-' ? ' strum-ico--ghost' : '') + '">' + (ch === 'D' || (ch === '-' && i % 2 === 0) ? ICON_DOWN : ICON_UP) + '</span></div>';   // 헛 스트로크 기호 방향 = 그 칸의 손 방향(짝수 칸 다운·홀수 칸 업 — D--UDU의 셋째 칸은 흐린 다운)
+      vms += '<span class="n4-vm n9-vm" data-i="' + i + '">' + ICON_ACC + '</span>';
+    }
+    g.innerHTML = vms + '<div class="strum-beat-grid' + (p.g ? ' strum-beat-grid--g' + p.g : '') + '">' + cells + '</div><div class="strum-playhead"></div>';
+    g.classList.toggle('is-c12', p.s.length > 8);   // 12칸은 칸을 줄여 무대·보기 카드 폭에 넣음(CSS)
+    strumAccMarks(g, accOn ? p.acc : []);
+    strumPlace(g);
+  }
+  function strumAccMarks(g, list) { g.querySelectorAll('.n9-vm').forEach(function (el) { el.classList.toggle('is-in', list.indexOf(+el.dataset.i) >= 0); }); }
+  function strumPlace(g) {   // 강세 기호를 칸 가운데 위에(구분선 굵기가 칸마다 달라 실측)
+    const cs = g.querySelectorAll('.strum-beat-cell');
+    g.querySelectorAll('.n9-vm').forEach(function (el) { const c = cs[+el.dataset.i]; if (!c) return; el.style.left = (c.offsetLeft + c.offsetWidth / 2) + 'px'; });
+  }
+
+  // ── 다이어그램에서 찾을 음이 있는 줄(0 = 1번줄) — ivs = 근음에서의 반음 수(3음 = [3, 4], b7음 = [10]). 근음은 코드 이름 첫 글자(# · b 없는 코드만) ──
+  const TONE_ROOT = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 }, TONE_OPEN = [64, 59, 55, 50, 45, 40];
+  function toneStr(c, ivs) {
+    const r = TONE_ROOT[c.name.charAt(0)];
+    for (let s = 0; s < 6; s++) { const f = c.frets[s]; if (f != null && ivs.indexOf(((TONE_OPEN[s] + f - r) % 12 + 12) % 12) >= 0) return s; }
+    return -1;
+  }
+  // ── 트라이어드 도수 ──
+  const TRIAD_DEG = { C: ['1', '3', '5'], Cm: ['1', 'b3', '5'], Caug: ['1', '3', '#5'], Cdim: ['1', 'b3', 'b5'] };
+  function formula(t) { return TRIAD_DEG[t].join(' '); }   // '1 b3 5' — '-' 없이 숫자 사이 반각 공백(en space) 하나만(사용자 지정 2026-11-17)
+
+  // ── 블럭 지판 문제 — 빈자리(fill)·근음(root)·도수(deg). 지판은 화면에 들어가는 최대 크기(사용자 지정 2026-11-24 — 비율은 스케일 훈련 칸 비율) ──
+  // env = { table: 폼별 [줄, 프렛, 음이름, 도수] 표, label(폼): 안내 카드에 쓸 이름(예: '메이저 스케일 C폼') }
+  function blocks(env) {
+    const K = window.JQuizKit, B = K.board, BOARD = board();
+    function winOf(F) {
+      const fr = env.table[F].map(function (n) { return n[1]; }), lo = Math.min.apply(null, fr), hi = Math.max.apply(null, fr);
+      return { lo: lo - 1, cols: hi - lo + 3, minF: lo, maxF: hi, fade: true };
+    }
+    function mkFill(F, m) { return { type: 'fill', form: F, ans: blanks(env.table[F], m) }; }
+    function mkRoot(F) { return { type: 'root', form: F, ans: degrees(env.table[F], 1) }; }
+    function mkDeg(F, d) { return { type: 'deg', form: F, deg: d, ans: degrees(env.table[F], d) }; }
+    //  폭 = 본문 폭 가득, 높이 = 본문 영역에서 안내 카드·지판 위아래 여백(.jq-board 24px×2)을 뺀 나머지. 빈 슬롯을 넣은 뒤 재서 정함
+    function size(w) {
+      const box = $('jq-content'), slot = $('n14q-slot'), board = slot.parentNode;
+      const card = board.previousElementSibling;
+      const bs = getComputedStyle(board);
+      const avail = box.getBoundingClientRect().bottom - (card ? card.getBoundingClientRect().bottom : box.getBoundingClientRect().top) - parseFloat(bs.paddingTop) - parseFloat(bs.paddingBottom);
+      if (!box.clientWidth) return B.fit(w, B.quizW(), 190);   // 아직 화면에 안 그려진 경우(크기를 잴 수 없음) — 예전 크기
+      return B.fit(w, box.clientWidth, Math.max(120, avail / (188 / 160)));   // 넥 + 프렛 번호(--fbu 188) — 아주 낮은 화면에서도 넥 120px은 둠(넘치면 cd-main 스크롤)
+    }
+    function render(it, ui) {
+      const F = env.table[it.form], w = winOf(it.form);
+      const fill = it.type === 'fill', name = env.label(it.form);
+      const shown = F.map(keyOf).filter(function (k) { return !fill || it.ans.indexOf(k) < 0; }), ghost = [];
+      if (fill) for (let s = 1; s <= 6; s++) for (let f = w.minF; f <= w.maxF; f++) if (shown.indexOf(s + '-' + f) < 0) ghost.push(s + '-' + f);
+      const card = fill ? ui.infoCard('빈자리를 채워서', name + '을', '완성해주세요')
+        : it.type === 'root' ? ui.infoCard(name + '에서', '근음을', '모두 찾아주세요')
+        : ui.infoCard('근음을 기준으로', it.deg + '도 음을', '모두 찾아주세요');
+      ui.box.innerHTML = card + '<div class="jq-board"><div id="n14q-slot"></div></div>';
+      const sz = size(w);
+      $('n14q-slot').innerHTML = B.html('n14q-neck', w, sz.w, sz.h, { ghost: ghost });
+      const nk = $('n14q-neck'), els = {};
+      F.forEach(function (n) {
+        const k = keyOf(n);
+        if (fill && it.ans.indexOf(k) >= 0) return;
+        els[k] = B.note(w, n[0], n[1], '', n[3] === 1 && it.type !== 'root' ? 'fb-note--root' : '');
+        nk.appendChild(els[k]);
+      });
+      BOARD.attach({ neck: nk, keys: F.map(keyOf), sound: { always: true, dur: 1.2, rel: 0.5 }, dot: function (k) { return els[k]; },
+        pos: function (e) { return B.pos(nk, w, e); }, note: function (s, f, cls) { return B.note(w, s, f, '', cls); } });
+      ui.submit(function () { BOARD.submit(it); });
+    }
+    return { mkFill: mkFill, mkRoot: mkRoot, mkDeg: mkDeg, render: render };
+  }
   function power() {
     const K = window.JQuizKit, J = window.JourneyLesson, OPEN_MIDI = K.board.OPEN_MIDI;
     function sf(k) { const a = k.split('-'); return [+a[0], +a[1]]; }
@@ -742,6 +825,17 @@
     const NAT = POOL.filter(function (P) { return P[0].indexOf('#') < 0; }), SHP = POOL.filter(function (P) { return P[0].indexOf('#') >= 0; });
     const SHARP_RATE = { 1: 0.2, 2: 0.5 };
     function sharpStr(P) { return [6, 5].filter(function (s) { return rootFret(P[1], s) <= 5; })[0]; }   // C#5 = 5번줄 4 · F#5 = 6번줄 2 · G#5 = 6번줄 4
+    function withChoices(q, P) {   // 이름 고르기 보기 4개
+      const others = K.shuffle(POOL.filter(function (x) { return x[0] !== P[0]; })).slice(0, 3).map(function (x) { return x[0] + '5'; });
+      q.answer = q.name; q.choices = K.shuffle([q.name].concat(others));
+      return q;
+    }
+    // 문제 하나(퀴즈 3 수준 — 근음 줄 무작위) — 챌린지용. type = 'place'(짚기) | 'name'(이름), P = names 중 하나(없으면 무작위)
+    function one(type, P) {
+      P = P || POOL[K.rnd(POOL.length)];
+      const s = K.rnd(2) ? 5 : 6;
+      return type === 'place' ? mkQ('place', P, s, true) : withChoices(mkQ('name', P, s, K.rnd(2) === 1), P);
+    }
     function make(star) {
       const c = CFG[star], n = c.place + c.name, rand = star >= 3;
       // 유형 순서 — 남은 수가 많은 쪽, 같으면 바로 앞과 다른 쪽(spread와 같은 기준)
@@ -769,8 +863,7 @@
           pc++;
         } else {
           q = mkQ('name', P, rand ? (K.rnd(2) ? 5 : 6) : sharp ? sharpStr(P) : (nc % 2 ? 6 : 5), rand ? K.rnd(2) === 1 : nc % 3 === 0);
-          const others = K.shuffle(POOL.filter(function (x) { return x[0] !== P[0]; })).slice(0, 3).map(function (x) { return x[0] + '5'; });
-          q.answer = q.name; q.choices = K.shuffle([q.name].concat(others));
+          withChoices(q, P);
           nc++;
         }
         list.push(q);
@@ -864,7 +957,7 @@
       });
     }
 
-    return { make: make, render: render, shape: shape, sf: sf, midiK: midiK, chord: chord };
+    return { make: make, one: one, pool: POOL, render: render, shape: shape, sf: sf, midiK: midiK, chord: chord };
   }
 
   function fill(env) {
@@ -1007,5 +1100,5 @@
     };
   }
 
-  window.JQuizTypes = { chords: chordTable, paint: drawChord, fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind, notes: notes, power: power, board: board, blanks: blanks, degrees: degrees, scales: SCALES };
+  window.JQuizTypes = { strum: { html: strumHtml, set: strumSet, accMarks: strumAccMarks, place: strumPlace, ACC: ICON_ACC }, toneStr: toneStr, triadDeg: TRIAD_DEG, formula: formula, blocks: blocks, chords: chordTable, paint: drawChord, fill: fill, pick: pick, sound: sound, prog: prog, diatonic: diatonic, keys: KEYS, ear: ear, earPat: earPat, tone: tone, kind: kind, notes: notes, power: power, board: board, blanks: blanks, degrees: degrees, scales: SCALES };
 })();

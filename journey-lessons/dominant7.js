@@ -26,11 +26,7 @@
   //  기타 칸은 C7부터, 다이어토닉 칸·퀴즈 ③은 뺌. 코드반주(D14)는 그대로
   const SOLO = /[?&]course=soloing/.test(location.search);
   const ROOT_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
-  function b7Str(c) {   // b7음이 있는 줄(0 = 1번줄) — 근음에서 10반음. 여섯 코드 모두 한 줄뿐
-    const r = ROOT_PC[c.name.charAt(0)];
-    for (let s = 0; s < 6; s++) { const f = c.frets[s]; if (f != null && ((OPEN_MIDI[s] + f - r) % 12 + 12) % 12 === 10) return s; }
-    return -1;
-  }
+  function b7Str(c) { return window.JQuizTypes.toneStr(c, [10]); }   // b7음이 있는 줄(0 = 1번줄) — 여섯 코드 모두 한 줄뿐
 
   // ── 소리 ──
   const strokeMidis = S.midis;
