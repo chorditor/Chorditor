@@ -2301,6 +2301,80 @@ window.positionFadeTop = positionFadeTop;
 // (예전엔 여기서 .top-bar에 로고+CHORDITOR 브랜드 span을, .app-shell에 좌측 사이드바 nav를 주입했음)
 function injectAppChrome() {}
 
+// ── 출석 화면(2026-12-23 디자인 확정) — 흰 화면: 회색 불꽃이 커지며 켜짐 → 제목 → 달력에 오늘 도장 → [확인]. 지금은 🐞 디버그 메뉴에서만 연다.
+//  day = 이번 달 몇 번째 출석인지. opts.onClose = 닫힌 뒤 이어서 할 일. 화면 터치 = 남은 등장 건너뛰기
+const ATT_SCREEN_STAMP_MS = 1300;   // 달력에 도장을 내리기 시작하는 시각(style.css .att-screen 지연값: 불꽃 0.4 → 제목 1.0 → 달력 1.2)
+const ATT_SCREEN_ALL_MS = 2600;     // [확인]이 나타나는 시각
+let _attScreen = null;              // 떠 있는 화면 { close }
+function attendShowScreen(day, opts) {
+  if (_attScreen) return;
+  opts = opts || {};
+  const el = document.createElement('section');
+  el.className = 'att-screen';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-modal', 'true');
+  let cells = '';
+  for (let d = 1; d <= ATTENDANCE_TOTAL_DAYS; d++) {
+    const box = ATTENDANCE_MILESTONES[d];
+    cells += '<div class="acc-cell' + (d < day ? ' acc-cell--done' : '') + (box ? ' acc-cell--milestone' : '') + (d === day ? ' acc-cell--today' : '') + '" data-day="' + d + '">'
+      + (box ? '<img src="image/gift.png" class="acc-box-icon" alt=""><span class="acc-box-count">' + box + '</span>' : '<span class="acc-day-num">' + d + '</span>')
+      + (d < day ? '<span class="acc-stamp"><i data-lucide="guitar"></i></span>' : '')
+      + '</div>';
+  }
+  el.innerHTML =
+      '<div class="att-screen-main">'
+    +   '<img src="image/boost_fire.png" alt="" class="att-screen-fire">'
+    +   '<div class="att-screen-title">오늘 연습 완료!</div>'
+    +   '<div class="att-screen-sub">기타는 재능보다 꾸준함이에요.<br>오래 치는 사람이 결국 잘 치게 돼요.</div>'
+    + '</div>'
+    + '<div class="attend-cal-grid dm-cal att-screen-cal">' + cells + '</div>'
+    + '<button type="button" class="cd-btn cd-btn--brand att-screen-btn">확인</button>';
+  document.body.appendChild(el);
+  if (typeof lucide !== 'undefined') lucide.createIcons();
+  const grid = el.querySelector('.att-screen-cal');
+  const today = grid.querySelector('[data-day="' + day + '"]');
+  grid.scrollLeft = today.offsetLeft - grid.offsetLeft - grid.clientWidth / 2 + today.offsetWidth / 2;   // 오늘 칸을 가운데
+
+  const timers = [];
+  let stamped = false, sounded = false, allInAt = 0, closed = false;
+  const sound = () => { if (!sounded) { sounded = true; _playSfx('stamp.mp3'); } };
+  const stamp = () => {
+    if (stamped) return;
+    stamped = true;
+    today.classList.add('acc-cell--done', 'acc-cell--animate');
+    today.insertAdjacentHTML('beforeend', '<span class="acc-stamp"><i data-lucide="guitar"></i></span>');
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+    timers.push(setTimeout(sound, STAMP_IMPACT_OFFSET_MS));
+  };
+  const allIn = () => { if (!allInAt) { allInAt = performance.now(); el.classList.add('att-screen--ready'); } };
+  const skip = () => {   // 남은 등장을 바로 끝냄
+    timers.forEach(clearTimeout);
+    stamp();
+    timers.forEach(clearTimeout);
+    sound();
+    el.getAnimations({ subtree: true }).forEach(a => { try { a.finish(); } catch (_) {} });
+    allIn();
+  };
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    timers.forEach(clearTimeout);
+    window.removeEventListener('pagehide', close);
+    el.remove();
+    _attScreen = null;
+  };
+  timers.push(setTimeout(stamp, ATT_SCREEN_STAMP_MS), setTimeout(allIn, ATT_SCREEN_ALL_MS));
+  window.addEventListener('pagehide', close);
+  el.addEventListener('click', e => {
+    if (closed) return;
+    if (!allInAt) { skip(); return; }
+    if (!e.target.closest('.att-screen-btn') || performance.now() - allInAt < 300) return;   // 건너뛰기 터치 직후의 두 번째 터치는 무시
+    close();
+    if (opts.onClose) opts.onClose();
+  });
+  _attScreen = { close };
+}
+
 // ⚠ DEV ONLY — 디버그 빌드(APP_VERSION에 '_dev')에서만 뜨는 플로팅 디버그 칩. 출시 때 _dev 접미어를 떼면 코드가 남아 있어도 자동으로 안 뜸.
 //   - 피크 추가(+3 / 가득 30): 모든 계정(로그인 서버 grant_peak_ad RPC / 비로그인 로컬) — _peakGrantByAd 재사용
 //   - 초기화 3종: 관리자 계정 전용(안전잠금 — 다른 실유저 계정으로 로그인된 채 실수로 눌러 그 사람 데이터를 건드리는 사고 방지)
@@ -2349,6 +2423,8 @@ function _sharedInitDebugChip() {
     `<button data-action="quest-toast">퀘스트 알림 미리보기</button>` +
     `<button data-action="boost-intro">부스트 시작 화면 보기</button>` +
     `<button data-action="boost-end">부스트 종료 화면 보기</button>` +
+    `<button data-action="att-screen">출석 화면 보기</button>` +
+    `<button data-action="att-screen-box">출석 화면 보기 (상자 받는 날)</button>` +
     `<button data-action="journey-reset">여정 노드 초기화 (dev)</button>` +
     (admin
       ? `<button data-action="reset-mission">↺ 데일리미션 초기화</button>` +
@@ -2470,6 +2546,14 @@ function _sharedInitDebugChip() {
       const fn = action === 'boost-intro' ? window.jnyShowBoostIntro : window.jnyShowBoostEnd;
       if (typeof fn !== 'function') { alert('홈 화면에서 눌러 주세요.'); return; }
       fn({ force: true, trigger: 'debug' });
+      return;
+    }
+    if (action === 'att-screen' || action === 'att-screen-box') { // 출석 화면 시안 — 서버·출석 기록과 무관
+      closePanel();
+      const box = action === 'att-screen-box';
+      attendShowScreen(box ? 10 : 9, {
+        onClose: box ? () => showPeakReveal(null, { icon: 'gift', labelText: '+' + _attReward(10) + ' 상자', buttonText: '닫기', onButton: closePeakReveal }) : null,
+      });
       return;
     }
     if (action === 'journey-reset') { // 여정 노드 진행 0으로(dev 빌드 전용, journey.js jnyDevResetNodes) — 지도 연출 확인용
