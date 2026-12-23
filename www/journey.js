@@ -1021,6 +1021,9 @@ const JNY_SEEN_KEY = 'jnySeen:' + JNY_COURSE_KIND;
 //  지도를 터치하면 남은 연출을 한 번에 끝냄(노드가 많아도 기다리지 않게). 학습 부스트 안내 화면이 떠 있으면 닫힌 뒤에 시작(안 보이는 동안 지나가지 않게).
 //  다시 그려지면(renderJourney) 진행 중인 연출은 토큰으로 무시.
 const JNY_FILL_OVERLAP_MS = 80;   // 한 노드가 차오르기 시작한 뒤 다음 노드로 스크롤을 시작하기까지 — 노드당 간격 = 스크롤 + 이 값 + 안정 대기(약 0.4~0.5초)로 채움(0.65초)이 끝나기 전에 다음 노드가 이어 차오름(맞물림)
+// 2026-12-24 사용자 지정: 여러 개를 하나씩 채우면 너무 김(다시 로그인하면 35개에 13초) → 이 수 이상이면 멈추지 않고 한 번에 훑으며 차오름. 몇 개든 채움까지 약 1.5초
+const JNY_SWEEP_FROM = 4;    // 이 수부터 한 번에 훑기(3개까지는 노드마다)
+const JNY_SWEEP_MS = 900;    // 훑는 시간(마지막 노드가 차오르는 0.65초가 뒤에 붙음)
 let _jnyNewsTok = 0;
 let _jnyNewsPlaying = false;   // 채움·열림 연출이 도는 동안 — 이때 지도를 다시 그리면 진행 중인 연출이 끊기고 남은 노드가 한꺼번에 채워져 보이므로 renderJourney가 미뤘다가 끝난 뒤 한 번 그림
 let _jnyRenderPending = false;
@@ -1076,14 +1079,36 @@ function jnyShowNews() {
   const onTouch = function () { finishAll(); };
   const sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
   const alive = function () { return !finished && tok === _jnyNewsTok; };
+  // 첫 노드 자리에서 마지막 노드 자리까지 한 번에 미끄러지며, 지나간 만큼 채움(스크롤과 채움이 같은 진행률을 씀)
+  const sweep = function () {
+    return new Promise(function (res) {
+      const last = nodeAt(fills[fills.length - 1]);
+      if (!body || !last) { fills.forEach(fillOne); res(); return; }
+      const from = body.scrollTop;
+      jnyScrollToNode(last, true);
+      const to = body.scrollTop;
+      body.scrollTop = from;
+      const t0 = performance.now();
+      let n = 0;
+      (function tick() {
+        if (!alive()) { res(); return; }   // 터치로 건너뛰었거나 다시 그려짐 — 스크롤을 더 건드리지 않음
+        const t = Math.min(1, (performance.now() - t0) / JNY_SWEEP_MS), e = t < 0.5 ? 2 * t * t : 1 - Math.pow(2 - 2 * t, 2) / 2;
+        body.scrollTop = from + (to - from) * e;
+        while (n < Math.ceil(e * fills.length)) fillOne(fills[n++]);
+        if (t < 1) requestAnimationFrame(tick); else res();
+      })();
+    });
+  };
   const run = async function () {
     if (tok !== _jnyNewsTok) return;   // 기다리는 사이 다시 그려짐 — 새로 그린 쪽이 다시 연출(본 기록을 아직 안 남겨서 같은 노드로)
     saveSeen();   // 연출을 실제로 시작할 때 기록(기다리는 사이 다시 그려지거나 떠나도 다음에 다시 보여 줌)
     _jnyNewsPlaying = true;
     if (body) body.addEventListener('pointerdown', onTouch, { once: true, capture: true });
     try {
-      // 클리어한 순서대로 한 노드씩: 그 노드로 스크롤(도착을 기다림) → 채움 시작 → 채움이 끝나기 전에 다음 노드로 이어감
-      for (let i = 0; i < fills.length; i++) {
+      // 클리어한 순서대로 한 노드씩: 그 노드로 스크롤(도착을 기다림) → 채움 시작 → 채움이 끝나기 전에 다음 노드로 이어감. 많으면 한 번에 훑음
+      const many = fills.length >= JNY_SWEEP_FROM;
+      if (many) await sweep();
+      for (let i = 0; !many && i < fills.length; i++) {
         if (!alive()) return;
         const el = nodeAt(fills[i]);
         if (el) { jnyScrollToNode(el); await jnyScrollSettled(body, 1200); }
