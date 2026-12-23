@@ -2314,19 +2314,21 @@ function attStreak(dates, today) {
   const now = attDayNum(today);
   return { day: run(days, now), week: run(weeks, Math.floor((now + 4) / 7)), best: best };
 }
-// 달력 한 칸. rec = 그날 출석 기록({reward}) 또는 없음
-function attCalCell(date, rec, today) {
-  const cls = 'acal-day' + (rec ? ' on' : '') + (rec && rec.reward > 0 ? ' gift' : '') + (date === today ? ' now' : '') + (date > today ? ' fut' : '');
-  const num = Number(date.slice(8));
-  return '<button type="button" class="' + cls + '" data-date="' + date + '"><i>'
-    + (rec && rec.reward > 0 ? '<img src="image/gift.png" alt="' + num + '">' : num) + '</i></button>';
+// 달력 한 칸. recs = { 날짜: 출석 기록({reward}) }. 출석한 날 = 금색 기타 도장(상자 받은 날은 상자), 같은 줄에서 이어진 날은 띠로 이음
+// 넣은 뒤 lucide.createIcons() 를 불러야 도장 그림이 나옴
+function attCellMark(rec) { return rec.reward > 0 ? '<img src="image/gift.png" alt="">' : '<b data-lucide="guitar"></b>'; }
+function attCalCell(date, recs, today) {
+  const rec = recs[date], num = Number(date.slice(8)), wd = attWeekdayOf(date);
+  const cls = 'acal-day' + (rec ? ' on' : '') + (rec && rec.reward > 0 ? ' gift' : '') + (date === today ? ' now' : '') + (date > today ? ' fut' : '')
+    + (rec && wd > 0 && recs[attDateAdd(date, -1)] ? ' ln-l' : '') + (rec && wd < 6 && recs[attDateAdd(date, 1)] ? ' ln-r' : '');
+  return '<button type="button" class="' + cls + '" data-date="' + date + '" aria-label="' + num + '"><i>' + (rec ? attCellMark(rec) : num) + '</i></button>';
 }
 
-// ── 출석 화면(2026-12-23 디자인 확정) — 흰 화면: 회색 불꽃이 커지며 켜짐 → 문구 → 이번 주 7일 → 오늘 원이 채워지며 도장 소리 → [확인].
+// ── 출석 화면(2026-12-23 디자인 확정) — 흰 화면: 회색 불꽃이 커지며 켜짐 → 문구 → 이번 주 7일 → 오늘 칸에 도장이 찍히며 소리 → [확인].
 //  opts.data = 서버 답({date, days, reward, already}). 아직 없으면 불꽃·문구만 먼저 돌고, 답이 오면(attendScreenData) 7일을 그림.
 //  opts.onClose(reward) = 닫힌 뒤 이어서 할 일. 화면 터치 = 남은 등장 건너뛰기
 const ATT_SCREEN_FILL_AT_MS = 2900;   // 오늘 원이 채워지는 시각(style.css .att-screen 지연값: 불꽃 0.4~1.1 → 제목 1.5 → 아랫줄 1.9 → 7일 2.4)
-const ATT_SCREEN_SOUND_OFFSET_MS = 200;   // 원이 내려앉는 순간(acal-pop 0.35초)
+const ATT_SCREEN_SOUND_OFFSET_MS = 280;   // 도장이 닿는 순간(style.css acalPop 0.4초의 70%)
 const ATT_SCREEN_READY_AFTER_MS = 900;    // 원이 채워진 뒤 [확인]이 나타나기까지
 let _attScreen = null;              // 떠 있는 화면 { id, setData, back }
 function attendShowScreen(opts) {
@@ -2358,7 +2360,11 @@ function attendShowScreen(opts) {
     if (stamped || !todayCell) return;
     stamped = true;
     todayCell.classList.add('on', 'pop');
-    if (todayRec.reward > 0) { todayCell.classList.add('gift'); todayCell.querySelector('i').innerHTML = '<img src="image/gift.png" alt="">'; }
+    if (todayRec.reward > 0) todayCell.classList.add('gift');
+    todayCell.querySelector('i').innerHTML = attCellMark(todayRec);
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+    const before = todayCell.previousElementSibling;   // 어제도 출석했으면 띠로 이음
+    if (before && before.classList.contains('on')) { before.classList.add('ln-r'); todayCell.classList.add('ln-l'); }
     later(sound, ATT_SCREEN_SOUND_OFFSET_MS);
   };
   const draw = d => {   // 이번 주 7일 — 새로 찍는 날은 오늘 칸을 비워 두고, 이미 출석한 날이면 찍힌 모습 그대로
@@ -2369,8 +2375,9 @@ function attendShowScreen(opts) {
     if (fresh) delete recs[d.date]; else recs[d.date] = todayRec;
     const start = attDateAdd(d.date, -attWeekdayOf(d.date));
     let html = ATT_WEEKDAYS.map(w => '<span class="acal-w">' + w + '</span>').join('');
-    for (let k = 0; k < 7; k++) { const date = attDateAdd(start, k); html += attCalCell(date, recs[date], d.date); }
+    for (let k = 0; k < 7; k++) { const date = attDateAdd(start, k); html += attCalCell(date, recs, d.date); }
     grid.innerHTML = html;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
     todayCell = fresh ? grid.querySelector('[data-date="' + d.date + '"]') : null;
   };
   const setData = d => {

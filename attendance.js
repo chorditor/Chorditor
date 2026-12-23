@@ -69,12 +69,12 @@ function renderAttendanceCalendar() {
   if (!grid) return;
   const today = _kstToday(), now = today.slice(0, 7), month = _attViewMonth || now;
   const recs = {};
-  ((_attInfo && _attInfo.days) || []).forEach(x => { recs[x.day] = x; });
+  ((_attInfo && _attInfo.days) || []).forEach(x => { if (x.day.slice(0, 7) === month) recs[x.day] = x; });   // 이 달 것만 — 띠가 안 보이는 옆 달로 이어지지 않게
   const first = month + '-01';
   const count = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 0)).getUTCDate();
   let html = ATT_WEEKDAYS.map(w => '<span class="acal-w">' + w + '</span>').join('') + '<span></span>'.repeat(attWeekdayOf(first));
-  for (let k = 0; k < count; k++) { const date = attDateAdd(first, k); html += attCalCell(date, recs[date], today); }
-  if (grid._html !== html) { grid._html = html; grid.innerHTML = html; }
+  for (let k = 0; k < count; k++) { const date = attDateAdd(first, k); html += attCalCell(date, recs, today); }
+  if (grid._html !== html) { grid._html = html; grid.innerHTML = html; if (typeof lucide !== 'undefined') lucide.createIcons(); }
   if (_attPop) { grid.querySelector('[data-date="' + _attPop + '"]')?.classList.add('pop'); _attPop = null; }
   _attSet('attendance-month', Number(month.slice(5, 7)) + '월');
   const oldest = _attDates().reduce((m, d) => (d < m ? d : m), today).slice(0, 7);
@@ -137,7 +137,7 @@ function attCloseMakeup() {
   document.querySelector('#attendance-cal-grid .pick')?.classList.remove('pick');
 }
 
-// 성공하면 그 날짜에 원이 채워지며 도장 소리. 상자 획득 팝업은 shared.js makeupAttendance()가 자체 딜레이로 띄운다.
+// 성공하면 그 날짜에 도장이 찍히며 소리. 상자 획득 팝업은 shared.js makeupAttendance()가 자체 딜레이로 띄운다.
 // 정규출석과 별개라 성공해도 _attDoneToday는 안 바꾼다.
 async function attConfirmMakeup() {
   const date = _attPick;
@@ -159,7 +159,7 @@ async function attConfirmMakeup() {
     }
     _attPop = date;
     _attRenderAll();
-    if (typeof _playSfx === 'function') setTimeout(() => _playSfx('stamp.mp3'), 200);
+    if (typeof _playSfx === 'function') setTimeout(() => _playSfx('stamp.mp3'), ATT_SCREEN_SOUND_OFFSET_MS);
   } finally {
     _attBusyEnd();
   }

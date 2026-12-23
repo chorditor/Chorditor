@@ -12,6 +12,8 @@
   --text-muted: #a09b95;
   --accent: #e03c31;
   --peak: #FFD15C;        /* 피크 노란색을 연하게 — 오늘 출석 완료 */
+  --gold: #D9A21B;        /* 출석 도장 테두리 */
+  --gold-deep: #C48A0A;   /* 출석 도장 그림 */
   --peak-soft: #FFEBB0;   /* 더 옅게 — 출석한 날 */
   --brand: #1a1a1a; /* 브랜드컬러(로고 차콜블랙) — CTA 버튼 블루→브랜드 전환 작업용, 페이지별 순차 적용 */
   --blue: #4f7cff;
@@ -6631,20 +6633,27 @@ canvas {
 .att-info small { font-size: var(--font-label-lg); }
 .att-rec-row small { font-size: var(--font-label-sm); }
 
-/* 출석 달력 칸(출석 페이지·완료 직전 화면 공용) — 출석한 날 = 피크 노란색 원, 오늘 = 연한 회색 원 → 출석하면 조금 진한 노란색 */
+/* 출석 달력 칸(출석 페이지·완료 직전 화면 공용) — 출석한 날 = 금색 기타 도장, 이어진 날은 띠, 오늘(출석 전) = 연한 회색 원 */
 .acal-grid { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: var(--space-1); }
 .acal-w { text-align: center; font: var(--type-label-sm); color: var(--text-secondary); padding-block: var(--space-2); }
-.acal-day { height: 44px; display: grid; place-items: center; border: 0; background: none; padding: 0; font: var(--type-label-lg); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
-.acal-day i { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; font-style: normal; }
+.acal-day { --d: 36px; position: relative; height: 44px; display: grid; place-items: center; border: 0; background: none; padding: 0; font: var(--type-label-lg); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.acal-day i { position: relative; width: var(--d); height: var(--d); box-sizing: border-box; border-radius: 50%; display: grid; place-items: center; font-style: normal; }
+.acal-day svg { width: 56%; height: 56%; }
+/* 이어진 날을 잇는 띠 — 줄의 처음·끝은 둥글게 */
+.acal-day.ln-l::before, .acal-day.ln-r::before { content: ""; position: absolute; top: calc(50% - var(--d) / 2); height: var(--d); left: calc(50% - var(--d) / 2); right: calc(50% - var(--d) / 2); border-radius: calc(var(--d) / 2); background: var(--peak-soft); }
+.acal-day.ln-l::before { left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+.acal-day.ln-r::before { right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .acal-day img { width: 32px; height: 32px; object-fit: contain; }
-.acal-day.on i { background: var(--peak-soft); color: var(--brand); font-weight: var(--weight-semibold); }
+.acal-day.on i { transform: rotate(-12deg); background: #FFF6DC; border: 2px solid var(--gold); color: var(--gold-deep); }   /* 금색 기타 도장 — 손으로 찍은 듯 살짝 기울임 */
 .acal-day.now i { background: var(--gray-light); color: var(--brand); font-weight: var(--weight-semibold); }   /* 오늘(출석 전) */
-.acal-day.now.on i { background: var(--peak); color: var(--brand); }   /* 오늘 출석 완료 — 지난 날보다 조금 진한 노란색 */
-.acal-day.on.gift i { background: none; }   /* 노란 상자가 노란 원에 묻혀서 상자만 */
+.acal-day.now.on i { background: var(--peak); color: #7A5200; }   /* 오늘 찍은 도장 — 지난 날보다 진하게 */
+.acal-day.on.gift i { background: none; border: 0; transform: none; }   /* 상자 받은 날은 상자만 */
 .acal-day.fut { color: var(--text-muted); }
 .acal-day.pick i { background: var(--peak); color: var(--brand); font-weight: var(--weight-semibold); }
-.acal-day.pop i { animation: acalPop 0.35s cubic-bezier(0.34, 1.5, 0.64, 1) both; }
-@keyframes acalPop { from { transform: scale(1.7); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.acal-day.pop i { animation: acalPop 0.4s cubic-bezier(0.7, 0, 0.84, 0) both; }   /* 위에서 내려와 찍힘 */
+.acal-day.pop.ln-l::before { animation: acalLink 0.3s ease-out 0.28s both; }
+@keyframes acalPop { 0% { scale: 2.4; opacity: 0; } 70% { scale: 0.92; opacity: 1; } 100% { scale: 1; opacity: 1; } }
+@keyframes acalLink { from { opacity: 0; } to { opacity: 1; } }
 
 /* 큰 태블릿부터: 같은 한 줄 구성을 키움(좌우 분할 안 함) */
 @media (min-width: 769px) and (min-height: 600px) {
@@ -6657,8 +6666,7 @@ canvas {
   .att-cal { margin-top: var(--space-12); }
   .att-month h2, .att-rec h2 { font: var(--type-title-lg); }
   .acal-w { font: var(--type-label-lg); }
-  .acal-day { height: 64px; font: var(--type-title-sm); font-weight: var(--weight-regular); }
-  .acal-day i { width: 52px; height: 52px; }
+  .acal-day { --d: 52px; height: 64px; font: var(--type-title-sm); font-weight: var(--weight-regular); }
   .acal-day img { width: 46px; height: 46px; }
 }
 }
