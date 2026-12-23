@@ -855,7 +855,7 @@ function jnyMoneyPick() {
 }
 function jnyTrainBannersHtml(W, CX, A, G) {
   let html = '';
-  (JNY_TRAIN_BANNERS[JNY_COURSE_KIND] || []).concat(JNY_PRACTICE_CARDS[JNY_COURSE_KIND] || []).forEach(function (bn) {
+  (JNY_TRAIN_BANNERS[JNY_COURSE_KIND] || []).concat((JNY_PRACTICE_ON && JNY_PRACTICE_CARDS[JNY_COURSE_KIND]) || []).forEach(function (bn) {
     if (bn.money) bn = Object.assign({}, bn, jnyMoneyPick());
     const d = bn.practice ? (bn.x ? JNY_XVIEW : JNY_VIEW).list.findIndex(function (n) { return n.id === bn.node; }) : bn.at - 1;
     if (d < 0 || (!bn.practice && !JNY_COURSE[d])) return;

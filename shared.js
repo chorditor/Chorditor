@@ -1982,6 +1982,8 @@ async function _jnyChalSyncRun() {
 // ── 여정 반복 연습(2026-12-23) — 지도 카드와 연습 화면(journey-lessons/practice.js)이 같은 조건을 씀 ──
 //  node = 이 노드를 마치면 카드가 열림. parts = 화면 안에서 고르는 것마다의 조건 노드.
 //  추가 학습에서 node를 마친 유저(다른 여정 내용을 배움)는 parts 전부 열림 — 예: 솔로 유저의 작은 별은 코드를 이미 다 배워 세 키 모두
+//  JNY_PRACTICE_ON = 기능 전체 스위치. 1.5.3은 꺼 둠(다듬은 뒤 출시, 사용자 확정 2026-12-23) — 지도 카드도 연습 화면도 안 보임. 켜면 그대로 돌아옴
+const JNY_PRACTICE_ON = false;
 const JNY_PRACTICES = {
   star:  { node: 'little-star', parts: { A: 'little-star', G: 'cg-chords', C: 'f-chord' } },
   songs: { node: 'waltz-68', parts: {} },
@@ -1992,7 +1994,7 @@ const JNY_PRACTICES = {
 };
 function jnyPracticeOpen(id, course) {
   const P = JNY_PRACTICES[id];
-  if (!P || (course !== 'comping' && course !== 'soloing')) return null;
+  if (!JNY_PRACTICE_ON || !P || (course !== 'comping' && course !== 'soloing')) return null;
   const done = function (view, nodeId) { const i = view.list.findIndex(function (x) { return x.id === nodeId; }); return i >= 0 && view.unitDone(i); };
   const main = jnyCourseView(course), extra = jnyCourseView((course === 'comping' ? 'soloing' : 'comping') + JNY_EXTRA_SUFFIX);
   const viaExtra = done(extra, P.node), all = jnyDev();
