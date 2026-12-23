@@ -816,6 +816,25 @@ const JNY_TRAIN_BANNERS = {
   ],
 };
 const JNY_TRAIN_BANNER_MAX_W = 168;
+// 반복 연습 카드(2026-12-23) — 같은 자리 규칙, node = 옆에 둘 노드 id(x: 추가 학습 구역의 노드). 열림 조건 = shared.js jnyPracticeOpen(연습 화면과 같음)
+const JNY_PRACTICE_CARDS = {
+  comping: [
+    { practice: 'star', node: 'little-star', title: '작은 별' },
+    { practice: 'songs', node: 'waltz-68', title: '노래 연습' },
+    { practice: 'penta', node: 'pentatonic-g', title: '펜타 연습' },
+    { practice: 'penta-rhythm', node: 'penta-rhythm', title: '펜타 리듬', x: true },
+    { practice: 'chroma-rhythm', node: 'chromatic-rhythm', title: '크로메틱 리듬', x: true },
+  ],
+  soloing: [
+    { practice: 'chroma', node: 'tab-chromatic', title: '크로메틱' },
+    { practice: 'penta', node: 'pentatonic-g', title: '펜타 연습' },
+    { practice: 'penta-rhythm', node: 'penta-rhythm', title: '펜타 리듬' },
+    { practice: 'chroma-rhythm', node: 'chromatic-rhythm', title: '크로메틱 리듬' },
+    { practice: 'star', node: 'little-star', title: '작은 별', x: true },
+    { practice: 'songs', node: 'waltz-68', title: '노래 연습', x: true },
+  ],
+};
+const JNY_RETURN_CARD_KEY = 'jnyReturnCard';   // 연습에서 돌아온 지도가 그 카드 자리로 가게(한 번)
 // 머니코드 진행(노드 11 '머니코드와 칼립소주법'에서 배운 3가지 × 배운 키 C·G) — 코드반주 훈련 연습 화면(chordplay-practice.html)으로 바로.
 //  고른 값은 세션(sessionStorage — 앱·탭을 새로 열 때까지) 동안 유지, 새 세션이면 다시 랜덤
 const JNY_MONEY_PROGS = [
@@ -836,18 +855,19 @@ function jnyMoneyPick() {
 }
 function jnyTrainBannersHtml(W, CX, A, G) {
   let html = '';
-  (JNY_TRAIN_BANNERS[JNY_COURSE_KIND] || []).forEach(function (bn) {
+  (JNY_TRAIN_BANNERS[JNY_COURSE_KIND] || []).concat(JNY_PRACTICE_CARDS[JNY_COURSE_KIND] || []).forEach(function (bn) {
     if (bn.money) bn = Object.assign({}, bn, jnyMoneyPick());
-    const d = bn.at - 1;
-    if (!JNY_COURSE[d]) return;
+    const d = bn.practice ? (bn.x ? JNY_XVIEW : JNY_VIEW).list.findIndex(function (n) { return n.id === bn.node; }) : bn.at - 1;
+    if (d < 0 || (!bn.practice && !JNY_COURSE[d])) return;
+    const waveAt = function (p) { return Math.sin(Math.PI * (jnyNodeY(p) - JNY_Y0) / (JNY_N * JNY_S)); };   // 추가 학습 노드는 머리 칸만큼 내려가 있어 y로 계산
     let best = -1, bestAbs = -1;
     JNY_FLAT.forEach(function (it, p) {
-      if (it.type === 'box' || it.x || it.d !== d) return;
-      const a = Math.abs(Math.sin(Math.PI * p / JNY_N));
+      if (it.type === 'box' || !!it.x !== !!bn.x || it.d !== d) return;
+      const a = Math.abs(waveAt(p));
       if (a > bestAbs) { bestAbs = a; best = p; }
     });
     if (best < 0) return;
-    const sin = Math.sin(Math.PI * best / JNY_N);
+    const sin = waveAt(best);
     const curveX = CX + A * sin;
     const reach = 2.5 * G + 34 + 12;   // 곡선 바깥 줄(퍼짐 2.5×G) + 노드 반폭 34 + 여유 12
     // 곡선이 오른쪽에 있으면 왼쪽 [0, curveX − reach], 왼쪽에 있으면 오른쪽 [curveX + reach, W]
@@ -856,10 +876,12 @@ function jnyTrainBannersHtml(W, CX, A, G) {
     if (free < 120) return;   // 너무 좁으면 생략(작은 화면 대비)
     const bw = Math.min(JNY_TRAIN_BANNER_MAX_W, free - 8);
     const left = lo + (free - bw) / 2;
-    const y = JNY_Y0 + best * JNY_S;
-    const open = jnyUnitDone(bn.after - 1);
+    const y = jnyNodeY(best);
+    const pr = bn.practice ? jnyPracticeOpen(bn.practice, JNY_COURSE_KIND) : null;
+    const open = bn.practice ? !!(pr && pr.open) : jnyUnitDone(bn.after - 1);
+    if (bn.practice) bn = Object.assign({ detail: '반복 연습', url: 'journey-lesson.html?course=' + JNY_COURSE_KIND + '&practice=' + bn.practice }, bn);
     html += '<button type="button" class="journey-train-banner cd-card' + (open ? '' : ' is-locked') + '" style="left:' + left.toFixed(1) + 'px;top:' + y + 'px;width:' + bw.toFixed(1) + 'px"'
-      + ' data-url="' + bn.url + '" onclick="jnyOpenTraining(this)">'
+      + ' data-url="' + bn.url + '"' + (bn.practice ? ' data-practice="' + bn.practice + '"' : '') + ' onclick="jnyOpenTraining(this)">'
       + '<span class="jtb-title">' + bn.title + '</span>'
       + (bn.detail ? '<span class="jtb-detail">' + bn.detail + '</span>' : '')
       + '</button>';
@@ -871,6 +893,7 @@ function jnyOpenTraining(btn) {
   jnyTrack('journey_train_banner_tapped', { training_url: (btn.dataset.url || '').split('?')[0], locked: btn.classList.contains('is-locked') });
   if (btn.classList.contains('is-locked')) return;   // 해금 전엔 반응 없음
   const url = btn.dataset.url;
+  if (btn.dataset.practice) { try { sessionStorage.setItem(JNY_RETURN_CARD_KEY, btn.dataset.practice); } catch (e) {} }
   const shell = document.querySelector('.app-shell');
   if (shell) shell.classList.add('project-exit');
   setTimeout(() => { location.href = url; }, 260);
@@ -1098,6 +1121,10 @@ function jnyFocusIfExpired() {
   const nodesEl = document.getElementById('journey-nodes');
   if (!_jnyEntering || !nodesEl || !nodesEl.parentElement.clientWidth) return;   // 숨은 홈 탭(폭 0)은 건너뜀 — 보일 때 home.js가 다시 그림
   _jnyEntering = false;
+  let back = null;
+  try { back = sessionStorage.getItem(JNY_RETURN_CARD_KEY); if (back) sessionStorage.removeItem(JNY_RETURN_CARD_KEY); } catch (e) {}
+  const card = back && nodesEl.querySelector('.journey-train-banner[data-practice="' + back + '"]');
+  if (card) { jnyHomeTouch(); jnyScrollToNode(card, true); return; }
   const expired = !_jnyHomeLast || Date.now() - _jnyHomeLast > JNY_HOME_SESSION_MS;
   jnyHomeTouch();
   if (!expired) return;
