@@ -25918,13 +25918,13 @@ svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }
 }
 .jcs-course[data-open="0"] { cursor: default; }
 .jcs-course[data-open="0"]:active .jcs-art { transform: none; }
-/* 진행 상태 줄(여정 구조 개편 2026-12-17) — [진행 중|완료] 진행도 N%. 이름 바로 아래 한 줄 */
-.jcs-status { display: flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: 20px; }
-.jcs-status:empty { display: none; }
-.jcs-tag { padding: 0 var(--space-2); border-radius: 999px; background: var(--blue-light); color: var(--blue); font: var(--type-caption); font-weight: 600; line-height: 20px; white-space: nowrap; }
-.jcs-tag--done { background: var(--pastel-green); color: var(--icon-green); }
-.jcs-pct { font: var(--type-caption); color: var(--text-muted); white-space: nowrap; }
+/* 상태(그림 위 '완료') / 진행도(이름 아래 숫자만 크게) — 알약 라벨 없이 글자 크기와 색으로만(사용자 지정 2026-12-24).
+   지금 여정 = 파란 숫자, 반대편 여정 = 진행도가 있어도 회색으로 비활성(.is-idle, 누르면 바꿀 수는 있음). 상태 자리는 비어도 남겨 둠 — 두 그림 높이가 같게 */
+.jcs-state { height: 1.2em; margin-bottom: var(--space-2); font: var(--type-title-lg); font-weight: 700; letter-spacing: var(--tracking-base); color: var(--text-primary); white-space: nowrap; }   /* 20~24px — 100%인 여정의 '완료' */
+.jcs-pct { position: relative; display: flex; justify-content: center; height: 52px; color: var(--text-muted); }
+.jcs-pct.is-now { color: var(--blue); }
 /* 지금 여정을 100% 마쳐 막힌 반대편 여정 — 흐리게(다른 여정 내용은 지도 끝의 추가 노드로) */
+.jcs-course.is-idle { filter: grayscale(1); opacity: 0.45; }
 .jcs-course.is-off { opacity: 0.35; }
 /* 준비 중 연출 — 두 코스를 공통으로 블러 처리하고 가운데에 자물쇠 + 안내.
    블러는 backdrop-filter가 아니라 코스 버튼 자신의 filter로 건다: backdrop-filter는 단계를 넘기는 페이드·이동이 끝나는 순간 뒤늦게 적용돼 튀었다(코스와 같이 그려지지 않음) */

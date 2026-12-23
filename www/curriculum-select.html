@@ -31,16 +31,18 @@
         <!-- 좌: 코드반주(통기타) / 우: 솔로잉(일렉기타). 로티 + 바닥 그림자(도형) + 커리큘럼 이름(작은 라벨 한 줄) -->
         <div class="jcs-courses" id="jcs-courses">
           <button type="button" class="jcs-course" id="jcs-course-comping" data-kind="comping" onpointerup="jcsPick('comping')">
+            <span class="jcs-state" id="jcs-state-comping"></span>
             <span class="jcs-art" id="jcs-art-comping"></span>
             <span class="jcs-shadow"></span>
             <span class="jcs-name" id="jcs-name-comping"></span>
-            <span class="jcs-status" id="jcs-status-comping"></span>
+            <span class="jcs-pct" id="jcs-pct-comping"></span>
           </button>
           <button type="button" class="jcs-course" id="jcs-course-soloing" data-kind="soloing" onpointerup="jcsPick('soloing')">
+            <span class="jcs-state" id="jcs-state-soloing"></span>
             <span class="jcs-art" id="jcs-art-soloing"></span>
             <span class="jcs-shadow"></span>
             <span class="jcs-name" id="jcs-name-soloing"></span>
-            <span class="jcs-status" id="jcs-status-soloing"></span>
+            <span class="jcs-pct" id="jcs-pct-soloing"></span>
           </button>
           <!-- 준비 중인 단계: 두 코스 전체를 흐리게 덮고 가운데에 자물쇠 + 안내(JS가 .is-soon 토글) -->
           <div class="jcs-soon" aria-live="polite">
@@ -78,6 +80,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js"></script>
   <script src="analytics-sdk.js"></script>
   <script src="shared.js"></script>
+  <script src="journey-numbers.js"></script>
   <script src="curriculum-select.js"></script>
 </body>
 </html>

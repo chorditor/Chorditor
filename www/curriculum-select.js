@@ -19,7 +19,7 @@ const JCS_STAGES = PERSONA_STAGES.map((key, i) => ({
 
 // ── 여정 1개 고정(여정 구조 개편 2026-12-17, 사용자 확정) ──
 //  지금 여정 = 고른 여정(getCurrentCurriculum, 고른 적 없으면 없음). 진행도는 홈 지도와 같은 계산(shared.js jnyCourseView — 클리어 노드 수 / 전체).
-//  · 지금 여정에 '진행 중', 100%인 여정에 '완료' / 지금 여정이 100%면 반대편 여정은 비활성(다른 여정 내용은 100% 뒤 추가 노드로)
+//  · 지금 여정은 파란 진행도 숫자·반대편은 회색 비활성, 100%인 여정에 '완료' / 지금 여정이 100%면 반대편 여정은 비활성(다른 여정 내용은 100% 뒤 추가 노드로)
 //  · 다른 여정을 고르면 바로 바꾸지 않고 브레이크 모달 — 기록은 여정마다 남고 돌아오면 이어서
 //  진행 기록은 아직 단계 구분이 없음(언박싱 여정만 있음) → 진행도·라벨은 기록이 있는 단계(JNY_COURSES = 언박싱)에서만 보임
 function _jcsMain() { return hasChosenJourney() ? getCurrentCurriculum() : null; }
@@ -40,6 +40,8 @@ const JCS_ART = {
   comping: { path: 'lottie/course_comping.json', fallback: 'image/course_comping.svg', fallbackClass: '' },
   soloing: { path: 'lottie/course_soloing.json', fallback: 'image/course_soloing.svg', fallbackClass: '' },
 };
+
+const JCS_PCT_PX = 52;   // 진행도 숫자 크기 — 숫자 높이는 약 58%(30px)
 
 let _jcsIdx = 0;
 let _jcsAnims = [];
@@ -100,14 +102,16 @@ function _jcsRender() {
     el.setAttribute('aria-disabled', can ? 'false' : 'true'); // 닫힌 단계·비활성 여정은 앱 공용 탭 효과음도 건너뛴다
     el.classList.toggle('is-off', st.open && off);             // 지금 여정을 끝내 막힌 반대편 여정 — 흐리게
     document.getElementById('jcs-name-' + kind).textContent = st.names[kind]; // 닫힌 단계도 이름은 보인다(흐리게 — CSS data-open=0)
-    // 진행 상태 줄: [진행 중|완료] 진행도 N%
-    const status = document.getElementById('jcs-status-' + kind);
-    if (!status) return;
-    if (!st.open || !hasRec) { status.innerHTML = ''; return; }
-    const pct = _jcsPct(kind);
-    const tag = pct >= 100 ? '<span class="jcs-tag jcs-tag--done">완료</span>'
-      : main && main.stage === st.key && main.kind === kind ? '<span class="jcs-tag">진행 중</span>' : '';
-    status.innerHTML = tag + '<span class="jcs-pct">진행도 ' + pct + '%</span>';
+    // 그림 위 = 상태(진행 중|완료), 이름 아래 = 진행도 숫자만 크게(여정 노드와 같은 숫자 모양)
+    const show = st.open && hasRec, pct = show ? _jcsPct(kind) : 0;
+    const now = !!main && main.stage === st.key && main.kind === kind;
+    const state = document.getElementById('jcs-state-' + kind);
+    state.textContent = show && pct >= 100 ? '완료' : '';
+    const num = document.getElementById('jcs-pct-' + kind);
+    num.innerHTML = show ? jnyNumSvg(pct + '%', JCS_PCT_PX) : '';
+    if (show) { num.setAttribute('role', 'img'); num.setAttribute('aria-label', '진행도 ' + pct + '%'); } else num.removeAttribute('aria-label');
+    num.classList.toggle('is-now', now);
+    el.classList.toggle('is-idle', st.open && !!main && main.stage === st.key && !now);
   });
   document.getElementById('jcs-courses').classList.toggle('is-soon', !st.open);
   // 막힌 단계 안내: 여정이 아직 없음 / 여정은 있지만 승급 전
