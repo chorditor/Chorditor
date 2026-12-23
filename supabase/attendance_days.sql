@@ -91,7 +91,8 @@ begin
   if not found then return jsonb_build_object('ok', false, 'reason', 'no_row'); end if;
   if r.att_req_id = p_id then return r.att_req_result; end if;   -- 다시 온 요청
 
-  v_date  := case when p_day = v_today - 1 then p_day else v_today end;
+  -- 늦게 도착한 출석은 7일 전까지 끝낸 날로(2026-12-24). 날짜는 기기가 알려 주므로 그보다 오래됐거나 미래면 오늘
+  v_date  := case when p_day between v_today - 7 and v_today - 1 then p_day else v_today end;
   v_month := extract(year from v_date)::integer * 100 + extract(month from v_date)::integer;
   v_day    := r.att_day;
   v_makeup := r.att_makeup_left;

@@ -23,6 +23,7 @@
 |---|---|---|
 | 화면의 옛 피크 숫자를 보고 사용을 시도할 수 있음 | 서버가 지금 값으로 다시 판단 | [화면은 안내, 결정은 서버](backend/server-decides.md) |
 | 미션을 끝냈는데 출석 도장이 빠지고 "0개만 더 완료하면"이라고 나옴 | 답을 받은 뒤 완료로 기록, 재시도와 멱등성 | [답을 받기 전에 완료로 적음](backend/marked-done-before-answer.md) |
+| 끊긴 채 노드를 끝내고 이틀 뒤 켜면 그날 출석이 사라짐 | 보낼 편지함과 보관 기한, 기록과 화면의 분리 | [못 보낸 기록을 기한이 지났다고 버림](backend/unsent-record-expired.md) |
 | 기존 유저가 온보딩 화면에서 못 나감 | 스키마 호환성(옛 앱과 새 DB가 같이 산다) | [컬럼을 지워 옛 앱 유저가 온보딩에 갇힘](backend/drop-column-old-app.md) |
 | 테이블은 잠겨 있는데 그 테이블로 만든 뷰는 누구나 조회 가능 | 인가(화면이 아니라 DB에서 막기) | [뷰가 행 권한 검사를 우회](backend/view-bypasses-access-rule.md) |
 | 재설치 뒤 훈련 시간이 0으로 초기화됨 | 병합(큰 값 유지), 단일 진실 공급원 | [기기 값이 서버 누적 통계를 덮음](backend/stats-overwritten-by-device.md) |
