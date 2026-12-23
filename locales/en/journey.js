@@ -990,6 +990,7 @@ I18N.add('en', {
     [/^메이저 스케일 ([CAGED])폼을$/, 'the major scale {1} form'],
     [/^메이저 스케일 ([CAGED])폼에서$/, 'In the major scale {1} form,'],
     [/^펜타토닉 ([CAGED])폼을$/, 'the pentatonic {1} form'],
+    [/^펜타토닉 ([CAGED])폼에서$/, 'In the pentatonic {1} form,'],
     [/^패턴(\d)을$/, 'pattern {1}'],
     [/^([CAGED])폼을 (6|1)번줄부터$/, m => 'Play the ' + m[1] + ' form from string ' + m[2]],
     [/^(해머링|풀링오프|슬라이드)(으로|로) (올라가며|내려오며)$/, m => ({ 해머링: 'with hammer-ons', 풀링오프: 'with pull-offs', 슬라이드: 'with slides' })[m[1]] + (m[3] === '올라가며' ? ', going up' : ', coming down')],
