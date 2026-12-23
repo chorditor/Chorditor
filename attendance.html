@@ -37,9 +37,7 @@
         <section class="att-hero">
           <img src="image/boost_fire.png" alt="" class="att-fire att-fire--off" id="att-fire">
           <h2 class="att-streak" id="att-streak">&nbsp;</h2>
-          <p class="att-weeks" id="att-weeks">&nbsp;</p>
-          <p class="att-status" id="attendance-status"></p>
-          <p class="att-howto" id="att-howto" hidden><span>여정 노드 1개, 퀴즈 1회, 코드반주 5분 중 하나</span><br><span>코드반주</span> <b id="att-play-time"></b></p>
+          <p class="att-status" id="attendance-status" hidden></p>   <!-- 연결 실패 때만 -->
         </section>
 
         <!-- 달력: 빠진 지난 날을 누르면 보충출석 -->
@@ -50,8 +48,6 @@
             <button type="button" id="att-next" onclick="attMoveMonth(1)" aria-label="다음 달" disabled><i data-lucide="chevron-right"></i></button>
           </div>
           <div class="acal-grid" id="attendance-cal-grid"></div>
-          <div class="att-line"><span id="att-count"></span><span id="att-next-box"></span></div>
-          <div class="att-line"><span id="att-makeup"></span><span id="att-makeup-hint"></span></div>
         </section>
 
         <!-- 내 기록 -->
@@ -62,6 +58,18 @@
             <div><img src="image/guitar.png" alt=""><b id="att-rec-time">–</b><span>연습 시간</span></div>
             <div><img src="image/badge.png" alt=""><b id="att-rec-nodes">–</b><span>끝낸 여정 노드</span></div>
           </div>
+        </section>
+
+        <!-- 글로 된 정보는 전부 맨 아래에 -->
+        <section class="att-info">
+          <dl>
+            <div><dt>주간 연속</dt><dd id="att-weeks">–</dd></div>
+            <div><dt>이번 달 출석</dt><dd id="att-count">–</dd></div>
+            <div><dt>다음 상자까지</dt><dd id="att-next-box">–</dd></div>
+            <div><dt>남은 보충출석</dt><dd id="att-makeup">–</dd></div>
+          </dl>
+          <p>여정 노드 1개, 퀴즈 1회, 코드반주 5분 중 하나를 끝내면 출석이에요.</p>
+          <p>달력에서 빠진 날을 누르면 보충출석으로 채울 수 있어요.</p>
         </section>
       </section>
 

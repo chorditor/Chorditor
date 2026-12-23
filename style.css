@@ -6605,24 +6605,24 @@ canvas {
 .att-fire { display: block; height: 112px; width: auto; margin: 0 auto var(--space-3); }
 .att-fire--off { filter: grayscale(1); opacity: 0.4; }
 .att-streak { margin: 0; font: var(--type-headline); letter-spacing: var(--tracking-base); color: var(--text-primary); }
-.att-weeks { margin: var(--space-1) 0 0; font: var(--type-title-sm); font-weight: var(--weight-regular); letter-spacing: var(--tracking-base); color: var(--text-primary); }
-.att-status, .att-howto { margin: var(--space-3) 0 0; font: var(--type-label-lg); line-height: var(--leading-normal); letter-spacing: var(--tracking-base); color: var(--text-secondary); }
-.att-howto { margin-top: 0; }
-.att-howto b { font-weight: var(--weight-semibold); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.att-status { margin: var(--space-2) 0 0; font: var(--type-label-lg); line-height: var(--leading-normal); letter-spacing: var(--tracking-base); color: var(--text-secondary); }
 .att-cal { margin-top: var(--space-8); }
-.att-month { display: flex; align-items: center; justify-content: space-between; margin-inline: -10px; }
+.att-month { display: flex; align-items: center; justify-content: center; }   /* 화살표는 월 글자 바로 옆 */
 .att-month h2, .att-rec h2 { margin: 0; font: var(--type-title); letter-spacing: var(--tracking-base); color: var(--text-primary); }
 .att-month button { width: 44px; height: 44px; border: 0; background: none; padding: 0; display: grid; place-items: center; color: var(--text-primary); }
 .att-month button:disabled { color: var(--border); }
 .att-month svg { width: 24px; height: 24px; }
-.att-line { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); margin-top: var(--space-4); font: var(--type-body); letter-spacing: var(--tracking-base); color: var(--text-primary); word-break: keep-all; }
-.att-line + .att-line { margin-top: var(--space-3); }
-.att-line span:last-child { text-align: right; font: var(--type-label-lg); color: var(--text-secondary); }
 .att-rec { margin-top: var(--space-10); }
 .att-rec-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-2); margin-top: var(--space-4); text-align: center; word-break: keep-all; }
 .att-rec-row img { display: block; width: 48px; height: 48px; object-fit: contain; margin: 0 auto var(--space-3); }
 .att-rec-row b { display: block; font: var(--type-title); letter-spacing: var(--tracking-base); color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .att-rec-row span { display: block; margin-top: var(--space-1); font: var(--type-label-sm); letter-spacing: var(--tracking-base); color: var(--text-secondary); }
+
+.att-info { margin-top: var(--space-10); font: var(--type-body-sm); letter-spacing: var(--tracking-base); color: var(--text-secondary); word-break: keep-all; }
+.att-info dl { margin: 0 0 var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
+.att-info dl div { display: flex; justify-content: space-between; gap: var(--space-3); }
+.att-info dd { margin: 0; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.att-info p { margin: var(--space-1) 0 0; }
 
 /* 출석 달력 칸(출석 페이지·완료 직전 화면 공용) — 출석한 날 = 브랜드색을 옅게 깐 개별 원, 오늘 = 진한 원/테두리 */
 .acal-grid { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: var(--space-1); }
@@ -6643,15 +6643,14 @@ canvas {
   #attendance-page .cd-body { max-width: 640px; }
   .att-fire { height: 152px; }
   .att-streak { font-size: var(--font-display); }
-  .att-weeks { font: var(--type-title); font-weight: var(--weight-regular); }
-  .att-status, .att-howto { font: var(--type-body); }
+  .att-status, .att-info { font: var(--type-body); }
   .att-cal { margin-top: var(--space-12); }
   .att-month h2, .att-rec h2 { font: var(--type-title-lg); }
   .acal-w { font: var(--type-label-lg); }
   .acal-day { height: 64px; font: var(--type-title-sm); font-weight: var(--weight-regular); }
   .acal-day i { width: 52px; height: 52px; }
   .acal-day img { width: 42px; height: 42px; }
-  .att-line { font: var(--type-title-sm); font-weight: var(--weight-regular); }
+}
 }
 
 /* ── 미션 세션 공용 셸(mission-session.html) — attendance-page와 동일한

@@ -19,16 +19,6 @@ function closeAttendancePage() {
   }
 }
 
-// ── 출석 방법 아래 코드반주 진행 시간 ────────────────────────
-function _attFmtSec(sec) {
-  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
-  return m + ':' + (s < 10 ? '0' : '') + s;
-}
-function renderPlayProgress() {
-  const el = document.getElementById('att-play-time');
-  if (el) el.textContent = _attFmtSec(Math.min(attendPlaySec(), ATT_PLAY_GOAL_SEC)) + ' / ' + _attFmtSec(ATT_PLAY_GOAL_SEC);
-}
-
 // ── 출석 달력 (실제 DB값 — shared.js loadAttendanceState()/_attState 기준) ──
 // 도장은 콘텐츠를 끝낸 시점에 shared.js attendReport()가 이미 찍었다. 여기는 조회 전용(보충출석만 여기서 찍음).
 let _attDoneToday = false;
@@ -45,19 +35,13 @@ let _attPop = null;           // 다음 그리기에서 도장 연출을 할 날
 const _attSet = (id, text) => { const el = document.getElementById(id); if (el && el.textContent !== text) el.textContent = text; };   // 같으면 안 건드림
 function _attDates() { return ((_attInfo && _attInfo.days) || []).map(x => x.day); }
 
-// 불꽃·연속 일·연속 주·오늘 상태
+// 불꽃·연속 일. 오늘 출석했는지는 글 대신 불꽃 색과 달력의 오늘 칸이 보여 줌
 function renderAttendanceHero() {
-  const today = _kstToday();
-  const s = _attInfo ? attStreak(_attDates(), today) : null;
   document.getElementById('att-fire')?.classList.toggle('att-fire--off', !_attDoneToday);
-  _attSet('att-streak', s ? s.day + '일 연속' : '–');
-  _attSet('att-weeks', !s ? '' : s.week > 0 ? s.week + '주째 이어서 하고 있어요' : '이번 주부터 시작해 볼까요?');
-  const pend = !_attDoneToday && attendLoad().pend.length;
-  const failed = !_attInfo && _attLoadFailed;
-  _attSet('attendance-status', (pend || failed) ? '연결을 확인한 뒤 다시 시도해 주세요'   // 콘텐츠는 끝냈는데 서버에 못 찍음
-    : _attDoneToday ? '오늘 출석 완료!' : _attInfo ? '오늘 하나만 끝내면 돼요' : '');
-  const howto = document.getElementById('att-howto');
-  if (howto) howto.hidden = _attDoneToday || !_attInfo;
+  _attSet('att-streak', _attInfo ? attStreak(_attDates(), _kstToday()).day + '일 연속' : '–');
+  const offline = (!_attDoneToday && attendLoad().pend.length) || (!_attInfo && _attLoadFailed);   // 콘텐츠는 끝냈는데 서버에 못 찍음 / 조회 실패
+  const status = document.getElementById('attendance-status');
+  if (status) { status.hidden = !offline; _attSet('attendance-status', offline ? '연결을 확인한 뒤 다시 시도해 주세요' : ''); }
 }
 
 function _attMonthShift(month, n) {
@@ -92,16 +76,15 @@ function renderAttendanceCalendar() {
   if (nextBtn) nextBtn.disabled = month >= now;
 }
 
-// 달력 아래 두 줄: 이번 달 출석·다음 상자 / 보충출석
-function renderAttendanceLines() {
-  const month = _kstToday().slice(0, 7);
-  if (!_attInfo) { ['att-count', 'att-next-box', 'att-makeup', 'att-makeup-hint'].forEach(id => _attSet(id, '')); return; }
-  const n = _attDates().filter(d => d.slice(0, 7) === month).length;
-  _attSet('att-count', '이번 달 ' + n + '번 출석');
+// 맨 아래 글 정보
+function renderAttendanceInfo() {
+  if (!_attInfo) { ['att-weeks', 'att-count', 'att-next-box', 'att-makeup'].forEach(id => _attSet(id, '–')); return; }
+  const today = _kstToday(), month = today.slice(0, 7);
+  _attSet('att-weeks', attStreak(_attDates(), today).week + '주');
+  _attSet('att-count', _attDates().filter(d => d.slice(0, 7) === month).length + '번');
   const next = Object.keys(ATTENDANCE_MILESTONES).map(Number).find(d => d > _attInfo.day);
-  _attSet('att-next-box', next ? '다음 상자까지 ' + (next - _attInfo.day) + '번' : '이번 달 상자를 모두 받았어요');
-  _attSet('att-makeup', _attInfo.makeup_left > 0 ? '보충출석 ' + _attInfo.makeup_left + '번 남음' : '이번 달 보충출석을 모두 썼어요');
-  _attSet('att-makeup-hint', _attInfo.makeup_left > 0 ? '빠진 날을 눌러 채워요' : '');
+  _attSet('att-next-box', next ? (next - _attInfo.day) + '번' : '모두 받음');
+  _attSet('att-makeup', _attInfo.makeup_left + '번');
 }
 
 function _attFmtTime(min) {
@@ -184,11 +167,10 @@ function _attInfoOf(day, left, days) {
 }
 
 function _attRenderAll() {
-  renderPlayProgress();
   renderAttendanceHero();
   renderAttendanceCalendar();
-  renderAttendanceLines();
   renderAttendanceRecords();
+  renderAttendanceInfo();
 }
 
 // 화면이 지난 날 것이면 인터넷을 기다리지 않고 새 날로 그림(달이 바뀌었으면 0칸·보충 3회)
@@ -215,7 +197,6 @@ async function attSync() {
   _attLoadFailed = !!state.failed;
   if (!state.failed) _attInfo = state;
   if (state.failed && _attDrawnDay) {   // 보던 화면 유지
-    renderPlayProgress();
     renderAttendanceHero();
     return;
   }
@@ -240,7 +221,6 @@ function _attUncover() {
 function _attRefresh() {
   if (_attBusy) { _attDeferred = true; return; }
   attNewDay();
-  if (_attDrawnDay) renderPlayProgress();
   attSync();
 }
 

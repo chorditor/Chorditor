@@ -5102,7 +5102,6 @@ function attendLoad(uid) {
 }
 function _attSave(o, uid) { try { localStorage.setItem('att_state_' + (uid || _attUid()), JSON.stringify(o)); } catch (_) {} }
 function attendDoneToday() { return attendLoad().day === _kstToday(); }   // 이 기기에서 오늘 콘텐츠를 끝냈는가
-function attendPlaySec() { const p = attendLoad().play; return p && p.date === _kstToday() ? p.sec : 0; }
 
 function attendReport(kind) {
   try {
