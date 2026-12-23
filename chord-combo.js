@@ -1146,7 +1146,7 @@ function _comboV2Finish() {
   document.getElementById('combo-v2-clear-level').textContent = lv ? lv.num + ' · ' + lv.name : '';
   document.getElementById('combo-v2-clear-praise').textContent = reviewed ? '틀린 문제도 끝까지 풀어냈어요. 정말 잘했어요!' : '한 문제도 안 틀렸어요. 완벽해요!';
   const cleared = comboV2RecordClear(lv && lv.num);   // 완료 1회 기록 → 도넛 호 +1, 마지막 호면 레벨 클리어(다음 레벨 해금)
-  if (lv && typeof dailyMissionReport === 'function') dailyMissionReport('combo', lv.num);   // 일일 미션: 리하모니 화성학 레벨 완료
+  if (lv && typeof attendReport === 'function') attendReport('combo');   // 출석: 리하모니 화성학 레벨 완주
   s.logged = true;
   _comboV2Log('reharmony_level_completed', Object.assign({
     level: lv && lv.num, chapter: lv ? parseInt(lv.num, 10) || null : null,
@@ -1159,11 +1159,14 @@ function _comboV2Finish() {
   document.querySelector('#combo-v2-clear .combo-v2-clear-trophy').hidden = false;   // 건너뛰기 실패 화면에서 숨겼을 수 있음
   _comboV2ClearOn = true;
   flushPendingRefund('chord_combo');   // 클리어 — 환급을 바로 서버에 반영(클리어 화면에서 앱이 꺼져도 안 잃음)
-  const scene = _comboV2OverlayShow('combo-v2-clear');
-  if (!scene) { comboV2ExitQuiz(); return; }
-  _playSfx('reward.mp3');   // 클리어 효과음(앱 공용 보상음)
-  _comboV2SeqPlay(scene, 0, null);
-  _comboV2Confetti();
+  const show = function () {
+    const scene = _comboV2OverlayShow('combo-v2-clear');
+    if (!scene) { comboV2ExitQuiz(); return; }
+    _playSfx('reward.mp3');   // 클리어 효과음(앱 공용 보상음)
+    _comboV2SeqPlay(scene, 0, null);
+    _comboV2Confetti();
+  };
+  if (typeof attendGate === 'function') attendGate(show); else show();   // 완주 화면 직전에 출석
 }
 
 function _comboV2Confetti() {

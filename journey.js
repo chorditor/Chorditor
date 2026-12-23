@@ -566,7 +566,12 @@ function jnyBoostEndDue() {
 // 홈 진입 — 띄울 화면이 있으면 띄우고, 닫힐 때 끝나는 약속을 돌려줌(home.js _journeyGate). 끝나면(화면이 닫히거나 띄울 게 없으면) 지도 연출 시작 신호
 async function jnyBoostEntry() {
   clearTimeout(_jnyEntrySafety);
-  try { return await _jnyBoostEntryDecide(); } finally { _jnyEntryResolve(); }
+  try {
+    await _jnyBoostEntryDecide();
+    // 못 본 출석(연주 중 앱 종료·튜토리얼 중 완료)은 부스트 안내 다음에 — 공지·지도 연출은 이 함수가 끝나기를 기다림. 공유 링크로 들어온 때는 미룸
+    await window._shareLaunchCheck;
+    if (!window._shareEntryHold && typeof attendGate === 'function') await new Promise(function (res) { attendGate(res); });
+  } finally { _jnyEntryResolve(); }
 }
 async function _jnyBoostEntryDecide() {
   if (jnyBoostEndDue()) return jnyShowBoostEnd({ trigger: 'home' });

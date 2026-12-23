@@ -1034,8 +1034,12 @@
     if (typeof analytics !== 'undefined') analytics.track('journey_lecture_completed', { node_id: L.ch, course_kind: new URLSearchParams(location.search).get('course'), replay: !!(def && def.replay), extra: typeof jnyExtraPage === 'function' && jnyExtraPage() });
     if (def && !def.replay) { try { const o = JSON.parse(localStorage.getItem(jnyKey('jnyLecDone')) || '{}') || {}; if (!o[L.ch]) { o[L.ch] = Date.now(); localStorage.setItem(jnyKey('jnyLecDone'), JSON.stringify(o)); } } catch (e) {} }
     if (def && typeof def.onDone === 'function') def.onDone();   // 퀴즈 없는 노드(D11 크로메틱 리듬): 강의를 끝까지 보면 노드 완료 기록
-    if (def && typeof def.quiz === 'function') setTimeout(function () { def.quiz(); }, LEC_SLIDE_MS);
-    else goHome();
+    const next = function () {
+      if (def && typeof def.quiz === 'function') setTimeout(function () { def.quiz(); }, LEC_SLIDE_MS);
+      else goHome();
+    };
+    if (typeof attendReport === 'function') attendReport('journey');
+    if (typeof attendGate === 'function') attendGate(next); else next();   // 퀴즈·홈으로 가기 직전에 출석
   }
   let quizBack = null;   // 퀴즈 중 X·뒤로가기 처리(노드 퀴즈가 setQuizBack으로 등록, 끝나면 null)
   // 탑바 X / Android 뒤로가기(#back-btn → shared.js handleNativeBack): 강의 중이면 확인 모달(그동안 강의는 계속 진행), 아니면 바로 홈으로

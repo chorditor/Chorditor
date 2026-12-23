@@ -418,8 +418,13 @@
     refund(qz.qs.length);   // 남은 몫이 있으면 한꺼번에
     if (typeof flushPendingRefund === 'function') flushPendingRefund('journey');
     stopSound();
-    $('combo-v2-clear-title').textContent = '완주!';
     const doneText = D.done ? D.done() : '';
+    if (typeof attendReport === 'function') attendReport('journey');
+    const show = function () { showClearScene(doneText); };   // 저장을 모두 끝낸 뒤, 완주 화면 직전에 출석(shared.js attendGate)
+    if (typeof attendGate === 'function') attendGate(show); else show();
+  }
+  function showClearScene(doneText) {
+    $('combo-v2-clear-title').textContent = '완주!';
     $('combo-v2-clear-level').textContent = doneText || (D.record === false ? D.clearName : D.clearName + ' · 퀴즈 ' + qz.star);
     $('combo-v2-clear-refund').hidden = isPro() || !qz.refunded;
     $('combo-v2-clear-praise').textContent = qz.wrong.length ? '틀린 문제도 끝까지 풀어냈어요. 정말 잘했어요!' : '한 문제도 안 틀렸어요. 완벽해요!';

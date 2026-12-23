@@ -2684,7 +2684,6 @@ function checkAnswer() {
   if (scoreEl)  scoreEl.textContent  = `오답 ${nWrong}개`;
   if (detailEl) detailEl.textContent = '';
 
-  playQuizSound(nWrong === 0 ? 'correct' : 'wrong');
 
   analytics.track('scale_test_result', {
     ..._scaleBase(),
@@ -2712,6 +2711,10 @@ function checkAnswer() {
   document.getElementById('test-submit-btn')?.classList.add('is-hidden');
   document.getElementById('test-retry-btn')?.classList.add('is-visible');
   document.getElementById('test-back-btn')?.classList.add('is-visible');
+
+  // 채점 결과를 보기 직전에 출석(채점·기록은 위에서 모두 끝남) — 정답·오답 소리는 결과가 보일 때
+  const sound = () => playQuizSound(nWrong === 0 ? 'correct' : 'wrong');
+  if (typeof attendGate === 'function') attendGate(sound); else sound();
 }
 
 // ── "?" 버튼 튜토리얼 (2026-09-27 최초구현, 2026-09-27 레벨 일반화) ──────────────────
@@ -5251,7 +5254,7 @@ function _recordScaleSubmit() {
   stats.today_sessions  = (stats.today_sessions  || 0) + 1;
   stats.total_completed = (stats.total_completed || 0) + 1;
   stats.scale_completed = (stats.scale_completed || 0) + 1; // 스케일 누적완료 퀘스트 카운터
-  if (typeof dailyMissionReport === 'function' && _scaleLevel > 0) dailyMissionReport('scale', _scaleLevel);   // 일일 미션: 스케일 세션 완료
+  if (_placedNotes.size > 0 && typeof attendReport === 'function') attendReport('scale');   // 출석: 스케일 퀴즈 제출 1회(점을 1개 이상 찍었을 때)
 
   // 레벨 첫완료 퀘스트: 이 레벨 clear 기록(로컬 폴백) + 서버
   if (_scaleLevel > 0) {

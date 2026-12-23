@@ -2016,7 +2016,7 @@ function advanceQuestion() {
 // ── 세션 stats 저장 ──────────────────────────────────────────
 function saveSessionStats() {
   const levelId = _currentLevel;
-  if (typeof dailyMissionReport === 'function') dailyMissionReport('quiz', levelId);   // 일일 미션: 코드맞추기 세션 완료
+  if (typeof attendReport === 'function') attendReport('quiz');   // 출석: 코드맞추기 1회 완료
   const key     = `quiz_stats_level${levelId}`;
   const all     = loadLevelStats(levelId);
   const stats   = all[_currentMode];
@@ -2271,6 +2271,10 @@ function showResultView() {
   _quizStopEntrySound();
   _abandonSent = true; // 완주 세션 — 이후 페이지 이탈을 abandon으로 잡지 않는다
   saveSessionStats();
+  if (typeof attendGate === 'function') attendGate(_renderResultView); else _renderResultView();   // 결과 화면 직전에 출석
+}
+
+function _renderResultView() {
   if (typeof questToastCheck === 'function') questToastCheck('quiz');   // 퀘스트 완료 알림(읽기 전용, 기록 RPC가 끝난 뒤 확인)
 
   const correctResults = _results.filter(r => r.isCorrect);
