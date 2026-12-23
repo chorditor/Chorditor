@@ -1114,6 +1114,16 @@ function _peakRefundPendingSet(n) {
   try { localStorage.setItem(_PEAK_REFUND_PENDING_KEY, String(Math.max(0, n))); } catch (_) {}
 }
 
+// 보낸 환급 묶음 {id, n, source} — 보내기 전에 저장하고 답을 받으면 지움. 답을 못 받으면(화면 이동·끊김) 같은 번호로 다시 보내
+// 서버가 한 번만 반영(refund_peak_once). 묶음의 n개는 대기분에 들어 있지만 처리됐을 수 있어 퀴즈에서 쓰지 않음
+const _PEAK_REFUND_BATCH_KEY = 'chorditor_peak_refund_batch';
+function _peakRefundBatch() {
+  try { const o = JSON.parse(localStorage.getItem(_PEAK_REFUND_BATCH_KEY) || 'null'); return o && o.id && o.n > 0 ? o : null; } catch (_) { return null; }
+}
+function _peakRefundBatchSet(o) {
+  try { if (o) localStorage.setItem(_PEAK_REFUND_BATCH_KEY, JSON.stringify(o)); else localStorage.removeItem(_PEAK_REFUND_BATCH_KEY); } catch (_) {}
+}
+
 // 환급 대기분 추가 + 화면 숫자 즉시 반영. Pro는 소모가 없으니 환급도 없음(false)
 function addPendingRefund(amount) {
   if (getPlan() === 'pro') return false;
@@ -1122,18 +1132,20 @@ function addPendingRefund(amount) {
   return true;
 }
 
-// 서버(또는 DEV/비로그인 로컬)에 amount만큼 반영. 잔액 상태만 갱신하고 화면은 호출부가 그림(대기분 차감 전에 그리면 숫자가 두 번 보임).
+// 서버(또는 DEV/비로그인 로컬)에 묶음만큼 반영. 잔액 상태만 갱신하고 화면은 호출부가 그림(대기분 차감 전에 그리면 숫자가 두 번 보임).
 // true = 반영됨 / false = 반영 안 됨(로그인 상태 RPC 실패 — _peakGrantByAd와 같은 이유로 로컬 성공 처리하지 않음, 대기분을 남겨 다음에 다시 보냄)
-async function _sendPeakRefund(amount, source) {
+async function _sendPeakRefund(batch, source) {
+  const amount = batch.n;
   if (APP_VERSION.includes('_dev')) { // DEV 빌드는 소모를 안 하므로 서버·로컬 저장 없이 화면 잔액만 올림(환급 연출 확인용)
     _peakState = { ..._peakState, balance: (_peakState.balance || 0) + amount, loaded: true };
     return true;
   }
   const { token, userId } = getStoredAuth();
-  const r = await _peakRpc('refund_peak', { p_amount: amount });
+  const r = await _peakRpc('refund_peak_once', { p_id: batch.id, p_amount: amount });
   if (r && r.ok) {
     _peakState = { ..._peakState, balance: r.balance, peakbox_count: r.peakbox_count, loaded: true };
-    analytics.track('peak_refunded', { amount, balance_after: r.balance, training_type: source });
+    // amount = 서버가 실제로 준 수(환급 한도에 걸리면 requested보다 작음). 이미 반영된 묶음(duplicate)은 다시 기록하지 않음
+    if (!r.duplicate) analytics.track('peak_refunded', { amount: r.amount, requested: amount, balance_after: r.balance, training_type: source });
     return true;
   }
   if (!token || !userId) { // 비로그인 — consumePeak의 로컬 폴백과 짝
@@ -1143,7 +1155,7 @@ async function _sendPeakRefund(amount, source) {
     analytics.track('peak_refunded', { amount, balance_after: _peakState.balance, training_type: source });
     return true;
   }
-  console.warn('[Peak] refund_peak RPC 실패(로그인 상태) — 대기분 유지, 다음에 다시 전송');
+  console.warn('[Peak] refund_peak_once RPC 실패(로그인 상태) — 대기분·묶음 유지, 다음에 같은 번호로 다시 전송');
   return false;
 }
 
@@ -1151,11 +1163,16 @@ async function _sendPeakRefund(amount, source) {
 async function flushPendingRefund(source) {
   const n = _peakRefundPending();
   if (!n || _peakRefundFlushing) return;
-  if (getPlan() === 'pro') { _peakRefundPendingSet(0); renderPeakBadge(); return; } // 무료였다가 Pro가 된 경우 — 환급 불필요
+  if (getPlan() === 'pro') { _peakRefundPendingSet(0); _peakRefundBatchSet(null); renderPeakBadge(); return; } // 무료였다가 Pro가 된 경우 — 환급 불필요
   _peakRefundFlushing = true;
   _peakRefundInflight = (async () => {
     try {
-      if (await _sendPeakRefund(n, source)) _peakRefundPendingSet(_peakRefundPending() - n);
+      let batch = _peakRefundBatch();   // 답을 못 받은 묶음이 있으면 그것부터(같은 번호)
+      if (!batch) { batch = { id: _newRequestId(), n, source }; _peakRefundBatchSet(batch); }
+      if (await _sendPeakRefund(batch, batch.source || source)) {
+        _peakRefundPendingSet(_peakRefundPending() - batch.n);
+        _peakRefundBatchSet(null);
+      }
     } finally {
       _peakRefundFlushing = false;
       _peakRefundInflight = null;
@@ -1599,11 +1616,13 @@ function _localPeakSet(balance, peakbox_count) {
 }
 
 // 서버에서 피크를 받아 _peakState에 반영 — 조회는 이 함수 한 곳(화면은 부른 쪽이 그림). 받은 값을 돌려주고, 못 받으면 null.
+//  · 답을 못 받은 환급 묶음이 있으면 먼저 다시 보냄(서버엔 이미 반영됐을 수 있어 대기분까지 더하면 많게 보임)
 //  · 환급 전송 중이면 끝난 뒤에 조회(서버엔 반영됐는데 대기분을 아직 안 지워 두 번 더해 보이는 것 방지)
 //  · 기다리는 사이 다른 코드가 _peakState를 바꿨으면(객체가 달라짐: 소모·환급·상자 등) 늦게 온 값은 반영하지 않음
 //  · 로그인 상태에서 실패하면 지금 값 유지(기본값·기기값으로 바꾸지 않음). 비로그인만 기기 저장값 사용
 async function _peakFetch() {
   if (_peakRefundInflight) await _peakRefundInflight.catch(() => {});
+  else if (_peakRefundBatch()) await flushPendingRefund('chord_combo').catch(() => {});
   const before = _peakState;
   let r = await _peakRpc('get_peak_state');
   if (!r) {
@@ -1747,14 +1766,16 @@ async function consumePeak(cost, source) {
 // ── 여정 퀴즈 — 답할 때 피크 소모(2026-11-27 사용자 지정) ──
 // 부족 안내(완충 모달)는 퀴즈 화면이 "보이는 피크 수(잔액 + 환급 대기분) 0 + 아직 안 낸 문제로 가는 버튼"일 때만 띄운다.
 // 그래서 이 함수는 어떤 경우에도 모달을 띄우지 않는다(완주·오답풀이 화면 위에 부족 모달이 뜨던 버그 방지).
-//  ① 환급 대기분이 있으면 거기서 먼저 뺀다(서버 호출 없음) → "서버 잔액 = 보이는 수 − 대기분"이 유지돼 서버 차감이 거절될 일이 없다
+//  ⓪ 서버 잔액이 모자라고 답을 못 받은 환급 묶음이 있으면 그것부터 다시 보냄
+//  ① 환급 대기분(보낸 묶음은 빼고)이 있으면 거기서 먼저 뺀다(서버 호출 없음) → "서버 잔액 = 보이는 수 − 대기분"이 유지돼 서버 차감이 거절될 일이 없다
 //  ② 대기분이 없을 때만 서버에서 차감. 보이는 숫자는 응답을 기다리지 않고 바로 1 내린다(다음 버튼 판정이 늘 화면 숫자와 같게)
 //  ③ 그래도 서버가 거절하면(다른 기기에서 써서 어긋남) 모달 없이 진행하고 기록만 남긴다
 async function consumePeakInQuiz(cost, source) {
   if (getPlan() === 'pro') return true;
-  const pend = _peakRefundPending();
-  if (pend >= cost && !_peakRefundFlushing) {   // 전송 중인 대기분은 건드리지 않음(전송 성공 뒤 대기분에서 빼는 값과 엇갈림)
-    _peakRefundPendingSet(pend - cost);
+  if ((_peakState.balance || 0) < cost && _peakRefundBatch()) await (_peakRefundInflight || flushPendingRefund(source)).catch(() => {});
+  const batch = _peakRefundBatch();
+  if (_peakRefundPending() - (batch ? batch.n : 0) >= cost) {   // 보낸 묶음은 건드리지 않음(답을 받으면 대기분에서 통째로 빠짐)
+    _peakRefundPendingSet(_peakRefundPending() - cost);
     renderPeakBadge();
     analytics.track('peak_consumed', { cost, from_pending: true, balance_after: _peakState.balance + _peakRefundPending(), training_type: source });
     return true;
@@ -1927,14 +1948,14 @@ function _jnyChalRead(key) {
   return { srv: Math.max(0, Number(o.srv) || 0), pend: Array.isArray(o.pend) ? o.pend : [], news: typeof o.news === 'number' ? o.news : null };
 }
 function jnyChalCount(course) { const o = _jnyChalRead(_jnyChalKey(course)); return o.srv + o.pend.length; }
-function _jnyChalId() {
+function _newRequestId() {   // 서버가 같은 요청을 알아보는 번호(환급 묶음·챌린지 완주)
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
   return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 }
 // 완주 1번 기록 → 새 횟수. 서버 전송은 기다리지 않음(화면을 떠나면 다음에 다시 보냄)
 function jnyChalAdd(course) {
   const key = _jnyChalKey(course), o = _jnyChalRead(key), before = o.srv + o.pend.length;
-  o.pend.push({ id: _jnyChalId(), at: jnyNow() });
+  o.pend.push({ id: _newRequestId(), at: jnyNow() });
   if (o.news === null) o.news = before;
   _jnySetMap(key, o);
   jnyChalSync();
