@@ -1079,3 +1079,9 @@ I18N.add('en', {
     ['#jq-content, .n2-syl, #lec-grid .lec-note', { '도': 'Do', '레': 'Re', '미': 'Mi', '파': 'Fa', '솔': 'Sol', '라': 'La', '시': 'Ti', '도#': 'Do#', '레#': 'Re#', '미#': 'Mi#', '파#': 'Fa#', '솔#': 'Sol#', '라#': 'La#', '시#': 'Ti#', '도b': 'Dob', '레b': 'Reb', '미b': 'Mib', '파b': 'Fab', '솔b': 'Solb', '라b': 'Lab', '시b': 'Tib' }],
   ],
 });
+
+// ── 반복 연습 화면·지도 카드 (2026-12-23 추가) ── '기타'(악기)는 다른 화면의 '기타(그 밖)'와 섞이지 않게 연습 화면 안에서만(scoped)
+I18N.add('en', {
+  exact: { '노래 연습': 'Song Practice', '펜타 연습': 'Pentatonic Practice', '펜타 리듬': 'Pentatonic Rhythm', '크로메틱': 'Chromatic', '크로메틱 리듬': 'Chromatic Rhythm', '반복 연습': 'Repeat practice', '지금 코드': 'Now', '다음 코드': 'Next', '생일 축하 노래': 'Happy Birthday' },
+  scoped: [['.jpr-main', { '멜로디': 'Melody', '기타': 'Guitar', '반주': 'Backing', '시범': 'Demo', 'A키': 'Key of A', 'G키': 'Key of G', 'C키': 'Key of C' }]],
+});
