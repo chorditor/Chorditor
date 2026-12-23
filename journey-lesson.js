@@ -1252,6 +1252,7 @@
     // 동요 소리 균형(기타 출력 줄임 + 피아노 게인) — 칸이 끝나거나 이탈·건너뛰기에서 엔진이 기타 출력을 되돌림(releaseTrim). 피아노 게인은 샘플러가 새로 만들어질 때 기본값으로
     songMix: function (trim, gain) { if (fast() || typeof GuitarAudio === 'undefined') return; GuitarAudio.setOutputTrim(trim); GuitarAudio.setPianoGain(gain); L.trimmed = true; },
     leadMs: function () { return LEAD_MS; },
+    syncLead: function () { try { LEAD_MS = Math.round((AUDIO_LEAD_S + (Tone.getContext().lookAhead || 0)) * 1000); } catch (e) {} },   // 강의를 열지 않는 화면(연습)이 재생 전에 — open()과 같은 계산
     skipping: function () { return L.mode === 'group' || L.mode === 'seek'; },   // 칸 이동·칸 건너뛰기 중만(노드가 반복·입력 대기를 끝냄). 화면 터치 문구 당기기('line')는 아님 — 반주·연습 루프가 이어져야 함(2026-12-21)
     capLine: capLine,
     now: clockNow,   // 노드의 박자 루프는 performance.now() 대신 이것을 씀(문구 당기기와 같은 시계)
@@ -1263,7 +1264,8 @@
     const q = new URLSearchParams(location.search);
     const course = q.get('course');
     // 챌린지(여정 완료 뒤 전체 복습) — 일차가 없음, 강의 없이 바로 퀴즈(journey-lessons/challenge.js)
-    const file = q.get('challenge') === '1' ? (course === 'comping' || course === 'soloing' ? 'challenge' : '') : (JL_NODE_FILES[course] || {})[q.get('day')];
+    const practice = q.get('practice') && (course === 'comping' || course === 'soloing');   // 반복 연습(journey-lessons/practice.js) — 일차 없음
+    const file = practice ? 'practice' : q.get('challenge') === '1' ? (course === 'comping' || course === 'soloing' ? 'challenge' : '') : (JL_NODE_FILES[course] || {})[q.get('day')];
     if (window.lucide) lucide.createIcons();
     const shell = document.querySelector('.app-shell');
     if (shell) shell.classList.add('project-enter');

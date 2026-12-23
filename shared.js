@@ -1979,6 +1979,24 @@ async function _jnyChalSyncRun() {
   return changed;
 }
 
+// ── 여정 반복 연습(2026-12-23) — 지도 카드와 연습 화면(journey-lessons/practice.js)이 같은 조건을 씀 ──
+//  node = 이 노드를 마치면 카드가 열림. parts = 화면 안에서 고르는 것마다의 조건 노드.
+//  추가 학습에서 node를 마친 유저(다른 여정 내용을 배움)는 parts 전부 열림 — 예: 솔로 유저의 작은 별은 코드를 이미 다 배워 세 키 모두
+const JNY_PRACTICES = {
+  star:  { node: 'little-star', parts: { A: 'little-star', G: 'cg-chords', C: 'f-chord' } },
+  songs: { node: 'waltz-68', parts: {} },
+};
+function jnyPracticeOpen(id, course) {
+  const P = JNY_PRACTICES[id];
+  if (!P || (course !== 'comping' && course !== 'soloing')) return null;
+  const done = function (view, nodeId) { const i = view.list.findIndex(function (x) { return x.id === nodeId; }); return i >= 0 && view.unitDone(i); };
+  const main = jnyCourseView(course), extra = jnyCourseView((course === 'comping' ? 'soloing' : 'comping') + JNY_EXTRA_SUFFIX);
+  const viaExtra = done(extra, P.node), all = jnyDev();
+  const parts = {};
+  Object.keys(P.parts).forEach(function (k) { parts[k] = all || viaExtra || done(main, P.parts[k]); });
+  return { open: all || viaExtra || done(main, P.node), parts: parts };
+}
+
 // ── 여정 코스 노드 목록 + 진행 기록 과정별 분리(1.5.3 버그픽스, 2026-12-17) ──
 //  문제: 두 과정의 공통 노드가 진행 기록(노드 id 하나)을 같이 써서, 한 과정에서 깬 공통 노드가 다른 과정 지도에서 도착 전부터 완료로 보이고
 //  그 다음 노드가 순서를 건너뛰어 열렸음(리뷰 2026-12-15). 해결(사용자 확정):

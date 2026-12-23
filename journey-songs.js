@@ -6,6 +6,7 @@
 //     cfg = { id: 악보 요소 id, layer: 마디 터치 뒤 다시 틀어도 되는지 보는 요소 id(.is-on), chords(): 코드 표 }
 //     bday·night는 grid: 재생 위치선을 그릴 주법 칸 id(없으면 안 그림), unit: 박 위치 한 칸 ms(빠르기 바꿀 때)
 //     star는 key: 'A' | 'G' | 'C', beatMs(빠르기 바꿀 때)
+//     연습 화면용(없으면 그대로): melody()·guitar() 거짓이면 그 소리를 내지 않음 / onChord(지금 코드, 다음 코드, 마디)
 //   불러오는 순서: journey-strum.js 뒤, 노드 파일 앞
 // ───────────────────────────────────────────────────────────
 window.JnySongs = (function () {
@@ -63,6 +64,12 @@ window.JnySongs = (function () {
     }
     function mark(b) {   // 지금 박 b의 코드 칸 파랑 + 가사(부른 글자 진하게, 지금 글자 파랑)
       const slot = Math.floor(b / 2);
+      if (cfg.onChord) {
+        const cur = chordAt(b);
+        let next = cur;
+        for (let k = 1; k < BEATS && next === cur; k++) next = chordAt((b + k) % BEATS);
+        cfg.onChord(cur, next, Math.floor(b / 4));
+      }
       q('#' + cfg.id + ' .n5-ch').forEach(function (el) { el.classList.toggle('is-hot', +el.dataset.s === slot); });
       q('#' + cfg.id + ' .lec-syl').forEach(function (el) {
         const nt = NOTES[+el.dataset.i];
@@ -89,8 +96,8 @@ window.JnySongs = (function () {
         //  법칙이 아니라 이 반주의 선택: 일반적으로 코드가 바뀔 때 강박으로 전환을 확실히 하지만 때에 따라 약박·업 스트로크도 씀(D5 강의 7번 칸에서 안내)
         const strong = b % 4 === 0 || chordAt(b) !== chordAt(b - 1);
         const toNext = b % 4 === 0 && chordAt(b + 2) !== id ? 2 : 4 - b % 4;   // 다음 강박까지 박 수(코드가 바뀌는 3박째 강박 또는 다음 마디 첫 박) — 그때까지 울림
-        S.play(strong ? ['all', 'acc', toNext * ms] : ['w4', 'weak', 0], at, n, ms);
-        NOTES.forEach(function (nt) { if (nt.beat === b) J().piano(nt.midi, J().audioT0(), nt.len * ms / 1000 * 0.95); });
+        if (!cfg.guitar || cfg.guitar()) S.play(strong ? ['all', 'acc', toNext * ms] : ['w4', 'weak', 0], at, n, ms);
+        if (!cfg.melody || cfg.melody()) NOTES.forEach(function (nt) { if (nt.beat === b) J().piano(nt.midi, J().audioT0(), nt.len * ms / 1000 * 0.95); });
         later(function () { if (alive()) mark(b); }, J().leadMs());
         tickAt = J().now();
       }, ready, null, alive);
@@ -147,7 +154,14 @@ window.JnySongs = (function () {
       }
       return h + '</div>';
     }
+    function codeAt(u) { const t = ((u % TOTAL) + TOTAL) % TOTAL, m = Math.floor(t / cfg.U); return cfg.ch[m][chordAt(m, t % cfg.U)]; }
     function mark(b) {   // 박 위치 b의 코드 칸 파랑(그 코드가 울리는 동안) + 가사(부른 글자 진하게, 지금 글자 파랑). 다음 회 못갖춘마디부터는 가사를 새 회로
+      if (b >= 0 && cfg.onChord) {
+        const u = Math.floor(b), cur = codeAt(u);
+        let next = cur;
+        for (let k = 1; k < TOTAL && next === cur; k++) next = codeAt(u + k);
+        cfg.onChord(cur, next, Math.floor((u % TOTAL) / cfg.U));
+      }
       if (b >= 0) {
         const m = Math.floor(b / cfg.U), slot = m * cfg.U + chordAt(m, Math.floor(b % cfg.U));
         q('#' + cfg.id + ' .n5-ch').forEach(function (el) { el.classList.toggle('is-hot', +el.dataset.s === slot); });
@@ -160,7 +174,7 @@ window.JnySongs = (function () {
       });
     }
     function clear() { q('#' + cfg.id + ' .n5-ch, #' + cfg.id + ' .lec-syl').forEach(function (el) { el.classList.remove('is-hot', 'is-on', 'is-sung'); }); }
-    function pianoAt(b, wrap) { cfg.notes.forEach(function (nt) { nt.parts.forEach(function (pt) { if ((wrap ? (pt[1] + TOTAL) % TOTAL : pt[1]) === b) J().piano(pt[0], J().audioT0(), pt[2] * cfg.unit / 1000 * 0.95); }); }); }
+    function pianoAt(b, wrap) { if (cfg.melody && !cfg.melody()) return; cfg.notes.forEach(function (nt) { nt.parts.forEach(function (pt) { if ((wrap ? (pt[1] + TOTAL) % TOTAL : pt[1]) === b) J().piano(pt[0], J().audioT0(), pt[2] * cfg.unit / 1000 * 0.95); }); }); }
     // 재생 — D5 songLoop와 같은 구조(시계 보정·세대 번호·J().later). startBar부터, ready = 이만큼 칸을 치면 다음 문구로(재생은 계속)
     let gen = 0, tickAt = 0;
     function live() { return tickAt && J().now() - tickAt < 4 * cell; }   // 재생이 돌고 있는 칸에서만 마디 터치가 먹음
@@ -178,7 +192,7 @@ window.JnySongs = (function () {
         else {
           const ct = (startBar * BAR + t) % (TOTAL * CPU), m = Math.floor(ct / BAR), i = ct % BAR, u = Math.floor(i / CPU);
           b = ct / CPU;
-          let st = S.strokeOf(p, i, true);
+          let st = !cfg.guitar || cfg.guitar() ? S.strokeOf(p, i, true) : null;
           if (st && i % CPU === 0 && cfg.ch[m][u] !== '-' && exAcc(u)) st = ['all', 'acc', (BAR - i) * cell];   // 예외 강세(다음 마디 첫 칸까지 울림)
           S.play(st, chAt, ct, cell);
           if (i === 0 && cfg.grid) sweepLater(cfg.grid);
@@ -211,7 +225,7 @@ window.JnySongs = (function () {
     });
   }
   // 생일 축하 노래 — G키 3/4, unit = 4분음표(70bpm), 주법 D-DUDU. 7마디 셋째 박 D = 예외 강세
-  function bday(o) { return tune({ id: o.id, song: 'bday', layer: o.layer, grid: o.grid, chords: o.chords, pat: 'w6', unit: o.unit || Q70, U: 3,
+  function bday(o) { return tune({ id: o.id, song: 'bday', layer: o.layer, grid: o.grid, chords: o.chords, melody: o.melody, guitar: o.guitar, onChord: o.onChord, pat: 'w6', unit: o.unit || Q70, U: 3,
     ch: ['G - -', 'D - -', 'D - -', 'G - -', 'G - -', 'C - -', 'G - D', 'G - -'].map(function (b) { return b.split(' '); }),
     ly: ['생일 축하합니', ['다', '생일'], '축하합니', ['다', '사랑'], '하는 당', ['신의', '생일'], '축하합니', '다'],
     // [MIDI, 박 위치(1마디 첫 박 = 0, 못갖춘마디는 음수), 박 수] — G키: D4 62 · E4 64 · F#4 66 · G4 67 · A4 69 · B4 71 · C5 72 · D5 74. 반복할 땐 마지막 '다' 뒤에 다음 회 못갖춘마디가 들어가 '다'는 2박
@@ -222,7 +236,7 @@ window.JnySongs = (function () {
       [71, 18, 1], [67, 19, 1], [69, 20, .5], [69, 20.5, .5], [67, 21, 2]].map(function (n) { return { beat: n[1], len: n[2], parts: [n] }; }) }); }
   // 고요한 밤 거룩한 밤 — C키 6/8, unit = 8분음표(점4분음표 30bpm), 주법 D--UDUD--UDU(s12L). 11마디 넷째 8분음표 G는 주법상 중간 강세 칸이라 예외 강세 없음
   //  멜로디 = 보통 쓰는 C키 선율(C4 60 · D4 62 · E4 64 · F4 65 · G4 67 · A4 69 · B4 71 · C5 72 · D5 74 · E5 76 · F5 77). 한 글자에 음 둘 = 붙임줄(모·아·도·릴·다·잔)
-  function night(o) { return tune({ id: o.id, song: 'night', layer: o.layer, grid: o.grid, chords: o.chords, pat: 's12L', unit: o.unit || E30, U: 6,
+  function night(o) { return tune({ id: o.id, song: 'night', layer: o.layer, grid: o.grid, chords: o.chords, melody: o.melody, guitar: o.guitar, onChord: o.onChord, pat: 's12L', unit: o.unit || E30, U: 6,
     ch: ['C - - - - -', 'C - - - - -', 'G - - - - -', 'C - - - - -', 'F - - - - -', 'C - - - - -', 'F - - - - -', 'C - - - - -', 'G - - - - -', 'C - - - - -', 'C - - G - -', 'C - - - - -'].map(function (b) { return b.split(' '); }),
     ly: ['고요한 밤', '거룩한 밤', '어둠에', '묻힌 밤', '주의 부모', '앉아서', '감사 기도', '드릴 때', '아기 잘도 잔', '다', '아기 잘도 잔', '다'],
     notes: seqNotes([
