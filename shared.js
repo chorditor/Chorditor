@@ -4724,7 +4724,7 @@ async function advanceAttendance(onDone) {
     if (r.reward > 0) _peakState = { ..._peakState, peakbox_count: (_peakState.peakbox_count || 0) + r.reward, loaded: true };
   } else if (getStoredAuth().token) {
     // 로그인 상태에서 RPC가 실패하면 로컬에 몰래 찍지 않는다(makeupAttendance와 동일) — 찍으면 서버엔 출석이 안 남고
-    // 다음 서버 조회 때 도장이 사라진다. null을 받은 dmEnsureAttended가 '출석함' 표시를 되돌려 다음에 다시 시도한다.
+    // 다음 서버 조회 때 도장이 사라진다. null을 받은 dmEnsureAttended는 아무것도 적지 않고 다음 기회에 다시 요청한다.
     return null;
   } else {
     res = _localAdvance();   // 비로그인/dev

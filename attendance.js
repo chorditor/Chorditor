@@ -364,7 +364,7 @@ async function attSync() {
   }
 
   _attDrawnDay = _kstToday();
-  _attDoneToday = pending ? false : (state.failed ? dmLoad().attended : state.doneToday);   // 연출 전엔 아직 출석 전으로 보여줌
+  _attDoneToday = pending ? false : (state.failed ? _dmStamped(dmLoad()) : state.doneToday);   // 연출 전엔 아직 출석 전으로 보여줌
   _attRenderAll(pending ? pending.day - (pending.advanced ? 1 : 0) : (_attInfo ? _attInfo.day : null));
   _attUncover();
 
