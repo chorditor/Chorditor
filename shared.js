@@ -2423,6 +2423,7 @@ function attendBox(count, next) {
   window.addEventListener('click', block, true);
   setTimeout(() => window.removeEventListener('click', block, true), 300);
   _attBoxOpen = true;
+  try { const st = attendLoad(); st.box = 0; _attSave(st); } catch (_) {}
   showPeakboxRewardModal(count, () => { _attBoxOpen = false; next(); }, { source: 'attendance_milestone' });
 }
 function attendGate(next) {
@@ -2434,7 +2435,7 @@ function attendGate(next) {
     st = attendLoad();
     show = st.show && st.show.date === _kstToday() ? st.show : null;
     if (show) { st.show = null; _attSave(st); }
-    else if (st.box > 0) { const n = st.box; st.box = 0; _attSave(st); attendBox(n, next); return; }
+    else if (st.box > 0) { attendBox(st.box, next); return; }
     if (show) attendShowScreen({ id: show.id, data: show.data, onClose: reward => { if (reward > 0) attendBox(reward, next); else next(); } });
     else next();
   } catch (e) { console.error('출석 화면 실패:', e); next(); }
@@ -5023,6 +5024,7 @@ async function loadAttendanceState() {
   // 보충출석(2026-10-31): 일일 제한 없이 그 달 아무 때나 3회. 3회를 다 쓰면 광고를 보고 1칸씩(Pro는 광고가 없어 불가)
   const canMakeup   = !isFull && makeup > 0;
   const canMakeupAd = !isFull && makeup <= 0 && !isAdFreeUser();
+  if (isFull) attendMarkFull();
   _attState = { day, makeup_left: makeup, full: isFull, loaded: true };
   return { ..._attState, doneToday, canMakeup, canMakeupAd };
 }
@@ -5062,6 +5064,7 @@ function attendLoad(uid) {
   return Object.assign({ day: null, pend: [], show: null, box: 0, play: null }, o);
 }
 function _attSave(o, uid) { try { localStorage.setItem('att_state_' + (uid || _attUid()), JSON.stringify(o)); } catch (_) {} }
+function attendMarkFull() { const st = attendLoad(); st.full = _kstToday().slice(0, 7); _attSave(st); }   // 이번 달 25칸을 다 채움
 function attendDoneToday() { return attendLoad().day === _kstToday(); }   // 이 기기에서 오늘 콘텐츠를 끝냈는가
 function attendPlaySec() { const p = attendLoad().play; return p && p.date === _kstToday() ? p.sec : 0; }
 
@@ -5072,7 +5075,7 @@ function attendReport(kind) {
     const id = _newRequestId();
     st.day = today;
     st.pend.push({ id: id, day: today, kind: kind });
-    st.show = { id: id, date: today, data: null };
+    st.show = st.full === today.slice(0, 7) ? null : { id: id, date: today, data: null };
     _attSave(st);
     attendSend();
   } catch (_) {}
@@ -5114,9 +5117,9 @@ async function _attSendAll() {
       const data = { day: r.day, reward: r.advanced ? (r.reward || 0) : 0, advanced: !!r.advanced, already: !!r.already, stale: !!r.stale };
       const skip = !r.advanced;   // 이미 출석함·25칸·지난달 — 아직 안 띄웠으면 띄우지 않음
       if (st.show && st.show.id === req.id) st.show = skip ? null : Object.assign(st.show, { data: data });
-      else if (data.reward > 0) st.box = data.reward;   // 화면은 이미 지나감 — 상자 안내만 다음 기회에
-      const open = typeof attendScreenData === 'function' && attendScreenData(req.id, data);   // 떠 있는 화면이면 달력을 그림
-      if (open) st.box = 0;
+      if (r.full && !r.stale) st.full = req.day.slice(0, 7);
+      if (data.reward > 0) st.box = data.reward;   // 상자 안내를 띄울 때까지 저장(attendBox가 지움) — 출석 화면에서 앱을 꺼도 안 사라짐
+      if (typeof attendScreenData === 'function') attendScreenData(req.id, data);   // 떠 있는 화면이면 달력을 그림
       _attSave(st, uid);
       if (data.reward > 0) _peakState = { ..._peakState, peakbox_count: (_peakState.peakbox_count || 0) + data.reward };
       if (r.day != null) _attState = { day: r.day, makeup_left: r.makeup_left, full: !!r.full, loaded: true };
@@ -6987,6 +6990,7 @@ async function makeupAttendance(byAd) {
     res = _localMakeup(req.byAd);   // 비로그인/dev
   }
   try { localStorage.removeItem('att_mk_' + uid); } catch (_) {}   // 답을 받음
+  if (res && (res.full || res.reason === 'full')) attendMarkFull();
   if (!res || !res.ok) return res;
   _attState = { day: res.day, makeup_left: res.makeup_left, full: !!res.full, loaded: true };
   renderPeakboxBadge();
@@ -6998,7 +7002,8 @@ async function makeupAttendance(byAd) {
 // 보충출석 3회를 다 쓴 뒤: 광고를 끝까지 보면 도장 1칸을 채움(광고 단위는 옛 데일리미션 2배 보상용 mission_reward 재사용).
 // 반환은 makeupAttendance와 같은 형태 — reason: 'ad_unavailable'(웹/광고 꺼짐) / 'ad_not_rewarded'(중간 이탈·실패)
 async function makeupAttendanceByAd() {
-  if (_makeupPending()?.byAd) return makeupAttendance(true);   // 광고는 이미 봄 — 답만 못 받은 요청을 다시 보냄
+  const pending = _makeupPending();   // 답을 못 받은 요청이 있으면 광고 없이 그것부터 — 광고를 보고 옛 번호를 보내면 옛 결과만 돌아온다
+  if (pending) return makeupAttendance(pending.byAd);
   if (isAdFreeUser()) return { ok: false, reason: 'no_left' };
   if (!MS_AD_ENABLED) return { ok: false, reason: 'ad_unavailable' };
   if (!window.Capacitor?.Plugins?.AdMob) { _adUnavailableOnWeb(); return { ok: false, reason: 'ad_unavailable' }; }

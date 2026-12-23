@@ -2271,12 +2271,11 @@ function showResultView() {
   _quizStopEntrySound();
   _abandonSent = true; // 완주 세션 — 이후 페이지 이탈을 abandon으로 잡지 않는다
   saveSessionStats();
+  _trackQuizCompleted();   // 완료 기록은 출석 화면 앞에서 — 거기서 앱을 꺼도 남게
   if (typeof attendGate === 'function') attendGate(_renderResultView); else _renderResultView();   // 결과 화면 직전에 출석
 }
 
-function _renderResultView() {
-  if (typeof questToastCheck === 'function') questToastCheck('quiz');   // 퀘스트 완료 알림(읽기 전용, 기록 RPC가 끝난 뒤 확인)
-
+function _trackQuizCompleted() {
   const correctResults = _results.filter(r => r.isCorrect);
   const correctCount   = correctResults.length;
   const avgSec         = correctResults.length > 0
@@ -2292,7 +2291,13 @@ function _renderResultView() {
     is_new_record: _newRecordSpeed !== null,
     answers:       _answersPayload(),
   });
+}
 
+function _renderResultView() {
+  if (typeof questToastCheck === 'function') questToastCheck('quiz');   // 퀘스트 완료 알림(읽기 전용, 기록 RPC가 끝난 뒤 확인)
+
+  const correctResults = _results.filter(r => r.isCorrect);
+  const correctCount   = correctResults.length;
   // 상단 통계 — 레벨 자신의 실측 기준(quizByLevel). 예전엔 데일리미션 페르소나 기준
   // quiz()를 그대로 재사용해서 "레벨과 무관한 값"이 나오는 문제가 있었음(2026-09-01 분리).
   const records = _results.map(r => ({ isCorrect: r.isCorrect, timeSec: r.speedSec }));
