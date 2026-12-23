@@ -98,7 +98,7 @@
   // o = { block(고른 것) → [줄, 프렛, 음이름, 도수, 손가락] 낮은 음부터, penta: 되돌아오는 방식, sub(고른 것) 한 박 음 수(박 = BPM),
   //       board: 지판을 그림, tab: TAB을 그림, jam(고른 것) → { prog, key } | null, win(블럭) }
   function scaleView(body, sel, sel2, o) {
-    const blk = o.block(sel), sub = o.sub(sel2), cyc = RHY.cycle(blk, o.penta), jam = o.jam ? o.jam(sel) : null;
+    const blk = o.block(sel), sub = o.sub(sel2), cyc = o.oneWay ? blk : RHY.cycle(blk, o.penta), jam = o.jam ? o.jam(sel) : null;
     const win = o.win ? o.win(blk) : (function () {
       const fr = blk.map(function (n) { return n[1]; }), lo = Math.min.apply(null, fr), hi = Math.max.apply(null, fr);
       return { lo: lo - 1, cols: hi - lo + 3, minF: lo, maxF: hi, fade: true };
@@ -251,9 +251,9 @@
       choices: function () { return []; },
       bpm: function () { return { min: 40, max: 140, def: 70 }; },
       toggles: [{ key: 'demo', label: '시범' }],
-      // 한 박에 한 음(강의와 같음) — 1번줄부터 6번줄까지 줄마다 5·6·7·8
+      // 한 박에 한 음(강의와 같음) — 1번줄부터 6번줄까지 줄마다 5·6·7·8, 거꾸로 돌아오지 않고 다시 1번줄부터(사용자 지정 2026-11-24)
       build: function (body, sel) {
-        return scaleView(body, sel, null, { block: function () { return RHY.CHROMA; }, penta: false, sub: function () { return 1; }, board: true, tab: true, win: chromaWin });
+        return scaleView(body, sel, null, { block: function () { return RHY.CHROMA; }, penta: false, sub: function () { return 1; }, oneWay: true, board: true, tab: true, win: chromaWin });
       },
     },
     'chroma-rhythm': {
