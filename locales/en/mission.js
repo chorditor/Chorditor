@@ -8,6 +8,16 @@
       'Chorditor - 오늘의 미션': 'Chorditor - Daily Mission',
 
       // ── 출석 ──
+      'Chorditor - 출석': 'Chorditor - Check-in',
+      '출석': 'Check-in',
+      '오늘 연습 완료!': 'Today\'s practice, done!',
+      '기타는 재능보다 꾸준함이에요.': 'Guitar is about consistency, not talent.',
+      '오래 치는 사람이 결국 잘 치게 돼요.': 'Keep playing, and you’ll get good.',
+      '이렇게 출석해요': 'How to check in',
+      '하나만 끝내면 돼요': 'Just finish one of these',
+      '여정 노드 1개': '1 step on your journey',
+      '코드맞추기, 스케일 퀴즈, 리하모니 화성학 중 1회': '1 Chord Quiz, Scale Quiz, or Reharm Quiz',
+      '코드반주 5분': '5 min of Accompaniment',
       '꾸준히 연습해서 실력을 키워봐요!': 'Keep at it and watch your skills grow!',
       '오늘의 훈련 루틴 하러가기': "Go to today's routine",
       '오늘 훈련 결과보기': "See today's results",

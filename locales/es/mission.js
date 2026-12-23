@@ -8,6 +8,16 @@
       'Chorditor - 오늘의 미션': 'Chorditor - Reto Diario',
 
       // ── 출석 ──
+      'Chorditor - 출석': 'Chorditor - Check-in',
+      '출석': 'Check-in',
+      '오늘 연습 완료!': '¡Práctica de hoy, lista!',
+      '기타는 재능보다 꾸준함이에요.': 'En la guitarra, la constancia vale más que el talento.',
+      '오래 치는 사람이 결국 잘 치게 돼요.': 'Quien sigue tocando termina tocando bien.',
+      '이렇게 출석해요': 'Cómo hacer check-in',
+      '하나만 끝내면 돼요': 'Basta con terminar una cosa',
+      '여정 노드 1개': '1 paso de tu camino',
+      '코드맞추기, 스케일 퀴즈, 리하모니 화성학 중 1회': '1 Quiz de Acordes, de Escalas o de Reharm',
+      '코드반주 5분': '5 min de Acompañamiento',
       '꾸준히 연습해서 실력을 키워봐요!': '¡Sigue practicando y verás cómo mejoras!',
       '오늘의 훈련 루틴 하러가기': 'Ir a la rutina de hoy',
       '오늘 훈련 결과보기': 'Ver los resultados de hoy',
