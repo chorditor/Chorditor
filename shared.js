@@ -305,6 +305,7 @@ function isMobileOrTablet() {
 //   home.js / user_project.js 처럼 단계가 여러 겹인 페이지는 이 함수를 재정의한다
 //   (shared.js가 먼저 로드되므로 나중 선언이 이긴다).
 function handleNativeBack() {
+  if (typeof attendScreenBack === 'function' && attendScreenBack()) return;
   const btn = document.getElementById('back-btn');
   // getClientRects: position:fixed 버튼은 offsetParent가 null이라 판정에 못 쓴다
   if (btn && btn.getClientRects().length) {
@@ -2301,86 +2302,100 @@ window.positionFadeTop = positionFadeTop;
 // (예전엔 여기서 .top-bar에 로고+CHORDITOR 브랜드 span을, .app-shell에 좌측 사이드바 nav를 주입했음)
 function injectAppChrome() {}
 
-// ── 출석 화면(2026-12-23 디자인 확정) — 흰 화면: 회색 불꽃이 커지며 켜짐 → 제목 → 달력이 1번 칸에서 오늘 칸으로 움직임 → 도장 → [확인]. 지금은 🐞 디버그 메뉴에서만 연다.
-//  day = 이번 달 몇 번째 출석인지. opts.onClose = 닫힌 뒤 이어서 할 일. 화면 터치 = 남은 등장 건너뛰기
+// ── 출석 화면(2026-12-23 디자인 확정) — 흰 화면: 회색 불꽃이 커지며 켜짐 → 문구 → 달력이 1번 칸에서 오늘 칸으로 움직임 → 도장 → [확인].
+//  opts.data = 서버 답({day, advanced, reward}). 아직 없으면 불꽃·문구만 먼저 돌고, 답이 오면(attendScreenData) 달력을 그림.
+//  opts.onClose(reward) = 닫힌 뒤 이어서 할 일. 화면 터치 = 남은 등장 건너뛰기
 const ATT_SCREEN_SCROLL_AT_MS = 2800;   // 달력이 1번 칸에서 오늘 칸으로 움직이기 시작하는 시각(style.css .att-screen 지연값: 불꽃 0.4~1.1 → 제목 1.5 → 아랫줄 1.9 → 달력 2.4)
 const ATT_SCREEN_READY_AFTER_MS = 1300;  // 도장을 내리기 시작한 뒤 [확인]이 나타나기까지
-let _attScreen = null;              // 떠 있는 화면 { close }
-function attendShowScreen(day, opts) {
+let _attScreen = null;              // 떠 있는 화면 { id, setData, back }
+function attendShowScreen(opts) {
   if (_attScreen) return;
   opts = opts || {};
   const el = document.createElement('section');
   el.className = 'att-screen';
   el.setAttribute('role', 'dialog');
   el.setAttribute('aria-modal', 'true');
-  let cells = '';
-  for (let d = 1; d <= ATTENDANCE_TOTAL_DAYS; d++) {
-    const box = ATTENDANCE_MILESTONES[d];
-    cells += '<div class="acc-cell' + (d < day ? ' acc-cell--done' : '') + (box ? ' acc-cell--milestone' : '') + (d === day ? ' acc-cell--today' : '') + '" data-day="' + d + '">'
-      + (box ? '<img src="image/gift.png" class="acc-box-icon" alt=""><span class="acc-box-count">' + box + '</span>' : '<span class="acc-day-num">' + d + '</span>')
-      + (d < day ? '<span class="acc-stamp"><i data-lucide="guitar"></i></span>' : '')
-      + '</div>';
-  }
   el.innerHTML =
       '<div class="att-screen-main">'
     +   '<img src="image/boost_fire.png" alt="" class="att-screen-fire">'
     +   '<div class="att-screen-title">오늘 연습 완료!</div>'
     +   '<div class="att-screen-sub">기타는 재능보다 꾸준함이에요.<br>오래 치는 사람이 결국 잘 치게 돼요.</div>'
     + '</div>'
-    + '<div class="attend-cal-grid dm-cal att-screen-cal">' + cells + '</div>'
+    + '<div class="attend-cal-grid dm-cal att-screen-cal"></div>'
     + '<button type="button" class="cd-btn cd-btn--brand att-screen-btn">확인</button>';
   document.body.appendChild(el);
-  if (typeof lucide !== 'undefined') lucide.createIcons();
   const grid = el.querySelector('.att-screen-cal');
-  const today = grid.querySelector('[data-day="' + day + '"]');
-  const scrollTo = Math.max(0, Math.min(grid.scrollWidth - grid.clientWidth, today.offsetLeft - grid.offsetLeft - grid.clientWidth / 2 + today.offsetWidth / 2));   // 오늘 칸을 가운데(처음·끝 칸은 움직일 수 있는 데까지)
-  const scrollMs = scrollTo ? Math.min(1000, 500 + scrollTo * 0.6) : 0;   // 멀수록 조금 길게, 최대 1초
-  let raf = 0;
-  const scroll = () => {
+  const openedAt = performance.now();
+  const timers = [];
+  let data = null, today = null, scrollTo = 0, raf = 0;
+  let stamped = false, sounded = false, ready = false, skipped = false, skipAt = -Infinity, closed = false;
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+  const stopTimers = () => { timers.forEach(clearTimeout); timers.length = 0; cancelAnimationFrame(raf); };
+  const sound = () => { if (!sounded) { sounded = true; _playSfx('stamp.mp3'); } };
+  const allIn = () => { ready = true; el.classList.add('att-screen--ready'); };
+  const stamp = () => {
+    if (stamped || !today) return;
+    stamped = true;
+    today.classList.add('acc-cell--done', 'acc-cell--animate');
+    today.insertAdjacentHTML('beforeend', '<span class="acc-stamp"><i data-lucide="guitar"></i></span>');
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+    later(sound, STAMP_IMPACT_OFFSET_MS);
+  };
+  const draw = d => {   // 달력 그리기 — 새로 찍는 날은 오늘 칸을 비워 두고, 아니면(이미 출석·25칸) 찍힌 모습 그대로
+    let cells = '';
+    for (let n = 1; n <= ATTENDANCE_TOTAL_DAYS; n++) {
+      const box = ATTENDANCE_MILESTONES[n];
+      const done = n < d.day || (n === d.day && !d.advanced);
+      cells += '<div class="acc-cell' + (done ? ' acc-cell--done' : '') + (box ? ' acc-cell--milestone' : '') + (n === d.day ? ' acc-cell--today' : '') + '" data-day="' + n + '">'
+        + (box ? '<img src="image/gift.png" class="acc-box-icon" alt=""><span class="acc-box-count">' + box + '</span>' : '<span class="acc-day-num">' + n + '</span>')
+        + (done ? '<span class="acc-stamp"><i data-lucide="guitar"></i></span>' : '')
+        + '</div>';
+    }
+    grid.innerHTML = cells;
+    if (typeof lucide !== 'undefined') lucide.createIcons();
+    today = d.advanced ? grid.querySelector('[data-day="' + d.day + '"]') : null;
+    const at = grid.querySelector('[data-day="' + d.day + '"]');
+    scrollTo = at ? Math.max(0, Math.min(grid.scrollWidth - grid.clientWidth, at.offsetLeft - grid.offsetLeft - grid.clientWidth / 2 + at.offsetWidth / 2)) : 0;   // 그날 칸을 가운데(처음·끝 칸은 움직일 수 있는 데까지)
+  };
+  const scroll = ms => {
     const t0 = performance.now();
     const step = () => {
-      const p = Math.min(1, (performance.now() - t0) / scrollMs);
+      const p = Math.min(1, (performance.now() - t0) / ms);
       grid.scrollLeft = scrollTo * (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
       if (p < 1) raf = requestAnimationFrame(step);
     };
     raf = requestAnimationFrame(step);
   };
-
-  const timers = [];
-  let stamped = false, sounded = false, ready = false, skipAt = -Infinity, closed = false;
-  const sound = () => { if (!sounded) { sounded = true; _playSfx('stamp.mp3'); } };
-  const stamp = () => {
-    if (stamped) return;
-    stamped = true;
-    today.classList.add('acc-cell--done', 'acc-cell--animate');
-    today.insertAdjacentHTML('beforeend', '<span class="acc-stamp"><i data-lucide="guitar"></i></span>');
-    if (typeof lucide !== 'undefined') lucide.createIcons();
-    timers.push(setTimeout(sound, STAMP_IMPACT_OFFSET_MS));
+  const setData = d => {
+    if (closed || data || !d || d.stale || !d.day) return;
+    data = d;
+    draw(d);
+    const wait = Math.max(0, ATT_SCREEN_SCROLL_AT_MS - (performance.now() - openedAt));
+    if (skipped) { grid.scrollLeft = scrollTo; stamp(); return; }
+    const ms = scrollTo ? Math.min(1000, 500 + scrollTo * 0.6) : 0;   // 멀수록 조금 길게, 최대 1초
+    const stampAt = wait + Math.max(0, ms - 300);   // 도장은 0.4초 뒤부터 보이므로(style.css stamp-press) 움직임이 멈춘 직후에 내려옴
+    if (ms) later(() => scroll(ms), wait);
+    later(stamp, stampAt);
+    if (!ready) later(allIn, stampAt + ATT_SCREEN_READY_AFTER_MS);
   };
-  const allIn = () => { ready = true; el.classList.add('att-screen--ready'); };
   const skip = () => {   // 남은 등장을 바로 끝냄
-    timers.forEach(clearTimeout);
-    cancelAnimationFrame(raf);
-    grid.scrollLeft = scrollTo;
-    stamp();
-    timers.forEach(clearTimeout);
-    sound();
+    skipped = true;
+    stopTimers();
+    if (data) { grid.scrollLeft = scrollTo; stamp(); stopTimers(); if (today) sound(); }
     el.getAnimations({ subtree: true }).forEach(a => { try { a.finish(); } catch (_) {} });
     allIn();
   };
+  const onHide = () => { if (document.hidden && !closed) { sounded = true; skip(); } };   // 앱 전환 — 남은 연출·소리를 끊고 끝난 모습으로
   const close = () => {
     if (closed) return;
     closed = true;
-    timers.forEach(clearTimeout);
-    cancelAnimationFrame(raf);
-    window.removeEventListener('pagehide', close);
+    stopTimers();
+    document.removeEventListener('visibilitychange', onHide);
     el.remove();
     _attScreen = null;
+    if (opts.onClose) opts.onClose(data ? data.reward || 0 : 0);
   };
-  const stampAt = scrollMs ? ATT_SCREEN_SCROLL_AT_MS + scrollMs - 300 : ATT_SCREEN_SCROLL_AT_MS;   // 도장은 0.4초 뒤부터 보이므로(style.css stamp-press) 움직임이 멈춘 직후에 내려옴
-  if (scrollMs) timers.push(setTimeout(scroll, ATT_SCREEN_SCROLL_AT_MS));
-  timers.push(setTimeout(stamp, stampAt), setTimeout(allIn, stampAt + ATT_SCREEN_READY_AFTER_MS));
-  window.addEventListener('pagehide', close);
+  document.addEventListener('visibilitychange', onHide);
   let armed = false;   // 이 화면에서 시작한 터치만 받음 — 손을 뗄 때 여는 버튼은 그 터치의 click이 막 뜬 이 화면에 닿아 연출을 건너뛰었다
   el.addEventListener('pointerdown', () => { armed = true; });
   el.addEventListener('click', e => {
@@ -2389,9 +2404,46 @@ function attendShowScreen(day, opts) {
     if (!ready) { skipAt = performance.now(); skip(); return; }
     if (!e.target.closest('.att-screen-btn') || performance.now() - skipAt < 300) return;   // 건너뛰기 터치 직후의 두 번째 터치는 무시
     close();
-    if (opts.onClose) opts.onClose();
   });
-  _attScreen = { close };
+  _attScreen = { id: opts.id, setData: setData, back: () => { if (ready) close(); else skip(); } };
+  if (opts.data) setData(opts.data);
+  later(() => { if (!data) allIn(); }, ATT_SCREEN_SCROLL_AT_MS);   // 답이 아직이면 [확인]부터(인터넷이 끊겨도 막히지 않게)
+}
+// 늦게 온 서버 답 — 그 요청의 화면이 떠 있으면 달력을 그리고 true
+function attendScreenData(id, data) {
+  if (!_attScreen || _attScreen.id !== id) return false;
+  _attScreen.setData(data);
+  return true;
+}
+
+// 완료 화면 직전의 관문 — 보여줄 출석이 있으면 화면(→ 5일째면 상자)을 거친 뒤, 없으면 바로 next(). next는 한 번만 불림.
+let _attBoxOpen = false;
+function attendBox(count, next) {
+  const block = e => { e.stopPropagation(); e.preventDefault(); };   // [확인] 연타의 두 번째 터치가 상자 안내를 바로 닫지 않게
+  window.addEventListener('click', block, true);
+  setTimeout(() => window.removeEventListener('click', block, true), 300);
+  _attBoxOpen = true;
+  showPeakboxRewardModal(count, () => { _attBoxOpen = false; next(); }, { source: 'attendance_milestone' });
+}
+function attendGate(next) {
+  next = next || function () {};
+  if (_attScreen || _attBoxOpen) return;   // 떠 있는 동안의 두 번째 호출은 버림(연타)
+  if (window.Tutorial?.isRunning?.()) { next(); return; }   // 튜토리얼은 정해진 곳 밖의 터치를 막음 — 홈에서 보여줌
+  let st, show;
+  try {
+    st = attendLoad();
+    show = st.show && st.show.date === _kstToday() ? st.show : null;
+    if (show) { st.show = null; _attSave(st); }
+    else if (st.box > 0) { const n = st.box; st.box = 0; _attSave(st); attendBox(n, next); return; }
+    if (show) attendShowScreen({ id: show.id, data: show.data, onClose: reward => { if (reward > 0) attendBox(reward, next); else next(); } });
+    else next();
+  } catch (e) { console.error('출석 화면 실패:', e); next(); }
+}
+// Android·브라우저 뒤로가기 — 출석 화면(또는 그 상자 안내)이 떠 있으면 그것이 먼저 받음
+function attendScreenBack() {
+  if (_attScreen) { _attScreen.back(); return true; }
+  if (_attBoxOpen) { closePeakReveal(); return true; }
+  return false;
 }
 
 // ⚠ DEV ONLY — 디버그 빌드(APP_VERSION에 '_dev')에서만 뜨는 플로팅 디버그 칩. 출시 때 _dev 접미어를 떼면 코드가 남아 있어도 자동으로 안 뜸.
@@ -2570,8 +2622,9 @@ function _sharedInitDebugChip() {
     if (action === 'att-screen' || action === 'att-screen-box') { // 출석 화면 시안 — 서버·출석 기록과 무관
       closePanel();
       const box = action === 'att-screen-box';
-      attendShowScreen(box ? 10 : 9, {
-        onClose: box ? () => showPeakReveal(null, { icon: 'gift', labelText: '+' + _attReward(10) + ' 상자', buttonText: '닫기', onButton: closePeakReveal }) : null,
+      attendShowScreen({
+        data: { day: box ? 10 : 9, advanced: true, reward: box ? _attReward(10) : 0 },
+        onClose: reward => { if (reward > 0) showPeakReveal(null, { icon: 'gift', labelText: '+' + reward + ' 상자', buttonText: '닫기', onButton: closePeakReveal }); },
       });
       return;
     }
