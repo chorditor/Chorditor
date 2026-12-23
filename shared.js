@@ -1916,6 +1916,69 @@ function jnyQuizSessRemove(nodeId) {
   try { localStorage.removeItem(_jnyQuizSessKey(nodeId)); } catch (_) {}
 }
 
+// ── 챌린지 완주 횟수(2026-12-23) ──
+//  기기 기록 = jnyChal:<계정>:<여정> { srv: 서버에 있는 횟수, pend: [{ id, at }] 아직 서버 답을 못 받은 완주, news: 지도에서 아직 안 보여 준 증가의 직전 횟수 }.
+//  보이는 횟수 = srv + pend. 완주마다 고유 번호를 붙여 같은 완주를 다시 보내도 서버가 한 번만 센다. 서버 답을 받은 뒤에만 pend에서 뺀다.
+//  서버 = sync_journey_challenge(p_items [{ id, course, at }]) → { ok, counts: { comping, soloing } }. 함수가 아직 없으면 pend에 남아 있다가 생긴 뒤 올라감
+const JNY_CHAL_SEND_MAX = 100;
+function _jnyChalKey(course, uid) { return 'jnyChal:' + (uid || getStoredAuth().userId || 'guest') + ':' + course; }
+function _jnyChalRead(key) {
+  const o = _jnyMap(key);
+  return { srv: Math.max(0, Number(o.srv) || 0), pend: Array.isArray(o.pend) ? o.pend : [], news: typeof o.news === 'number' ? o.news : null };
+}
+function jnyChalCount(course) { const o = _jnyChalRead(_jnyChalKey(course)); return o.srv + o.pend.length; }
+function _jnyChalId() {
+  if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
+}
+// 완주 1번 기록 → 새 횟수. 서버 전송은 기다리지 않음(화면을 떠나면 다음에 다시 보냄)
+function jnyChalAdd(course) {
+  const key = _jnyChalKey(course), o = _jnyChalRead(key), before = o.srv + o.pend.length;
+  o.pend.push({ id: _jnyChalId(), at: jnyNow() });
+  if (o.news === null) o.news = before;
+  _jnySetMap(key, o);
+  jnyChalSync();
+  return before + 1;
+}
+// 지도 연출용 — 보여 줄 증가가 있으면 직전 횟수(없으면 null). take = 보여 줬으니 지움
+function jnyChalNews(course, take) {
+  const key = _jnyChalKey(course), o = _jnyChalRead(key), prev = o.news;
+  if (take && prev !== null) { o.news = null; _jnySetMap(key, o); }
+  return prev;
+}
+// 서버와 맞춤 → 보이는 횟수가 바뀌었으면 true. 보낼 것도 없고 챌린지가 아직 안 열렸으면(여정 미완료) 요청하지 않음
+let _jnyChalSyncing = null;
+function jnyChalSync() {
+  if (_jnyChalSyncing) return _jnyChalSyncing;
+  _jnyChalSyncing = _jnyChalSyncRun().catch(() => false).finally(() => { _jnyChalSyncing = null; });
+  return _jnyChalSyncing;
+}
+async function _jnyChalSyncRun() {
+  const uid = getStoredAuth().userId;
+  if (jnyDev() || !uid || typeof _peakRpc !== 'function') return false;
+  const items = [];
+  let open = false;
+  JNY_KINDS.forEach(function (course) {
+    _jnyChalRead(_jnyChalKey(course, uid)).pend.forEach(function (x) { if (items.length < JNY_CHAL_SEND_MAX) items.push({ id: x.id, course: course, at: x.at }); });
+    const c = jnyCourseView(course).progressCount();
+    if (c.all > 0 && c.done >= c.all) open = true;
+  });
+  if (!items.length && !open) return false;
+  const r = await _peakRpc('sync_journey_challenge', { p_items: items });
+  if (!r || !r.ok || !r.counts) return false;
+  const sent = {};
+  items.forEach(function (x) { sent[x.id] = true; });
+  let changed = false;
+  JNY_KINDS.forEach(function (course) {
+    const key = _jnyChalKey(course, uid), o = _jnyChalRead(key), before = o.srv + o.pend.length;   // 답을 기다리는 사이 늘었을 수 있어 다시 읽음
+    o.srv = Math.max(0, Number(r.counts[course]) || 0);
+    o.pend = o.pend.filter(function (x) { return !sent[x.id]; });
+    if (o.srv + o.pend.length !== before) changed = true;
+    _jnySetMap(key, o);
+  });
+  return changed;
+}
+
 // ── 여정 코스 노드 목록 + 진행 기록 과정별 분리(1.5.3 버그픽스, 2026-12-17) ──
 //  문제: 두 과정의 공통 노드가 진행 기록(노드 id 하나)을 같이 써서, 한 과정에서 깬 공통 노드가 다른 과정 지도에서 도착 전부터 완료로 보이고
 //  그 다음 노드가 순서를 건너뛰어 열렸음(리뷰 2026-12-15). 해결(사용자 확정):

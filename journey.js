@@ -55,7 +55,7 @@ function jnyDevResetNodes() {
   try {
     ['jnyStars', 'jnyLecDone', 'jnyDoneAt', 'jnyStar1At', 'jnyUnlockAt', 'jnyUnlockAtId', 'jnyBoxClaimed', 'jnyLessonHeard'].forEach(function (k) { localStorage.removeItem(k); });
     JNY_REC_KINDS.forEach(function (kind) { JNY_PROG_BASES.concat(['jnyLessonHeard']).forEach(function (b) { localStorage.removeItem(jnyKey(b, kind)); }); localStorage.removeItem('jnyMigratedIds:' + kind); });   // 1.5.3 과정별 기록(추가 노드 포함)
-    Object.keys(localStorage).forEach(function (k) { if (k.indexOf('jnyQuizSess') === 0 || k.indexOf('jnySeen:') === 0 || k.indexOf('jnyCourseDoneSeen:') === 0) localStorage.removeItem(k); });   // 여정 완료 화면도 다시 보이게
+    Object.keys(localStorage).forEach(function (k) { if (k.indexOf('jnyQuizSess') === 0 || k.indexOf('jnySeen:') === 0 || k.indexOf('jnyCourseDoneSeen:') === 0 || k.indexOf('jnyChal:') === 0) localStorage.removeItem(k); });   // 여정 완료 화면도 다시 보이게
     localStorage.setItem('jnyDevSeed', JNY_DEV_SEED);
   } catch (e) { return false; }
   if (document.getElementById('journey-nodes')) renderJourney();
@@ -226,7 +226,7 @@ function jnyMapCovered() {
 function jnyMapSig() {
   return jnyBuildFlat().map(function (it, p) {
     const st = jnyItemState(it, p);
-    return st + (jnyItemDone(it) ? '+' : '') + (st === 'timer' ? '@' + jnyOpenAt(it.d) : '');
+    return st + (jnyItemDone(it) ? '+' : '') + (st === 'timer' ? '@' + jnyOpenAt(it.d) : '') + (it.type === 'final' ? '#' + jnyChalCount(JNY_COURSE_KIND) : '');
   }).join(',');
 }
 // 보던 중에 다시 그리기 — 열려 있던 말풍선은 다시 엶(새로 클리어한 노드 연출이 시작되면 열지 않음)
@@ -308,7 +308,10 @@ function renderJourney() {
     if (it.type === 'final') {
       // 완결 노드 — 설명 노드와 같은 원판에 깃발 아이콘(lucide flag, 자물쇠와 같은 크기 .journey-lock). 잠김 = 기본 회색, 열림 = 연한 파랑 테두리. 챌린지 자리라 클리어 채색 없음
       inner = JNY_FLAG_SVG;
-      if (st === 'open') cls += ' journey-node--unlocked';
+      const n = jnyChalCount(JNY_COURSE_KIND);
+      if (n) cls += ' journey-node--clear';   // 한 번이라도 완주 = 파랑(진행도·연출 순서에는 안 들어감 — jnyItemDone은 그대로)
+      else if (st === 'open') cls += ' journey-node--unlocked';
+      if (n) html += '<div class="journey-chal-count" style="left:' + x.toFixed(1) + 'px;top:' + (y + 40) + 'px">' + n + '회 완주</div>';
     } else if (it.type === 'box') {
       // 피크상자 노드 — 피크바 상자 이미지. 7개 전 = 흑백, 받을 수 있음 = 컬러 + 반짝임, 받은 뒤 = 수령 완료(옅게)
       inner = '<img class="journey-box-img" src="image/gift.png" alt="">' + (st === 'ready' ? '<span class="journey-box-spark" aria-hidden="true"></span>' : '');
@@ -336,7 +339,7 @@ function renderJourney() {
   jnyTickStart();
   renderJourneyProgress();   // 노드 상태(열림·타이머 끝·피크 해제)가 바뀔 때마다 진행도 숫자도 같이
   jnyCourseDoneGate();   // 메인 여정을 막 마쳤으면 완료 화면(부스트 안내 뒤, 지도 연출 앞)
-  if (jnyShowNews()) _jnyEntering = false; else jnyFocusIfExpired();   // 방금 클리어한 노드로 스크롤 + 새로 열린 노드 연출(지도를 다시 보는 순간 한 번). 없으면 홈 세션이 만료됐을 때 지금 할 노드로
+  if (jnyShowNews() || jnyShowChalNews()) _jnyEntering = false; else jnyFocusIfExpired();   // 방금 클리어한 노드로 스크롤 + 새로 열린 노드 연출(지도를 다시 보는 순간 한 번). 없으면 홈 세션이 만료됐을 때 지금 할 노드로
 
   // 홈 탭의 '다른 커리큘럼 보기' 버튼(노드 영역 좌상단): 윗변을 1번 노드의 윗변에 맞춘다(스크롤 맨 위 기준 위치로 고정)
   const switchBtn = document.getElementById('journey-switch-btn');
@@ -391,6 +394,7 @@ function jnyLogHomeView() {
 //  겹쳐 부를 수 있음(답을 기다리던 중 앱을 나갔다 온 경우) — 마지막에 보낸 것의 답만 반영. 서버는 큰 단계·처음 시각을 지켜 겹쳐 보내도 결과가 같음
 let _jnySyncSeq = 0;
 async function jnySyncProgress() {
+  jnyChalSync().then(function (changed) { if (changed) jnyRedrawIfChanged(); });   // 챌린지 완주 횟수(못 보낸 완주 올리기 + 서버 횟수 받기)
   if (jnyDev() || typeof _peakRpc !== 'function') return;
   const seq = ++_jnySyncSeq;
   try {
@@ -931,7 +935,8 @@ function jnyOpenBubble(i) {
   const btn = function (label, args) { return '<button type="button" class="cd-btn cd-btn--blue journey-bubble-btn" onclick="jnyStartNode(' + args + (fi.x ? ', true' : '') + ')">' + label + '</button>'; };   // 추가 노드는 넷째 인자 true
   const lockedLec = fi.type === 'lec' && jnyItemState(fi, i) === 'locked' && !jnyDevOpen();   // 잠긴 설명 노드 — 제목은 보여 주고(어떤 내용인지 미리 파악) 버튼은 비활성 + 해금 조건
   el.innerHTML = '<div class="journey-bubble-head"><div class="journey-bubble-title">' + item.title + '</div>'
-    + (fi.type === 'quiz' ? '<div class="journey-bubble-prog"><span>퀴즈</span> ' + fi.k + '</div>' : '') + '</div>'
+    + (fi.type === 'quiz' ? '<div class="journey-bubble-prog"><span>퀴즈</span> ' + fi.k + '</div>' : '')
+    + (fin && jnyChalCount(JNY_COURSE_KIND) ? '<div class="journey-bubble-prog">' + jnyChalCount(JNY_COURSE_KIND) + '회 완주</div>' : '') + '</div>'
     + (fin
       ? (jnyFinalOpen()
         ? '<button type="button" class="cd-btn cd-btn--blue journey-bubble-btn" onclick="jnyStartChallenge()">퀴즈 풀기</button>'
@@ -1100,6 +1105,33 @@ function jnyFocusIfExpired() {
 // 홈 지도에서의 조작 = 세션 이어짐(스크롤은 거품이 안 올라와 캡처로 받음)
 document.addEventListener('scroll', function (e) { if (e.target && e.target.closest && e.target.closest('.journey-body, .journey-page .cd-body')) jnyHomeTouch(); }, true);
 document.addEventListener('pointerdown', function (e) { if (e.target.closest?.('.journey-body, .journey-page .cd-body')) jnyHomeTouch(); }, true);
+
+// 챌린지를 완주하고 지도로 돌아온 때 — 깃발 노드로 스크롤 → 횟수가 직전 값에서 새 값으로 바뀌며 라벨이 한 번 커짐(첫 완주면 원판도 파랗게 차오름).
+//  다른 기기의 완주를 받아온 경우는 news가 없어 숫자만 바뀜. 돌려주는 값 = 연출을 맡았는지(맡았으면 홈 세션 스크롤을 건너뜀)
+function jnyShowChalNews() {
+  const nodesEl = document.getElementById('journey-nodes');
+  if (!nodesEl || !nodesEl.parentElement.clientWidth) return false;
+  const prev = jnyChalNews(JNY_COURSE_KIND);
+  const node = nodesEl.querySelector('.journey-node--final'), label = nodesEl.querySelector('.journey-chal-count');
+  if (prev === null || !node || !label) return false;
+  const now = label.textContent;
+  if (prev) label.textContent = prev + '회 완주';
+  else { label.style.visibility = 'hidden'; node.classList.add('journey-node--prefill'); }
+  jnyScrollToNode(node, true);
+  jnyAfterEntry().then(async function () {
+    if (!node.isConnected) return;   // 그 사이 다시 그려짐 — 새로 그린 쪽이 다시 연출
+    jnyChalNews(JNY_COURSE_KIND, true);
+    jnyScrollToNode(node);
+    await jnyScrollSettled(node.closest('.journey-body, .journey-page .cd-body'), 1200);
+    if (!node.isConnected) return;
+    if (!prev) { node.classList.remove('journey-node--prefill'); node.classList.add('journey-node--filling'); }
+    label.textContent = now;
+    label.style.visibility = '';
+    label.classList.add('is-pop');
+  });
+  jnyHomeTouch();
+  return true;
+}
 
 // 피크상자 노드 받기 — 상자 1개(노드 늘리기 2026-11-24). 서버 RPC(계정당 키 1회 — supabase/journey_peakbox.sql) 우선, 로그인 전·DB 미감지면 기기 폴백(앱 공용 퀘스트 수령과 같은 방식)
 let _jnyClaiming = false;

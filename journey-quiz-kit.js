@@ -6,6 +6,7 @@
 //
 //   JQuizKit.start(def)
 //     def = { nodeId, clearName, make(star) → qs[], render(it, ui), title(it)?, stop()? }
+//     done() = 완주 순간 한 번 부름 — 돌려준 글자를 완주 화면의 노드 이름 자리에 씀(챌린지 완주 횟수)
 //     star = 난이도 고정(챌린지 — 여정 별과 무관) / record: false = 완주를 여정 기록(jnyStars·jnyDoneAt → 서버 동기화)에 남기지 않고 완주 화면에 퀴즈 단계도 안 씀
 //     ui  = { box, review, infoCard(head, mid, tail), cardHtml(sub, name, ask, bubble, items, big), bindChoices(answer), submit(fn), ready(on), verdict(ok, delay) }
 //       · 보기 카드: box에 cardHtml(...)을 넣고 bindChoices(정답 값) — 누르면 바로 채점(정답 초록·오답 빨강, 보기 잠김)
@@ -418,7 +419,8 @@
     if (typeof flushPendingRefund === 'function') flushPendingRefund('journey');
     stopSound();
     $('combo-v2-clear-title').textContent = '완주!';
-    $('combo-v2-clear-level').textContent = D.record === false ? D.clearName : D.clearName + ' · 퀴즈 ' + qz.star;
+    const doneText = D.done ? D.done() : '';
+    $('combo-v2-clear-level').textContent = doneText || (D.record === false ? D.clearName : D.clearName + ' · 퀴즈 ' + qz.star);
     $('combo-v2-clear-refund').hidden = isPro() || !qz.refunded;
     $('combo-v2-clear-praise').textContent = qz.wrong.length ? '틀린 문제도 끝까지 풀어냈어요. 정말 잘했어요!' : '한 문제도 안 틀렸어요. 완벽해요!';
     if (window.JourneyLesson.clearNext) window.JourneyLesson.clearNext(qz.star);   // 완주 화면 [다음 퀴즈 풀기]/[다음 강의 듣기] 표시·문구(journey-lesson.js) — 등장 순서에 들어가도록 장면을 띄우기 전에

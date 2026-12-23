@@ -990,6 +990,8 @@ I18N.add('es', {
     [/^메이저 스케일 ([CAGED])폼에서$/, 'En la forma {1} de la escala mayor,'],
     [/^펜타토닉 ([CAGED])폼을$/, 'la forma {1} pentatónica'],
     [/^펜타토닉 ([CAGED])폼에서$/, 'En la forma {1} pentatónica,'],
+    [/^(\d+)회 완주$/, m => m[1] + (m[1] === '1' ? ' vez completado' : ' veces completado')],
+    [/^챌린지 · (\d+)번째 완주$/, 'Desafío · Vez n.º {1}'],
     [/^패턴(\d)을$/, 'el patrón {1}'],
     [/^([CAGED])폼을 (6|1)번줄부터$/, m => 'Toca la forma ' + m[1] + ' desde la cuerda ' + m[2]],
     [/^(해머링|풀링오프|슬라이드)(으로|로) (올라가며|내려오며)$/, m => ({ 해머링: 'con hammer-on', 풀링오프: 'con pull-off', 슬라이드: 'con slide' })[m[1]] + (m[3] === '올라가며' ? ', subiendo' : ', bajando')],

@@ -130,6 +130,7 @@
   K.start({
     nodeId: NODE_ID, clearName: '챌린지', star: 3, record: false,
     make: make, render: render, title: title, submit: submit,
+    done: function () { return '챌린지 · ' + jnyChalAdd(SOLO ? 'soloing' : 'comping') + '번째 완주'; },
     retry: function () { if (K.api.cur().own === 'dia') DIA.retry(); else K.api.render(); },
     accept: function (o) { return o.qs.every(function (q) { return q && OWNS.indexOf(q.own) >= 0; }); },
     stop: stopSound, stopCuts: true,
