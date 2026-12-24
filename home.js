@@ -1852,6 +1852,7 @@ function _releaseShareEntryHold() {
 //                imageByLang: { en, ja, es } — 화면 캡처처럼 글자가 들어간 사진의 언어별 파일. 앱 언어에 해당 파일이 없으면 image(한국어)를 씀.
 //                shot: true — image가 앱 화면 스크린샷일 때(폭 100% + 테두리). mediaClass — mediaHtml 영역에 붙일 추가 클래스.
 //                extra는 선택 — 경로 안내/부가설명/CTA 등 그래픽 아래 들어가는 작은 보조 텍스트, 없으면 생략.
+//   groups       (선택) 업데이트 내역 양식 — 콘텐츠별 묶음 [{ title, items: [한 줄 설명, …] }]. sections 대신 씀. 본문 13px, 창을 더 길게, '다시 보지 않기' 없음(닫으면 다시 안 뜸)
 //   pastVersion    (선택) pastHighlights 그룹 위에 중앙정렬로 뜨는 소제목 (예: '1.3.4 업데이트')
 //   pastHighlights (선택) sections와 형식 동일 — 있으면 얇은 구분선 아래 "과거 업데이트 다시보기"로 이어붙임
 //   ghostBtn     (선택) {label} — 있으면 "그냥 닫기"용 보조 버튼이 primary 왼쪽에 생김
@@ -1894,11 +1895,28 @@ const APP_NOTICES = [
   {
     id: 'update_1_5_3',   // 배포 후 변경 금지
     when: () => false,   // 자동 노출 조건(기존 유저만)은 아직 연결 전 — 지금은 디버그 버튼 미리보기만
-    version: '1.5.3 업데이트',
-    sections: [
-      { title: '출석이 쉬워졌어요', desc: '여정이나 훈련을 하나만 끝내도 출석이 완료돼요.<br>빠진 날은 한 달에 3번까지 채울 수 있어요.' },
-      { title: '여정을 마쳐도 계속 배울 수 있어요', desc: '여정을 완료하면 추가 학습과 챌린지가 열려요.' },
-      { title: '마지막 노드 오류를 고쳤어요', desc: "'펜타토닉 대각 연결' 퀴즈가 진행되지 않던 문제를 해결했어요." },
+    version: '1.5.3 업데이트 안내',
+    groups: [
+      { title: '기타 여정', items: [
+        '여정을 100% 완료하면 전체 내용을 복습하는 챌린지가 열립니다. 완주 횟수도 기록되니 한계에 도전해 보세요!',
+        '여정을 100% 완료하면 반대편 여정에만 있는 내용을 추가 학습으로 배울 수 있습니다. 이에 따라 완료 후에는 여정을 바꿀 수 없습니다.',
+        '레슨 진행이 훨씬 빨라졌습니다. 화면의 빈 곳을 터치하면 다음 설명으로 넘어가고, 일시정지로 원하는 곳에서 멈출 수 있습니다.',
+        "진행도를 '열린 노드'가 아닌 '완료한 노드' 기준으로 계산합니다. 이전보다 낮게 보일 수 있습니다.",
+      ] },
+      { title: '코드 에디터', items: [
+        '파워코드와 omit 코드, 텐션 조합을 추가했습니다.',
+        '코드 사전에 파워코드를 수록했습니다.',
+      ] },
+      { title: '출석', items: [
+        '출석 조건을 완화했습니다. 여정 노드 1개, 훈련소 퀴즈 1회, 코드반주 5분 중 하나만 끝내면 출석이 완료됩니다.',
+        '출석 달력을 개편했습니다. 연습 기록을 한눈에 보고, 빠진 날을 골라 월 3회까지 보충할 수 있습니다.',
+      ] },
+      { title: '오류 수정', items: [
+        "코드반주 여정 21-1 '펜타토닉 대각 연결' 이후 진행되지 않던 문제를 해결했습니다.",
+        '로그인이 유지되지 않던 문제를 개선했습니다.',
+        '일부 iOS 기기에서 소리가 나지 않던 문제를 개선했습니다.',
+        '코드 에디터의 코드명 추천이 일부 운지에서 맞지 않던 문제를 해결했습니다.',
+      ] },
     ],
   },
 ];
@@ -1936,6 +1954,15 @@ function _renderNoticeSections(list) {
   `).join('');
 }
 
+function _renderNoticeGroups(groups) {
+  return groups.map(g => `
+    <div class="update-notice-group">
+      <div class="update-notice-group-title">${g.title}</div>
+      <ul>${g.items.map(t => `<li>${t}</li>`).join('')}</ul>
+    </div>
+  `).join('');
+}
+
 function _renderAppNotice(notice) {
   _appNoticeShowingId = notice.id;
   document.getElementById('app-notice-version').textContent = notice.version || '';
@@ -1947,8 +1974,10 @@ function _renderAppNotice(notice) {
 
   // pastHighlights: 업데이트 주기가 빨라 놓쳤을 수 있는 과거 버전 기능을 얇은 구분선 아래
   // 짧게 회고 — sections와 완전히 같은 레이아웃을 재사용
-  document.getElementById('app-notice-sections').innerHTML =
-    _renderNoticeSections(notice.sections)
+  const listEl = document.getElementById('app-notice-sections');
+  listEl.closest('.update-notice-modal').classList.toggle('update-notice-modal--notes', !!notice.groups);
+  listEl.innerHTML = notice.groups ? _renderNoticeGroups(notice.groups)
+    : _renderNoticeSections(notice.sections)
     + (notice.pastHighlights?.length
         ? '<hr class="update-notice-divider">'
           + (notice.pastVersion ? `<div class="update-notice-past-version">${notice.pastVersion}</div>` : '')
@@ -1968,6 +1997,7 @@ function _renderAppNotice(notice) {
   document.getElementById('app-notice-btns').innerHTML = ghostHtml + primaryHtml;
 
   document.getElementById('app-notice-overlay')?.classList.remove('hidden');
+  listEl.scrollTop = 0;
   if (typeof lucide !== 'undefined') lucide.createIcons(); // 섹션 그래픽에 data-lucide 아이콘(도장) 쓰는 경우 렌더
 }
 

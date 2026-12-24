@@ -10247,6 +10247,16 @@ body.onboarding-page .plan-sheet-inner { gap: 16px; }
   text-align: center;
 }
 
+/* 업데이트 내역 양식(home.js groups) — 콘텐츠별 제목 + 항목 */
+.update-notice-modal--notes { max-height: 82dvh; padding-bottom: 24px; }
+.update-notice-modal--notes .update-notice-sections { gap: var(--space-5); }
+.update-notice-modal--notes .update-notice-dismiss { display: none; }
+.update-notice-modal--notes .update-notice-btns { margin-bottom: 0; }
+.update-notice-group-title { font: var(--type-title-sm); letter-spacing: var(--tracking-base); color: var(--text-primary); }
+.update-notice-group ul { list-style: none; margin: var(--space-2) 0 0; padding: 0; }
+.update-notice-group li { position: relative; padding-left: var(--space-3); font: var(--type-body-sm); font-size: 13px; letter-spacing: var(--tracking-base); color: var(--text-secondary); word-break: keep-all; }
+.update-notice-group li + li { margin-top: var(--space-2); }
+.update-notice-group li::before { content: ''; position: absolute; left: 0; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: var(--text-muted); }
 .update-notice-btns { width: 100%; display: flex; gap: 8px; margin-bottom: 16px; flex-shrink: 0; }
 /* App Store 이동 버튼 — 크기·모서리·색은 .cd-btn(§12) 그대로, 여기선 로고+문구 한 줄 배치만 */
 .update-notice-store-btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--cd-btn-icon-gap); margin: 0 auto; white-space: nowrap; }
