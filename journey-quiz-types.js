@@ -963,7 +963,7 @@
       }
       drawDiag(wrap.querySelector('canvas'), it, null, wpx, false, it.name);
       const sel = {};   // 줄 → 찍은 자리('줄-프렛'). 한 줄에는 점 하나(다른 프렛을 누르면 옮겨 감), 같은 자리를 다시 누르면 지움 — D3 점 찍기와 같음
-      function dots() { $('n18q-dots').innerHTML = Object.keys(sel).map(function (s) { return dotHtml(it, sel[s], ''); }).join(''); }
+      function dots() { $('n18q-dots').innerHTML = Object.keys(sel).map(function (s) { return dotHtml(it, sel[s], 'is-sel'); }).join(''); }
       wrap.addEventListener('click', function (e) {
         if (ui.judged()) return;
         const p = diagPos(wrap, it, e);
@@ -1048,7 +1048,7 @@
     }   // 손가락 번호 생략(사용자 지정 2026-11-16 — 강의와 같음)
     function diagCard(chord) { return '<canvas class="n3q-cv" data-chord="' + chord + '"></canvas>'; }
     function fillDots() {
-      $('n3q-dots').innerHTML = keptHtml(cur()) + Object.keys(fillSel).map(function (s) { return dotHtml(+s, fillSel[s], ''); }).join('');
+      $('n3q-dots').innerHTML = keptHtml(cur()) + Object.keys(fillSel).map(function (s) { return dotHtml(+s, fillSel[s], 'is-sel'); }).join('');
     }
     function givenStrings(it) { const c = chords()[it.chord], o = {}; it.given.forEach(function (n) { const sp = fingerSpan(c, n); for (let s = sp[0]; s <= sp[1]; s++) if (c.fing[s] === n) o[s + 1] = true; }); (it.givenOpen || []).forEach(function (st) { o[st] = true; }); (c.entry && c.entry.openMute || []).forEach(function (m, s) { if (m === 'mute') o[s + 1] = true; });   /* 뮤트 줄(X)도 누를 수 없음(2026-12-12 사용자 지정) */ return o; }   // 바레 손가락은 덮는 줄 전부
     function fillPos(e) {
