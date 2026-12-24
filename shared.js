@@ -3931,8 +3931,12 @@ const _DEVICE_KEEP_KEYS = new Set([
   'push_off_src', 'push_choice_uid', 'push_perm_seen', 'push_pref_v2', 'push_choice_pending',
   'chorditor_anon_id', 'chorditor_session_id', 'chorditor_session_active', 'chorditor_session_appopen', 'chorditor_engaged_ms',
   'np_perf_log', 'chorditor_dbg_chip_pos', 'chorditor_combo_dev_unlock',
+  'chorditor_first_run_153',   // 이 기기에서 1.5.3을 처음 연 시각 — 업데이트 안내 대상 판정(아래)
 ]);
-const _DEVICE_KEEP_PREFIX = ['chorditor_ab_', 'CapacitorStorage.'];
+const _DEVICE_KEEP_PREFIX = ['chorditor_ab_', 'CapacitorStorage.', 'chorditor_notice_seen_'];   // 본 공지는 로그아웃해도 다시 띄우지 않음
+// 1.5.3을 처음 연 시각 — 이보다 먼저 가입한 계정만 업데이트 안내 대상(home.js). 모든 페이지가 shared.js를 먼저 불러오므로 첫 실행 때 남음
+const UPDATE_153_SINCE_KEY = 'chorditor_first_run_153';
+try { if (!localStorage.getItem(UPDATE_153_SINCE_KEY)) localStorage.setItem(UPDATE_153_SINCE_KEY, String(Date.now())); } catch (_) {}
 function _wipeAccountLocalData() {
   try {
     const rm = [];

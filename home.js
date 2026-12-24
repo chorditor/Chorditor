@@ -1869,6 +1869,15 @@ function _isIOSLaunchNoticeTarget() {
   return !/Android/i.test(navigator.userAgent || '');
 }
 
+// 1.5.3 업데이트 안내 대상 = 기존 유저: 가입 시각(로그인 세션)이 이 기기에서 1.5.3을 처음 연 시각보다 10분 넘게 앞섬
+//  (새로 설치해 가입한 유저는 처음 연 뒤에 가입하므로 빠짐. 10분 = 기기 시계와 서버 시각 차이 여유). 1.5.3에서만 — 다음 버전에 옛 안내가 뜨지 않게
+function _isUpdate153Target() {
+  if (!APP_VERSION.startsWith('1.5.3')) return false;
+  const joined = Date.parse(_readAuthSession()?.user?.created_at || '');
+  const since = Number(localStorage.getItem(UPDATE_153_SINCE_KEY)) || 0;
+  return !!joined && !!since && joined < since - 10 * 60 * 1000;
+}
+
 const APP_NOTICES = [
   {
     id: 'ios_launch_web_2026_11',   // 배포 후 변경 금지
@@ -1894,7 +1903,7 @@ const APP_NOTICES = [
   },
   {
     id: 'update_1_5_3',   // 배포 후 변경 금지
-    when: () => false,   // 자동 노출 조건(기존 유저만)은 아직 연결 전 — 지금은 디버그 버튼 미리보기만
+    when: () => _isUpdate153Target(),
     version: '1.5.3 업데이트 안내',
     groups: [
       { title: '기타 여정', items: [
