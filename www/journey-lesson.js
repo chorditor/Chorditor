@@ -890,6 +890,9 @@
       if (held()) { r.id = --L.vid; r.at = Date.now() + left; r.left = left; L.pend.set(r.id, r); }   // 당기는 사이 앱이 숨겨졌으면(멈춤 이유) 타이머를 걸지 않고 남은 시간만 — 돌아오면 thaw가 검
       else armLater(r, left);
     });
+    // 노드가 엔진 밖에서 박자를 맞춰 도는 반복(드럼 + 기타)은 당긴 만큼 어긋남 → 노드가 처음부터 다시 시작(register의 onSkipEnd, 선택). later라 멈춤(앱 전환)·칸 이동을 그대로 따름
+    const lec = LECTURES[L.ch];
+    if (lec && lec.onSkipEnd) later(lec.onSkipEnd, 0);
     if (L.trimmed) { L.trimmed = false; if (typeof GuitarAudio !== 'undefined') GuitarAudio.setOutputTrim(1); }
     const q = L.queued;   // 당기는 순간 눌린 이동(이전·다음·칸 터치) — 이제 실행
     L.queued = null;

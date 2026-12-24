@@ -83,13 +83,16 @@
       }, Math.max(0, lead + (t - now) * 1000));
     }
   }
-  let loopGen = 0;
+  let loopGen = 0, looping = null;   // looping = 지금 도는 반복 { sub, root }(화면 터치 건너뛰기 뒤 처음부터 다시 시작할 때 씀)
   function cellsIn(root) { return Array.prototype.slice.call(root.querySelectorAll('.n9s-c')); }
   // 계속 재생(§4-23) — 마디 시작 시각을 처음 시각에서 계산해 밀리지 않게, 다음 마디는 0.4초 전에 예약. 칸이 바뀌면 loopGen으로 멈춤
   function loopBars(sub, root) {
     if (J.skipping()) return;
     const gen = ++loopGen, beat = 60 / LEC_BPM, bar = 4 * beat;
-    loadDrums().then(function () {
+    looping = { sub: sub, root: root };
+    loadDrums().then(function () {   // 드럼과 기타가 둘 다 준비된 뒤 같은 기준 시각에서 시작(하드컷 직후엔 기타 샘플러를 새로 만듦 — CLAUDE.md 0-7)
+      return typeof GuitarAudio !== 'undefined' && GuitarAudio.ready ? GuitarAudio.ready() : null;
+    }).then(function () {
       if (gen !== loopGen) return;
       const base = J.audioT0();
       let k = 0;
@@ -101,7 +104,15 @@
       })();
     });
   }
-  function lecCut() { loopGen++; drumCut(); }
+  function lecCut() { loopGen++; looping = null; drumCut(); }
+  // 화면 터치 건너뛰기 뒤 — 드럼·기타를 모두 끊고 둘 다 첫 박부터(2026-12-24 사용자 지정)
+  function loopRestart() {
+    if (!looping) return;
+    const l = looping;
+    lecCut();
+    if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();
+    loopBars(l.sub, l.root);
+  }
 
   // ── 끊김 비교(P4 '음이 끊기지 않고' 문구 — 사용자 지정 2026-11-24) — 4연음 한 박 에셋 두 줄, 각 줄 오른쪽에 X·O(정답·오답 색)
   //   위 = 잘못된 소리(스타카토 — 칸마다 딱딱 끊김) / 아래 = 제대로 된 소리(4연음 레가토, 강의 리듬 반복과 같은 길이). 각각 8음(한 박 4칸을 두 번), 치는 칸 파랑
@@ -284,5 +295,5 @@
     K.start({ nodeId: NODE_ID, clearName: '기초 리듬 훈련', make: make, render: render, stop: stopQuizSound, title: function () { return '알맞은 답을 고르세요'; } });
   }
 
-  J.register(NODE_ID, { onCut: lecCut, layers: ['n9s-grid', 'n9s-cmp'].concat(EXTRA ? ['n3s-sym'] : []), steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResume(NODE_ID); } });
+  J.register(NODE_ID, { onCut: lecCut, onSkipEnd: loopRestart, layers: ['n9s-grid', 'n9s-cmp'].concat(EXTRA ? ['n3s-sym'] : []), steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResume(NODE_ID); } });
 })();

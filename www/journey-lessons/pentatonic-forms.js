@@ -274,7 +274,7 @@
   const JAM_PROG = FORM.prog;
   const JAM_BPM = 80;
   const BACKING_SCRIPTS = ['drum-sets.js', 'drum-samples.js', 'drum-audio.js', 'backing-track.js'];   // 스케일 훈련(scale-level.html)과 같은 순서 — 이 노드에서만 필요해 강의 페이지 공용 목록에 넣지 않고 불러옴
-  let jamOn = false, backingLoad = null;
+  let jamOn = false, jamGen = 0, backingLoad = null;
   function loadBacking() {
     if (backingLoad) return backingLoad;
     if (typeof BackingTrack !== 'undefined') return (backingLoad = Promise.resolve());
@@ -317,17 +317,18 @@
   function jamStart() {
     if (J.skipping()) { jamDemo = Promise.resolve(); return jamDemo; }
     jamOn = true;
+    const gen = ++jamGen;   // 다시 시작하면 앞 시작의 늦은 콜백(코드 이름 줄 확인 반복)은 버림
     let fin;
     jamDemo = new Promise(function (res) { fin = res; });
     return loadBacking().then(function () {
-      if (!jamOn || typeof BackingTrack === 'undefined') return;
+      if (!jamOn || gen !== jamGen || typeof BackingTrack === 'undefined') return;
       return BackingTrack.start(function () { return { bpm: JAM_BPM, root: 0, level: FORM.progKey }; }, 'basic');
     }).then(function (ok) {
-      if (!ok || !jamOn) { fin(); return; }
+      if (!ok || !jamOn || gen !== jamGen) { fin(); return; }
       if (SOLO) jamDemoRun(BackingTrack.startTime ? BackingTrack.startTime() : now() + 0.1).then(fin); else fin();
       let cur = -1;
       (function poll() {
-        if (!jamOn || J.skipping()) return;
+        if (!jamOn || gen !== jamGen || J.skipping()) return;
         const i = BackingTrack.getCurrentChordIndex();
         if (i !== cur && i >= 0) {
           cur = i;
@@ -339,6 +340,13 @@
     });
   }
   function jamCut() { jamOn = false; backingStop(); }
+  // 화면 터치 건너뛰기 뒤 — 솔로는 반주에 맞춘 상하행 시연이 있어 둘 다 첫 마디부터 다시(2026-12-24 사용자 지정). 코드반주는 반주만이라 그대로
+  function jamRestart() {
+    if (!SOLO || !jamOn) return;
+    jamCut();
+    if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();
+    (GuitarAudio.ready ? GuitarAudio.ready() : Promise.resolve()).then(jamStart);
+  }
   // 누른 점 = 그 음 + 점이 잠깐 파랑(스케일 훈련 재생 표시 .fb-note--playing) + 통통. 블럭 밖 자리는 소리 없음
   function jamTap(k) {
     const n = noteAt(k), el = dot(k);
@@ -710,5 +718,5 @@
     });
   }
 
-  J.register(NODE_ID, { onCut: jamCut, layers: ['n15-row', 'n15-fb'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResumeNode(NODE_ID); } });   // 마지막 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
+  J.register(NODE_ID, { onCut: jamCut, onSkipEnd: jamRestart, layers: ['n15-row', 'n15-fb'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResumeNode(NODE_ID); } });   // 마지막 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료
 })();

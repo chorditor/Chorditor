@@ -242,6 +242,8 @@
     if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();
     later(function () { if (gen === demoGen && loopOn) loopStart(); }, 500);
   }
+  // 화면 터치 건너뛰기 뒤 — 반주·드럼·기타를 모두 끊고 첫 마디부터(2026-12-24 사용자 지정)
+  function skipRestart() { if (loopOn) blockRestart(); }
   function loopStart() {
     if (J.skipping()) return;
     loopOn = true;
@@ -372,5 +374,5 @@
     K.start({ nodeId: NODE.id, clearName: NODE.name, make: make, render: QB.render, title: function () { return '알맞은 답을 모두 고르세요'; } });
   }
 
-  J.register(NODE.id, { onCut: lecCut, layers: ['n14s-fb'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: EXTRA_LAST ? undefined : steps.length - 1,   /* 추가 학습 마지막 노드는 마무리 칸을 남김 */ quiz: startQuiz, canResume: function () { return K.canResume(NODE.id); } });
+  J.register(NODE.id, { onCut: lecCut, onSkipEnd: skipRestart, layers: ['n14s-fb'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: EXTRA_LAST ? undefined : steps.length - 1,   /* 추가 학습 마지막 노드는 마무리 칸을 남김 */ quiz: startQuiz, canResume: function () { return K.canResume(NODE.id); } });
 })();

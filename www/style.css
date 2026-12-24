@@ -25969,11 +25969,13 @@ svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }
 .n3q-wrap { position: relative; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .n3q-dots { position: absolute; inset: 0; pointer-events: none; }
 .n3q-dot { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; background: #242729; box-sizing: border-box; display: flex; align-items: center; justify-content: center; color: #fff; font: 400 calc(var(--n3q-w, 300px) * 0.056) 'Pretendard', sans-serif; }   /* 글자 크기 = 다이어그램 점 안 손가락 번호와 같은 비율(점 지름 × 0.675) */   /* 찍은 점 = 다이어그램 점과 같은 색 */
+.n3q-dot.is-sel { background: var(--blue); }                                               /* 내가 찍은 점(제출 전) — 처음부터 있던 점과 구분 */
 .n3q-dot.is-ok { background: #34C759; }                                                  /* 정답 초록 — .ms-quiz-choice-card--correct와 같은 색 */
 .n3q-dot.is-ng { background: #FF3B30; }                                                  /* 오답 빨강 */
 .n3q-dot.is-miss { background: transparent; border: 2px dashed var(--text-muted); color: var(--text-secondary); }      /* 못 찾은 자리 점선 원(스케일 훈련 --missed와 같은 표현) */
 /* 개방현을 채웠을 때는 캔버스의 O 표시와 같은 고리(바깥 지름 점의 1.05배·두께 0.15배 — voicing-canvas.js 개방현 O) */
 .n3q-dot.is-open { background: transparent; border: calc(var(--n3q-w, 300px) * 5.472 / 440) solid #242729; }
+.n3q-dot.is-open.is-sel { background: transparent; border-color: var(--blue); }
 .n3q-dot.is-open.is-ok { background: transparent; border-color: #34C759; }
 .n3q-dot.is-open.is-ng { background: transparent; border-color: #FF3B30; }
 .n3q-dot.is-open.is-miss { border: 2px dashed var(--text-muted); }
@@ -26094,7 +26096,8 @@ svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }
 .n10-si { display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
 .n10-sl { font: var(--type-body-bold); letter-spacing: var(--tracking-base); color: var(--text-primary); }   /* 주법 이름 */
 .n9q-sg.is-c12 { --sg-cell: 20px; --sg-stroke: 13px; }
-.n3q-dot.is-gone { opacity: 0; transition: opacity 0.3s ease; }   /* D10 F 채우기 — 정답이면 찍은 1·2번줄 점이 사라지고 아래 다이어그램의 바레 막대가 드러남 */
+.n3q-dot.is-gone { opacity: 0; transition: opacity 0.3s ease; }   /* D10 F 채우기 — 정답이면 찍은 1·2번줄 점이 사라지고 아래의 정답색 바레 막대(.n3q-barre)로 이어짐 */
+.n3q-dot.n3q-barre { aspect-ratio: auto; border-radius: 999px; }
 /* 여정 D11 — 코드진행 코드 4개 한 줄(D6 .n5-trio 칸 4개). 재생 중엔 지금 마디 코드만 진하게 */
 .n11-car.progd-chord-view-inner { height: 100%; }   /* D11 코드진행 캐러셀 — 코드반주 훈련 슬롯 규칙 그대로, 높이는 위 영역(160px) */
 /* 이웃(0.67배) 중심 거리 = JS --n11-d(보이는 그림끼리 12px 띄움 — money-calypso.js CAR_NEAR) */
@@ -26328,6 +26331,8 @@ svg.boost-screen-perk-icon { width: var(--cd-peak-img-tall); }
 /* ═══ 솔로연주 비기너 새 노드(2026-11-23 — docs/solo-beginner-work-guide.md) ═══ */
 /* 공용 퀴즈 키트 지판(journey-quiz-kit.js board) — 양 끝 흐림이 없는 창에서도 D15 점 상태가 같게 */
 .jqk-sfb .fb-note.n15-root, .jqk-sfb .fb-note.n15-sel { background: var(--blue); }
+/* 여정 지판 채우기 — 내가 찍은 점은 파랑(처음부터 있던 점은 검정 — 2026-12-24 사용자 지정). 스케일 훈련·데일리 미션은 그대로 */
+.n2-sfb .fb-note.fb-note--placed, .jqk-sfb .fb-note.fb-note--placed { background: var(--blue); }
 .jqk-sfb .fb-note.n15-dim { opacity: 0.25; }
 .jqk-sfb .fb-note.n15-miss { background: var(--icon-coral); opacity: 0; }
 .jqk-sfb .fb-string.is-focus { background: var(--blue); }
