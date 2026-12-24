@@ -119,6 +119,8 @@
     if (typeof GuitarAudio !== 'undefined' && GuitarAudio.panic) GuitarAudio.panic();
     later(function () { if (gen === demoGen && loopOn) loopStart(); }, 500);
   }
+  // 화면 터치 건너뛰기 뒤 — 반주·드럼·기타를 모두 끊고 첫 마디부터(2026-12-24 사용자 지정)
+  function skipRestart() { if (loopOn) blockRestart(); }
   // 한 바퀴·마디 수·TAB 마디 = 공용(journey-rhythm.js, 반복 연습과 같이 씀)
   const RHY = window.JnyRhythm;
   function cycleOf(b) { return RHY.cycle(b, PENTA); }
@@ -367,6 +369,6 @@
   }
 
   J.register(NODE_ID, PENTA
-    ? { onCut: lecCut, layers: ['n10s-main'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResume(NODE_ID); } }
-    : { onCut: lecCut, layers: ['n10s-main'], steps: steps, groups: groups, build: build, onDone: markDone });
+    ? { onCut: lecCut, onSkipEnd: skipRestart, layers: ['n10s-main'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResume(NODE_ID); } }
+    : { onCut: lecCut, onSkipEnd: skipRestart, layers: ['n10s-main'], steps: steps, groups: groups, build: build, onDone: markDone });
 })();

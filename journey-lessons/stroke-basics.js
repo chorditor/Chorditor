@@ -770,5 +770,5 @@
 
 
 
-  J.register('stroke-basics', { onCut: stageCut, layers: ['n4-icons', 'n4-hands', 'n4-beats', 'n4-trans', 'n4-final', 'n4-sum'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: EXTRA ? undefined : steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResumeNode(NODE_ID); } });   // 마지막 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료, 추가 학습은 마무리 문구로 바꿔 남김
+  J.register('stroke-basics', { onCut: stageCut, onSkipEnd: drumCut, layers: ['n4-icons', 'n4-hands', 'n4-beats', 'n4-trans', 'n4-final', 'n4-sum'], steps: steps, groups: groups, build: build, doneLabel: '퀴즈 시작!', replayCut: EXTRA ? undefined : steps.length - 1, quiz: startQuiz, canResume: function () { return K.canResumeNode(NODE_ID); } });   // 마지막 = 마무리(퀴즈 안내) 칸 — 설명 다시듣기에선 빼고 종료, 추가 학습은 마무리 문구로 바꿔 남김
 })();
