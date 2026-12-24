@@ -2587,6 +2587,7 @@ function _sharedInitDebugChip() {
     `<button data-action="boost-end">부스트 종료 화면 보기</button>` +
     `<button data-action="att-screen">출석 화면 보기</button>` +
     `<button data-action="att-screen-box">출석 화면 보기 (상자 받는 날)</button>` +
+    `<button data-action="notice-153">1.5.3 업데이트 공지 보기</button>` +
     `<button data-action="journey-reset">여정 노드 초기화 (dev)</button>` +
     (admin
       ? `<button data-action="reset-mission">↺ 데일리미션 초기화</button>` +
@@ -2717,6 +2718,12 @@ function _sharedInitDebugChip() {
         data: { date: _kstToday(), days: [-1, -2].map(n => ({ day: attDateAdd(_kstToday(), n), reward: 0 })), reward: box ? _attReward(10) : 0 },
         onClose: reward => { if (reward > 0) showPeakReveal(null, { icon: 'gift', labelText: '+' + reward + ' 상자', buttonText: '닫기', onButton: closePeakReveal }); },
       });
+      return;
+    }
+    if (action === 'notice-153') {   // 공지 내용 미리보기(home.js previewAppNotice) — 본 기록과 무관
+      closePanel();
+      if (typeof previewAppNotice !== 'function') { alert('홈 화면에서 눌러 주세요.'); return; }
+      previewAppNotice('update_1_5_3');
       return;
     }
     if (action === 'journey-reset') { // 여정 노드 진행 0으로(dev 빌드 전용, journey.js jnyDevResetNodes) — 지도 연출 확인용

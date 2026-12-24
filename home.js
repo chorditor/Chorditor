@@ -1891,10 +1891,28 @@ const APP_NOTICES = [
       },
     },
   },
+  {
+    id: 'update_1_5_3',   // 배포 후 변경 금지
+    when: () => false,   // 자동 노출 조건(기존 유저만)은 아직 연결 전 — 지금은 디버그 버튼 미리보기만
+    version: '1.5.3 업데이트',
+    sections: [
+      { title: '출석이 쉬워졌어요', desc: '여정이나 훈련을 하나만 끝내도 출석이 완료돼요.<br>빠진 날은 한 달에 3번까지 채울 수 있어요.' },
+      { title: '여정을 마쳐도 계속 배울 수 있어요', desc: '여정을 완료하면 추가 학습과 챌린지가 열려요.' },
+      { title: '마지막 노드 오류를 고쳤어요', desc: "'펜타토닉 대각 연결' 퀴즈가 진행되지 않던 문제를 해결했어요." },
+    ],
+  },
 ];
 
 let _appNoticeDismissedThisLoad = false; // "다시 보지 않기" 안 눌러도 이번 페이지 로드에선 재노출 안 함
 let _appNoticeShowingId = null;
+let _appNoticePreview = false;   // 디버그 미리보기 — 닫아도 '봤음' 기록·다음 공지 흐름 없음
+
+function previewAppNotice(id) {
+  const notice = APP_NOTICES.find(n => n.id === id);
+  if (!notice) return;
+  _appNoticePreview = true;
+  _renderAppNotice(notice);
+}
 
 function maybeShowAppNotice() {
   if (_appNoticeDismissedThisLoad) return false;
@@ -1959,6 +1977,7 @@ function closeAppNotice(primary) {
   if (primary) _playConfirmSfx();
   const notice = APP_NOTICES.find(n => n.id === _appNoticeShowingId);
   document.getElementById('app-notice-overlay')?.classList.add('hidden');
+  if (_appNoticePreview) { _appNoticePreview = false; return; }
   _appNoticeDismissedThisLoad = true;
   if (notice) localStorage.setItem('chorditor_notice_seen_' + notice.id, '1');
   if (primary && notice?.primaryBtn?.action) {
