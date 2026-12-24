@@ -1060,6 +1060,11 @@
     function dotHtml(s, f, cls, label) {
       return '<span class="n3q-dot ' + cls + (f === 0 ? ' is-open' : '') + '" data-s="' + s + '" style="left:' + (f === 0 ? QD.x0 - 35 : QD.x0 + (f - 0.5) * QD.fw) / VoicingCanvas.BASE_W * 100 + '%;top:' + (QD.y0 + (s - 1) * QD.sh) / VoicingCanvas.BASE_H * 100 + '%;width:' + QD.dot * (f === 0 ? 1.05 : 1) / VoicingCanvas.BASE_W * 100 + '%">' + (label || '') + '</span>';
     }
+    // 정답 바레 막대 — 색은 정답 점과 같은 .is-ok, 모양은 voicing-canvas.js 바레(폭 = 점 지름, 첫 줄~끝 줄 + 양끝 반원)
+    function barreHtml(c, n) {
+      const sp = fingerSpan(c, n);
+      return '<span class="n3q-dot is-ok n3q-barre" style="left:' + (QD.x0 + (c.frets[sp[0]] - 0.5) * QD.fw) / VoicingCanvas.BASE_W * 100 + '%;top:' + (QD.y0 + (sp[0] + sp[1]) / 2 * QD.sh) / VoicingCanvas.BASE_H * 100 + '%;width:' + QD.dot / VoicingCanvas.BASE_W * 100 + '%;height:' + ((sp[1] - sp[0]) * QD.sh + QD.dot) / VoicingCanvas.BASE_H * 100 + '%"></span>';
+    }
     // 오답풀이 — 앞서 맞힌 점(본 문제·앞선 다시 풀기)은 정답색으로 남겨 두고 다시 누를 수 없게, 나머지 자리만 찍게 함(사용자 지정 2026-11-21 — CLAUDE.md 0-8 '틀린 그 지점에서 교정')
     function fillKept(it) {
       if (!(qz() && qz().phase === 'review' && it.kept)) return [];
@@ -1092,7 +1097,7 @@
       verdict(ok);
       if (ok) barreSettle(it);
     }
-    // F 바레 — 정답이면 찍은 두 점(1·2번줄)이 바레 막대로 바뀜(사용자 지정: 제출 전엔 점만). 정답 점을 잠깐 보여 준 뒤 다이어그램을 손가락까지 다시 그리고(막대) 그 줄의 점은 사라짐
+    // F 바레 — 정답이면 찍은 두 점(1·2번줄)이 바레 막대로 바뀜(사용자 지정: 제출 전엔 점만). 정답 점을 잠깐 보여 준 뒤 점 층에 정답색 막대를 얹고 그 줄의 점은 사라짐(캔버스 막대는 검정이라 다시 그리지 않음)
     const BARRE_SETTLE_MS = 500;
     function barreSettle(it) {
       const c = chords()[it.chord];
@@ -1104,9 +1109,8 @@
       setTimeout(function () {
         const wrap = $('n3q-wrap');
         if (qz() !== tok || qz().quit || qz().over || cur() !== it || !wrap) return;   // 그 사이 다음 문제·이탈
-        const cv = wrap.querySelector('canvas');
-        paintQ(cv, c, it.given.concat(bf), parseFloat(cv.style.width));
         $('n3q-dots').querySelectorAll('.n3q-dot').forEach(function (el) { if (strs.indexOf(+el.dataset.s) >= 0) el.classList.add('is-gone'); });
+        $('n3q-dots').insertAdjacentHTML('afterbegin', bf.map(function (n) { return barreHtml(c, n); }).join(''));   // 점보다 아래에 — 점이 옅어지며 막대로 이어짐
       }, BARRE_SETTLE_MS);
     }
 
