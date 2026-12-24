@@ -219,6 +219,24 @@
       '괜찮아요': 'No, gracias',
       '받을게요': 'Aceptar',
 
+      // ── 1.5.3 업데이트 안내(home.js APP_NOTICES) ──
+      "1.5.3 업데이트 안내": "Novedades de la versión 1.5.3",
+      "기타 여정": "Camino con la guitarra",
+      "여정을 100% 완료하면 전체 내용을 복습하는 챌린지가 열립니다. 완주 횟수도 기록되니 한계에 도전해 보세요!": "Al llegar al 100% de tu camino se abre Desafío, un repaso de todo lo aprendido. Se cuentan las veces que lo superas: ¡pon a prueba tu límite!",
+      "여정을 100% 완료하면 반대편 여정에만 있는 내용을 추가 학습으로 배울 수 있습니다. 이에 따라 완료 후에는 여정을 바꿀 수 없습니다.": "Al llegar al 100% puedes aprender en Lecciones extra lo que solo está en el otro camino. Por eso, después de completarlo ya no puedes cambiar de camino.",
+      "레슨 진행이 훨씬 빨라졌습니다. 화면의 빈 곳을 터치하면 다음 설명으로 넘어가고, 일시정지로 원하는 곳에서 멈출 수 있습니다.": "Las lecciones ahora van mucho más rápido. Toca una zona vacía para pasar a la siguiente explicación y pausa donde quieras.",
+      "진행도를 '열린 노드'가 아닌 '완료한 노드' 기준으로 계산합니다. 이전보다 낮게 보일 수 있습니다.": "El progreso ahora cuenta los pasos completados, no los desbloqueados. Puede verse más bajo que antes.",
+      "파워코드와 omit 코드, 텐션 조합을 추가했습니다.": "Añadimos power chords, acordes omit y más combinaciones de tensiones.",
+      "코드 사전에 파워코드를 수록했습니다.": "Añadimos los power chords al Diccionario de Acordes.",
+      "출석": "Check-in",
+      "출석 조건을 완화했습니다. 여정 노드 1개, 훈련소 퀴즈 1회, 코드반주 5분 중 하나만 끝내면 출석이 완료됩니다.": "El check-in es más fácil: basta con terminar un paso de tu camino, un quiz de la Sala de Ensayo o 5 minutos de Acompañamiento.",
+      "출석 달력을 개편했습니다. 연습 기록을 한눈에 보고, 빠진 날을 골라 월 3회까지 보충할 수 있습니다.": "Renovamos el calendario de check-in. Revisa tu práctica de un vistazo y recupera los días perdidos que elijas, hasta 3 al mes.",
+      "오류 수정": "Errores corregidos",
+      "코드반주 여정 21-1 '펜타토닉 대각 연결' 이후 진행되지 않던 문제를 해결했습니다.": "Corregido: el camino de Acompañamiento no avanzaba después de 21-1 'Pentatónica en Diagonal'.",
+      "로그인이 유지되지 않던 문제를 개선했습니다.": "Mejorado: la sesión iniciada ya se mantiene mejor.",
+      "일부 iOS 기기에서 소리가 나지 않던 문제를 개선했습니다.": "Mejorado: algunos dispositivos iOS no reproducían sonido.",
+      "코드 에디터의 코드명 추천이 일부 운지에서 맞지 않던 문제를 해결했습니다.": "Corregido: en el Editor de Acordes, algunas digitaciones recibían un nombre de acorde incorrecto.",
+
       // ── 1.3.6 업데이트 공지 ──
       '1.3.6 업데이트': 'Actualización 1.3.6',
       '1.3.6 스케일 훈련 업데이트!': '¡Actualización 1.3.6 de Bloques de Escalas!',

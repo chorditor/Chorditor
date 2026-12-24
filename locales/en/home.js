@@ -219,6 +219,24 @@
       '괜찮아요': 'No thanks',
       '받을게요': 'Accept',
 
+      // ── 1.5.3 업데이트 안내(home.js APP_NOTICES) ──
+      "1.5.3 업데이트 안내": "What's new in 1.5.3",
+      "기타 여정": "Guitar journey",
+      "여정을 100% 완료하면 전체 내용을 복습하는 챌린지가 열립니다. 완주 횟수도 기록되니 한계에 도전해 보세요!": "Reach 100% on your journey to unlock Challenge, a review of everything you've learned. Your clears are counted, so push your limits!",
+      "여정을 100% 완료하면 반대편 여정에만 있는 내용을 추가 학습으로 배울 수 있습니다. 이에 따라 완료 후에는 여정을 바꿀 수 없습니다.": "Reach 100% to take Extra Lessons on topics found only in the other journey. Because of this, you can't switch journeys after completing one.",
+      "레슨 진행이 훨씬 빨라졌습니다. 화면의 빈 곳을 터치하면 다음 설명으로 넘어가고, 일시정지로 원하는 곳에서 멈출 수 있습니다.": "Lessons move much faster now. Tap an empty area to jump to the next explanation, and pause wherever you like.",
+      "진행도를 '열린 노드'가 아닌 '완료한 노드' 기준으로 계산합니다. 이전보다 낮게 보일 수 있습니다.": "Progress now counts completed steps, not unlocked ones. It may look lower than before.",
+      "파워코드와 omit 코드, 텐션 조합을 추가했습니다.": "Added power chords, omit chords and more extension combinations.",
+      "코드 사전에 파워코드를 수록했습니다.": "Added power chords to the Chord Library.",
+      "출석": "Check-in",
+      "출석 조건을 완화했습니다. 여정 노드 1개, 훈련소 퀴즈 1회, 코드반주 5분 중 하나만 끝내면 출석이 완료됩니다.": "Checking in is easier: finish just one of these — a journey step, a Practice Room quiz, or 5 minutes of Accompaniment.",
+      "출석 달력을 개편했습니다. 연습 기록을 한눈에 보고, 빠진 날을 골라 월 3회까지 보충할 수 있습니다.": "The check-in calendar has a new look. See your practice history at a glance and fill missed days of your choice, up to 3 per month.",
+      "오류 수정": "Bug fixes",
+      "코드반주 여정 21-1 '펜타토닉 대각 연결' 이후 진행되지 않던 문제를 해결했습니다.": "Fixed: the Accompaniment journey couldn't continue past 21-1 'Diagonal Pentatonic'.",
+      "로그인이 유지되지 않던 문제를 개선했습니다.": "Improved: staying signed in.",
+      "일부 iOS 기기에서 소리가 나지 않던 문제를 개선했습니다.": "Improved: no sound on some iOS devices.",
+      "코드 에디터의 코드명 추천이 일부 운지에서 맞지 않던 문제를 해결했습니다.": "Fixed: chord name suggestions in the Chord Editor were wrong for some fingerings.",
+
       // ── 1.3.6 업데이트 공지 ──
       '1.3.6 업데이트': '1.3.6 Update',
       '1.3.6 스케일 훈련 업데이트!': '1.3.6 Scale Blocks update!',
