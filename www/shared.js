@@ -65,7 +65,7 @@ if (window.Capacitor?.getPlatform?.() === 'ios') {
 // ── 상수 ─────────────────────────────────────────────────────
 const SUPABASE_URL  ='https://jbvkygeksohlysyvaoab.supabase.co';
 const SUPABASE_ANON = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Impidmt5Z2Vrc29obHlzeXZhb2FiIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzYzOTk5NjgsImV4cCI6MjA5MTk3NTk2OH0.6RSgChy0Yq0H2TJpZPSoMKQ2V-OYfR0XzE1aJBBZkXI';
-const APP_VERSION   = '1.5.3_pre6';
+const APP_VERSION   = '1.5.3';
 const SUPABASE_STORAGE_KEY = 'sb-jbvkygeksohlysyvaoab-auth-token';
 
 // 이용약관/개인정보처리방침 버전 — 광고식별자 수집 항목 추가(2026-09) 시 1로 올림.
@@ -2587,6 +2587,7 @@ function _sharedInitDebugChip() {
     `<button data-action="boost-end">부스트 종료 화면 보기</button>` +
     `<button data-action="att-screen">출석 화면 보기</button>` +
     `<button data-action="att-screen-box">출석 화면 보기 (상자 받는 날)</button>` +
+    `<button data-action="notice-153">1.5.3 업데이트 공지 보기</button>` +
     `<button data-action="journey-reset">여정 노드 초기화 (dev)</button>` +
     (admin
       ? `<button data-action="reset-mission">↺ 데일리미션 초기화</button>` +
@@ -2717,6 +2718,12 @@ function _sharedInitDebugChip() {
         data: { date: _kstToday(), days: [-1, -2].map(n => ({ day: attDateAdd(_kstToday(), n), reward: 0 })), reward: box ? _attReward(10) : 0 },
         onClose: reward => { if (reward > 0) showPeakReveal(null, { icon: 'gift', labelText: '+' + reward + ' 상자', buttonText: '닫기', onButton: closePeakReveal }); },
       });
+      return;
+    }
+    if (action === 'notice-153') {   // 공지 내용 미리보기(home.js previewAppNotice) — 본 기록과 무관
+      closePanel();
+      if (typeof previewAppNotice !== 'function') { alert('홈 화면에서 눌러 주세요.'); return; }
+      previewAppNotice('update_1_5_3');
       return;
     }
     if (action === 'journey-reset') { // 여정 노드 진행 0으로(dev 빌드 전용, journey.js jnyDevResetNodes) — 지도 연출 확인용
@@ -3924,8 +3931,12 @@ const _DEVICE_KEEP_KEYS = new Set([
   'push_off_src', 'push_choice_uid', 'push_perm_seen', 'push_pref_v2', 'push_choice_pending',
   'chorditor_anon_id', 'chorditor_session_id', 'chorditor_session_active', 'chorditor_session_appopen', 'chorditor_engaged_ms',
   'np_perf_log', 'chorditor_dbg_chip_pos', 'chorditor_combo_dev_unlock',
+  'chorditor_first_run_153',   // 이 기기에서 1.5.3을 처음 연 시각 — 업데이트 안내 대상 판정(아래)
 ]);
-const _DEVICE_KEEP_PREFIX = ['chorditor_ab_', 'CapacitorStorage.'];
+const _DEVICE_KEEP_PREFIX = ['chorditor_ab_', 'CapacitorStorage.', 'chorditor_notice_seen_'];   // 본 공지는 로그아웃해도 다시 띄우지 않음
+// 1.5.3을 처음 연 시각 — 이보다 먼저 가입한 계정만 업데이트 안내 대상(home.js). 모든 페이지가 shared.js를 먼저 불러오므로 첫 실행 때 남음
+const UPDATE_153_SINCE_KEY = 'chorditor_first_run_153';
+try { if (!localStorage.getItem(UPDATE_153_SINCE_KEY)) localStorage.setItem(UPDATE_153_SINCE_KEY, String(Date.now())); } catch (_) {}
 function _wipeAccountLocalData() {
   try {
     const rm = [];

@@ -1060,10 +1060,10 @@
     function dotHtml(s, f, cls, label) {
       return '<span class="n3q-dot ' + cls + (f === 0 ? ' is-open' : '') + '" data-s="' + s + '" style="left:' + (f === 0 ? QD.x0 - 35 : QD.x0 + (f - 0.5) * QD.fw) / VoicingCanvas.BASE_W * 100 + '%;top:' + (QD.y0 + (s - 1) * QD.sh) / VoicingCanvas.BASE_H * 100 + '%;width:' + QD.dot * (f === 0 ? 1.05 : 1) / VoicingCanvas.BASE_W * 100 + '%">' + (label || '') + '</span>';
     }
-    // 정답 바레 막대 — 색은 정답 점과 같은 .is-ok, 모양은 voicing-canvas.js 바레(폭 = 점 지름, 첫 줄~끝 줄 + 양끝 반원)
+    // 정답 바레 막대 — 색은 정답 점과 같은 .is-ok, 모양은 voicing-canvas.js 바레(폭 = 점 지름, 첫 줄~끝 줄 + 양끝 반원). 첫 줄 점 크기(--bar-h0)에서 아래로 늘어남(style.css n3q-barre-grow)
     function barreHtml(c, n) {
       const sp = fingerSpan(c, n);
-      return '<span class="n3q-dot is-ok n3q-barre" style="left:' + (QD.x0 + (c.frets[sp[0]] - 0.5) * QD.fw) / VoicingCanvas.BASE_W * 100 + '%;top:' + (QD.y0 + (sp[0] + sp[1]) / 2 * QD.sh) / VoicingCanvas.BASE_H * 100 + '%;width:' + QD.dot / VoicingCanvas.BASE_W * 100 + '%;height:' + ((sp[1] - sp[0]) * QD.sh + QD.dot) / VoicingCanvas.BASE_H * 100 + '%"></span>';
+      return '<span class="n3q-dot is-ok n3q-barre" style="left:' + (QD.x0 + (c.frets[sp[0]] - 0.5) * QD.fw) / VoicingCanvas.BASE_W * 100 + '%;top:' + (QD.y0 + sp[0] * QD.sh - QD.dot / 2) / VoicingCanvas.BASE_H * 100 + '%;--bar-h0:' + QD.dot / VoicingCanvas.BASE_H * 100 + '%;width:' + QD.dot / VoicingCanvas.BASE_W * 100 + '%;height:' + ((sp[1] - sp[0]) * QD.sh + QD.dot) / VoicingCanvas.BASE_H * 100 + '%"></span>';
     }
     // 오답풀이 — 앞서 맞힌 점(본 문제·앞선 다시 풀기)은 정답색으로 남겨 두고 다시 누를 수 없게, 나머지 자리만 찍게 함(사용자 지정 2026-11-21 — CLAUDE.md 0-8 '틀린 그 지점에서 교정')
     function fillKept(it) {
@@ -1110,7 +1110,7 @@
         const wrap = $('n3q-wrap');
         if (qz() !== tok || qz().quit || qz().over || cur() !== it || !wrap) return;   // 그 사이 다음 문제·이탈
         $('n3q-dots').querySelectorAll('.n3q-dot').forEach(function (el) { if (strs.indexOf(+el.dataset.s) >= 0) el.classList.add('is-gone'); });
-        $('n3q-dots').insertAdjacentHTML('afterbegin', bf.map(function (n) { return barreHtml(c, n); }).join(''));   // 점보다 아래에 — 점이 옅어지며 막대로 이어짐
+        $('n3q-dots').insertAdjacentHTML('afterbegin', bf.map(function (n) { return barreHtml(c, n); }).join(''));   // 점보다 아래에 — 점이 사라진 뒤 막대가 첫 줄에서 아래로 늘어남
       }, BARRE_SETTLE_MS);
     }
 
